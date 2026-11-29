@@ -1,0 +1,363 @@
+.result-pane,
+.result-view,
+.annual-review {
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.result-view {
+  flex: 1;
+}
+.result-view[hidden] {
+  display: none;
+}
+.annual-selection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  margin: var(--space-2) 0 0;
+  background: var(--selection);
+  color: var(--green);
+  font-size: var(--text-meta);
+}
+.annual-selection button {
+  flex: none;
+}
+.annual-report {
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+  background: var(--surface);
+  padding: var(--space-8) clamp(var(--space-4), 4vw, 56px);
+}
+.annual-intro,
+.annual-section,
+.annual-report-actions {
+  max-width: 780px;
+  margin-inline: auto;
+}
+.annual-report-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.annual-intro {
+  padding-bottom: var(--space-8);
+}
+.annual-intro h1,
+.annual-section h2 {
+  font-family: var(--font-reading);
+}
+.annual-intro h1 {
+  font-size: clamp(30px, 4vw, 46px);
+  line-height: 1.18;
+  margin-bottom: var(--space-4);
+}
+.annual-story {
+  margin: 0;
+  color: var(--ink);
+  font: 500 clamp(18px, 2.15vw, 25px) / 2 var(--font-reading);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.annual-story strong {
+  color: var(--green);
+  font-weight: 700;
+}
+.annual-story [data-tone="total"] {
+  font:
+    600 1.32em / 1 Georgia,
+    var(--font-reading);
+  letter-spacing: -0.025em;
+}
+.annual-section {
+  padding-block: var(--space-6);
+  border-top: 1px solid var(--line);
+}
+.annual-section h2 {
+  font-size: 23px;
+}
+.annual-section > p {
+  margin: var(--space-2) 0 0;
+}
+.annual-retry {
+  margin-top: var(--space-3);
+}
+.annual-calendar-scroll {
+  overflow-x: auto;
+  padding: 4px;
+  margin: 14px -4px 0;
+}
+.annual-calendar {
+  min-width: 470px;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 5px 6px;
+}
+.annual-calendar-months,
+.annual-calendar-days {
+  display: grid;
+  grid-template-columns: repeat(var(--annual-weeks), minmax(0, 1fr));
+  gap: 3px;
+}
+.annual-calendar-months {
+  grid-column: 2;
+}
+.annual-calendar-months button {
+  min-height: 26px;
+  padding: 0 2px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  justify-content: flex-start;
+}
+.annual-calendar-months button[aria-pressed="true"] {
+  color: var(--green);
+  font-weight: 700;
+  background: var(--selection);
+}
+.annual-calendar-labels {
+  display: grid;
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  place-items: center;
+  color: var(--muted);
+  font-size: 9px;
+}
+.annual-calendar-days {
+  grid-template-rows: repeat(7, auto);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.annual-calendar-days button {
+  min-height: 0;
+  aspect-ratio: 1;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 2px;
+  background: var(--fill);
+  opacity: 1;
+  --fill: #e7eeeb;
+}
+.annual-calendar-days button[data-level="1"] {
+  --fill: #d2ddc8;
+}
+.annual-calendar-days button[data-level="2"] {
+  --fill: #aec6a8;
+}
+.annual-calendar-days button[data-level="3"] {
+  --fill: #72957a;
+}
+.annual-calendar-days button[data-level="4"] {
+  --fill: #386348;
+}
+.annual-calendar-days button[data-selected-month="true"] {
+  border-color: var(--green);
+}
+.annual-calendar-days button[aria-pressed="true"],
+.annual-calendar-days button:hover:not(:disabled) {
+  background: var(--fill);
+  border-color: var(--green);
+  box-shadow: 0 0 0 1px var(--green);
+}
+.annual-calendar-readout {
+  margin: 10px 0 0 23px;
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
+}
+.annual-clock {
+  width: min(100%, 325px);
+  min-width: 0;
+  margin: 24px auto 0;
+  padding: 0;
+  border: 0;
+  aspect-ratio: 1;
+  position: relative;
+  isolation: isolate;
+  font-variant-numeric: tabular-nums;
+}
+.annual-clock-guide {
+  position: absolute;
+  inset: 11%;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  pointer-events: none;
+}
+.annual-clock-guide.inner {
+  inset: 23%;
+}
+.annual-clock-mark {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+.annual-clock-wedge {
+  position: absolute;
+  top: 11%;
+  left: 50%;
+  width: 8.5%;
+  height: 39%;
+  padding: 0;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  transform-origin: center bottom;
+  transform: translateX(-50%) rotate(var(--angle));
+  clip-path: polygon(0 0, 100% 0, 64% 39%, 36% 39%);
+}
+.annual-clock-wedge span {
+  position: absolute;
+  bottom: 69%;
+  left: 50%;
+  width: 30%;
+  height: var(--length);
+  border-radius: 5px 5px 1px 1px;
+  transform: translateX(-50%);
+  background: #7b9581;
+}
+.annual-clock-wedge[aria-pressed="true"] span,
+.annual-clock-wedge:focus-visible span,
+.annual-clock-wedge:hover:not(:disabled) span {
+  background: var(--green);
+}
+.annual-clock-center {
+  position: absolute;
+  inset: 28%;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  pointer-events: none;
+  color: var(--muted);
+  font-size: var(--text-ui);
+}
+.annual-clock-center strong {
+  color: var(--green);
+  font:
+    400 clamp(22px, 3vw, 30px) / 1.1 Georgia,
+    serif;
+  white-space: nowrap;
+}
+.annual-words {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 490px;
+  margin: 10px auto 0;
+}
+.annual-word-layout {
+  display: block;
+  width: 100%;
+  height: auto;
+  grid-area: 1 / 1;
+  align-self: start;
+}
+.annual-keyword {
+  fill: var(--green);
+  cursor: pointer;
+  user-select: none;
+}
+.annual-keyword:nth-of-type(4n) {
+  fill: #92522d;
+}
+.annual-keyword:hover,
+.annual-keyword:focus-visible,
+.annual-keyword[aria-pressed="true"] {
+  fill: var(--green-hover);
+  text-decoration: underline;
+}
+.annual-words-fallback {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.annual-word-fallback {
+  border-color: transparent;
+  background: transparent;
+  color: var(--green);
+  font-family: var(--font-reading);
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.annual-excerpts {
+  position: relative;
+  z-index: 2;
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: end;
+  width: min(340px, 100%);
+  padding: var(--space-4);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  box-shadow: 0 8px 26px #31493b21;
+}
+.annual-word-layout + .annual-excerpts {
+  margin-block-start: 12.5%;
+}
+.annual-words-fallback + .annual-excerpts {
+  grid-row: 2;
+}
+.annual-excerpts h3 {
+  font-size: var(--text-section);
+  overflow-wrap: anywhere;
+}
+.annual-excerpt {
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-2);
+  margin-top: var(--space-2);
+}
+.annual-excerpt time {
+  color: var(--muted);
+  font-size: var(--text-meta);
+}
+.annual-excerpt p {
+  margin: var(--space-1) 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: var(--leading-reading);
+}
+.annual-share {
+  width: min(450px, calc(100vw - var(--space-8)));
+  max-height: calc(100dvh - var(--space-8));
+  overflow: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  color: inherit;
+  background: var(--surface);
+}
+.annual-share::backdrop {
+  background: var(--scrim);
+}
+.annual-dialog-heading,
+.annual-share-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+.annual-share-preview {
+  display: block;
+  width: min(100%, 300px);
+  margin: var(--space-3) auto;
+  background: #f2e2c6;
+  border: 1px solid #d6c5a8;
+}
+.annual-share-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: var(--text-ui);
+}
+.annual-share-actions {
+  justify-content: flex-end;
+}

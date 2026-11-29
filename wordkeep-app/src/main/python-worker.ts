@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { LogLevel } from '../shared/api';
+import { DEFAULT_LOG_LEVEL } from '../shared/defaults';
 
 export interface WorkerOptions {
   executable: string;
@@ -26,7 +27,7 @@ class RpcError extends Error {}
 export class PythonWorker {
   private run: Run | null = null;
   private nextId = 0;
-  private level: LogLevel = 'WARNING';
+  private level: LogLevel = DEFAULT_LOG_LEVEL;
   private closing = new Set<Promise<void>>();
   constructor(private readonly options: WorkerOptions) {}
 

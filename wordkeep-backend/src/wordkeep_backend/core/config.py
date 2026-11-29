@@ -21,15 +21,19 @@ class AnalysisConfig:
     hanlp_home: Path
     stopwords_path: Path
     dictionary_path: Path
-    batch_size: int = 32
+    batch_size: int
+    min_word_length: int
+    min_occurrences: int
+    max_examples: int
 
     def __post_init__(self) -> None:
         for name in ("hanlp_home", "stopwords_path", "dictionary_path"):
             path = getattr(self, name)
             if not isinstance(path, Path) or not path.is_absolute():
                 raise ValueError(f"{name} must be an absolute Path")
-        if type(self.batch_size) is not int or self.batch_size < 1:
-            raise ValueError("batch_size must be a positive integer")
+        for name in ("batch_size", "min_word_length", "min_occurrences"):
+            _positive_integer(getattr(self, name), name)
+        _nonnegative_integer(self.max_examples, "max_examples")
 
     @classmethod
     def from_mapping(
@@ -40,16 +44,13 @@ class AnalysisConfig:
             raise ValueError("analysis configuration must be an object")
         if not base_dir.is_absolute():
             raise ValueError("base_dir must be an absolute Path")
-        unknown = values.keys() - {field.name for field in fields(cls)}
+        required = {field.name for field in fields(cls)}
+        unknown = values.keys() - required
         if unknown:
             raise ValueError(f"unknown analysis settings: {', '.join(sorted(unknown))}")
-        required = {"hanlp_home", "stopwords_path", "dictionary_path"}
         missing = required - values.keys()
         if missing:
             raise ValueError(f"missing analysis settings: {', '.join(sorted(missing))}")
-        batch_size = values.get("batch_size", 32)
-        if type(batch_size) is not int:
-            raise ValueError("batch_size must be a positive integer")
         return cls(
             hanlp_home=_resource_path(values["hanlp_home"], "hanlp_home", base_dir),
             stopwords_path=_resource_path(
@@ -58,13 +59,32 @@ class AnalysisConfig:
             dictionary_path=_resource_path(
                 values["dictionary_path"], "dictionary_path", base_dir
             ),
-            batch_size=batch_size,
+            batch_size=_positive_integer(values["batch_size"], "batch_size"),
+            min_word_length=_positive_integer(
+                values["min_word_length"], "min_word_length"
+            ),
+            min_occurrences=_positive_integer(
+                values["min_occurrences"], "min_occurrences"
+            ),
+            max_examples=_nonnegative_integer(values["max_examples"], "max_examples"),
         )
 
 
 def _positive_integer(value: object, name: str) -> int:
     if type(value) is not int or value < 1:
         raise ValueError(f"{name} must be a positive integer")
+    return value
+
+
+def _nonnegative_integer(value: object, name: str) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{name} must be a nonnegative integer")
+    return value
+
+
+def _nonempty_string(value: object, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a nonempty string")
     return value
 
 
@@ -77,16 +97,28 @@ def _validate_scale(value: object) -> float:
     return scale
 
 
+def _validate_orientation(value: object) -> float:
+    if (
+        not isinstance(value, (int, float))
+        or isinstance(value, bool)
+        or not 0 <= value <= 1
+    ):
+        raise ValueError("prefer_horizontal must be a number between 0 and 1")
+    return float(value)
+
+
 @dataclass(frozen=True, slots=True)
 class WordCloudConfig:
     """Font and layout settings; dimensions are multiplied by scale on export."""
 
     font_path: Path
-    width: int = 1920
-    height: int = 1080
-    max_words: int = 400
-    colormap: str = "ocean"
-    scale: float = 1
+    width: int
+    height: int
+    max_words: int
+    colormap: str
+    scale: float
+    background_color: str
+    prefer_horizontal: float
 
     def __post_init__(self) -> None:
         if not isinstance(self.font_path, Path) or not self.font_path.is_absolute():
@@ -94,8 +126,9 @@ class WordCloudConfig:
         for name in ("width", "height", "max_words"):
             _positive_integer(getattr(self, name), name)
         _validate_scale(self.scale)
-        if not isinstance(self.colormap, str) or not self.colormap.strip():
-            raise ValueError("colormap must be a nonempty name")
+        _nonempty_string(self.colormap, "colormap")
+        _nonempty_string(self.background_color, "background_color")
+        _validate_orientation(self.prefer_horizontal)
 
     @classmethod
     def from_mapping(
@@ -106,23 +139,28 @@ class WordCloudConfig:
             raise ValueError("wordcloud configuration must be an object")
         if not base_dir.is_absolute():
             raise ValueError("base_dir must be an absolute Path")
-        unknown = values.keys() - {field.name for field in fields(cls)}
+        required = {field.name for field in fields(cls)}
+        unknown = values.keys() - required
         if unknown:
             raise ValueError(
                 f"unknown wordcloud settings: {', '.join(sorted(unknown))}"
             )
-        if "font_path" not in values:
-            raise ValueError("missing wordcloud settings: font_path")
-        colormap = values.get("colormap", "ocean")
-        if not isinstance(colormap, str):
-            raise ValueError("colormap must be a nonempty name")
+        missing = required - values.keys()
+        if missing:
+            raise ValueError(
+                f"missing wordcloud settings: {', '.join(sorted(missing))}"
+            )
         return cls(
             font_path=_resource_path(values["font_path"], "font_path", base_dir),
-            width=_positive_integer(values.get("width", 1920), "width"),
-            height=_positive_integer(values.get("height", 1080), "height"),
-            max_words=_positive_integer(values.get("max_words", 400), "max_words"),
-            colormap=colormap,
-            scale=_validate_scale(values.get("scale", 1)),
+            width=_positive_integer(values["width"], "width"),
+            height=_positive_integer(values["height"], "height"),
+            max_words=_positive_integer(values["max_words"], "max_words"),
+            colormap=_nonempty_string(values["colormap"], "colormap"),
+            scale=_validate_scale(values["scale"]),
+            background_color=_nonempty_string(
+                values["background_color"], "background_color"
+            ),
+            prefer_horizontal=_validate_orientation(values["prefer_horizontal"]),
         )
 
 

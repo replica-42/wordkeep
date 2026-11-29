@@ -1,4 +1,8 @@
-import { RiCloseLine, RiFolderOpenLine } from '@remixicon/react';
+import {
+  RiCloseLine,
+  RiFolderOpenLine,
+  RiSettings3Line,
+} from '@remixicon/react';
 import {
   useCallback,
   useEffect,
@@ -9,18 +13,19 @@ import {
 } from 'react';
 import type {
   AnalysisResult,
+  AnnualAnalysis,
   BlogDocument,
   Bootstrap,
   CloudImage,
   CloudSettings,
   DateRange,
   MaskImage,
-  MenuCommand,
-  MenuState,
   WordListKind,
   WordLists,
 } from '../../shared/api';
 import { APP_NAME } from '../../shared/brand';
+import { AnnualReview } from './AnnualReview';
+import type { ReviewSelection } from './annual-review';
 import { CloudView } from './CloudView';
 import {
   formatSize,
@@ -32,9 +37,16 @@ import {
 import { PostsView } from './PostsView';
 import { ReviewView } from './ReviewView';
 import { type SettingsSection, SettingsView } from './SettingsView';
-import { resetPaneLayout, SplitPane } from './SplitPane';
+import { SplitPane } from './SplitPane';
 
-type TaskKind = 'import' | 'analyze' | 'generate' | 'font' | 'mask' | 'export';
+type TaskKind =
+  | 'import'
+  | 'analyze'
+  | 'annual'
+  | 'generate'
+  | 'font'
+  | 'mask'
+  | 'export';
 interface Busy {
   kind: TaskKind;
   label: string;
@@ -49,6 +61,7 @@ export function App() {
     promise: Promise<Bootstrap>;
   } | null>(null);
   const [details, setDetails] = useState<'terms' | 'posts'>('posts');
+  const [resultView, setResultView] = useState<'cloud' | 'annual'>('cloud');
   const [document, setDocument] = useState<BlogDocument | null>(null);
   const [documentRevision, setDocumentRevision] = useState(0);
   const [wordRevision, setWordRevision] = useState(0);
@@ -67,6 +80,12 @@ export function App() {
   const operation = useRef(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [reviewResults, setReviewResults] = useState(
+    () => new Map<string, AnnualAnalysis>(),
+  );
+  const reviewAttempts = useRef(new Set<string>());
+  const [reviewSelection, setReviewSelection] =
+    useState<ReviewSelection | null>(null);
   const [settingsPage, setSettingsPage] = useState<{
     kind: SettingsSection;
     word?: string;
@@ -75,6 +94,15 @@ export function App() {
     () => selectedPosts(document?.posts ?? [], range),
     [document, range],
   );
+  const year = String(new Date().getFullYear());
+  const reviewKey = `${documentRevision}:${wordRevision}:${year}`;
+  const reviewPosts = useMemo(
+    () =>
+      document?.posts.filter((post) => post.date.slice(0, 4) === year) ?? [],
+    [document, year],
+  );
+  const reviewAnalysis = reviewResults.get(reviewKey);
+  const shownPosts = reviewSelection?.posts ?? posts;
   const signature = JSON.stringify([documentRevision, wordRevision, range]);
   const analysisFresh = Boolean(analysis && analysis.signature === signature);
   const layoutSignature = useMemo(
@@ -162,6 +190,9 @@ export function App() {
       setRange({ from: dates[0] ?? '', to: dates.at(-1) ?? '' });
       setAnalysis(null);
       setCloud(null);
+      setReviewResults(new Map());
+      reviewAttempts.current.clear();
+      setReviewSelection(null);
       setDetails('posts');
       setNotice('文件已读取');
     }
@@ -177,9 +208,49 @@ export function App() {
       setAnalysis({ value: result, signature });
       setCloud(null);
       setDetails('terms');
+      setReviewSelection(null);
       setNotice(`分析完成 · ${result.terms.length.toLocaleString()} 个词`);
     }
   }
+
+  const analyzeYear = useCallback(
+    async (selectedYear: string, key: string) => {
+      reviewAttempts.current.add(key);
+      const result = await run('annual', '正在整理年度关键词…', () =>
+        unwrap(window.wordkeep.analyzeYear(selectedYear)),
+      );
+      if (result)
+        setReviewResults((previous) => new Map(previous).set(key, result));
+    },
+    [run],
+  );
+
+  useEffect(() => {
+    if (
+      resultView === 'annual' &&
+      reviewPosts.length > 0 &&
+      options &&
+      !busy &&
+      !settingsPage &&
+      !preparing &&
+      !reviewAnalysis &&
+      !reviewAttempts.current.has(reviewKey)
+    ) {
+      void analyzeYear(year, reviewKey);
+    }
+  }, [
+    resultView,
+    year,
+    reviewPosts.length,
+    options,
+    busy,
+    settingsPage,
+    preparing,
+    reviewAnalysis,
+    reviewKey,
+    analyzeYear,
+  ]);
+
   async function generate() {
     if (!settings || !analysisFresh) return;
     const result = await run('generate', '正在生成词云…', () =>
@@ -213,9 +284,18 @@ export function App() {
     );
     if (path) setNotice(`已保存：${path.split(/[\\/]/).at(-1)}`);
   }
+  async function saveAnnualCard(png: string) {
+    const path = await run('export', '正在导出分享卡…', () =>
+      unwrap(window.wordkeep.saveAnnualCard(year, png)),
+    );
+    if (path) setNotice(`已保存：${path.split(/[\\/]/).at(-1)}`);
+    return Boolean(path);
+  }
   function settingsSaved(lists: WordLists) {
     setOptions((value) => (value ? { ...value, wordLists: lists } : value));
     setWordRevision((value) => value + 1);
+    setReviewResults(new Map());
+    reviewAttempts.current.clear();
     setNotice('设置已保存');
     if (!options) {
       bootPromise.current = null;
@@ -244,6 +324,12 @@ export function App() {
     setError('');
   };
   const disabled = Boolean(busy);
+  const inSettings = Boolean(settingsPage);
+  const canOpen = !disabled && !preparing && !inSettings;
+  const canCancel =
+    busy?.kind === 'analyze' ||
+    busy?.kind === 'annual' ||
+    busy?.kind === 'generate';
   const canAnalyze = Boolean(
     document &&
       options &&
@@ -260,80 +346,62 @@ export function App() {
       analysis?.value.terms.length &&
       !busy,
   );
-  const menuState = useMemo<MenuState>(
-    () => ({
-      canOpen: !disabled && !preparing && !settingsPage,
-      canSettings: !disabled && !preparing && !settingsPage,
-      canAnalyze: canAnalyze && !settingsPage,
-      canGenerate: canGenerate && !settingsPage,
-      canExport: cloudFresh && !disabled && !settingsPage,
-      canCancel: busy?.kind === 'analyze' || busy?.kind === 'generate',
-      canView: !preparing && !settingsPage,
-      inSettings: Boolean(settingsPage),
-      details,
-    }),
-    [
-      disabled,
-      preparing,
-      settingsPage,
-      canAnalyze,
-      canGenerate,
-      cloudFresh,
-      busy?.kind,
-      details,
-    ],
-  );
-  const handleMenu = useEffectEvent((command: MenuCommand) => {
-    switch (command) {
-      case 'open':
-        if (menuState.canOpen) void openDocument();
-        break;
-      case 'settings':
-        if (menuState.canSettings) {
-          setError('');
-          setSettingsPage({ kind: 'analysis' });
-        }
-        break;
-      case 'analyze':
-        if (menuState.canAnalyze) void analyze();
-        break;
-      case 'generate':
-        if (menuState.canGenerate) void generate();
-        break;
-      case 'export':
-        if (menuState.canExport) void saveImage();
-        break;
-      case 'cancel':
-        if (menuState.canCancel) void cancel();
-        break;
-      case 'terms':
-      case 'posts':
-        if (menuState.canView) setDetails(command);
-        break;
-      case 'reset-layout':
-        if (menuState.canView) resetPaneLayout();
-        break;
+  function openSettings() {
+    if (canOpen && !globalThis.document.querySelector('dialog[open]')) {
+      setError('');
+      setSettingsPage({ kind: 'analysis' });
+    }
+  }
+  const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      inSettings ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.repeat ||
+      event.altKey ||
+      globalThis.document.querySelector('dialog[open]')
+    )
+      return;
+    const modified = event.metaKey || event.ctrlKey;
+    let action: (() => void | Promise<void>) | undefined;
+    if (event.key === 'Escape' && !modified && !event.shiftKey && canCancel) {
+      action = cancel;
+    } else if (modified) {
+      const key = event.key.toLowerCase();
+      if (key === ',' && !event.shiftKey && canOpen) action = openSettings;
+      if (key === 'o' && !event.shiftKey && canOpen) action = openDocument;
+      if (key === 'enter') {
+        if (event.shiftKey && canGenerate) action = generate;
+        if (!event.shiftKey && canAnalyze) action = analyze;
+      }
+      if (key === 's' && event.shiftKey && cloudFresh && !disabled) {
+        action = saveImage;
+      }
+    }
+    if (action) {
+      event.preventDefault();
+      void action();
     }
   });
-  useEffect(() => window.wordkeep?.onMenuCommand(handleMenu), []);
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => handleShortcut(event);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
   useEffect(() => {
     if (window.wordkeep)
-      void unwrap(window.wordkeep.updateMenu(menuState)).catch((reason) =>
+      void unwrap(window.wordkeep.setSettingsOpen(inSettings)).catch((reason) =>
         setError(
-          reason instanceof Error ? reason.message : '无法更新应用菜单。',
+          reason instanceof Error ? reason.message : '无法更新窗口状态。',
         ),
       );
-  }, [menuState]);
+  }, [inSettings]);
   const status =
     busy?.label ??
     (preparing
       ? '正在准备应用资源…'
       : notice ||
-        (analysis && !analysisFresh
-          ? '分析结果待更新'
-          : document
-            ? `${posts.length.toLocaleString()} 篇博文`
-            : '尚未导入博文'));
+        (document ? `${shownPosts.length.toLocaleString()} 篇博文` : ''));
 
   return (
     <div className="app-shell" aria-busy={disabled}>
@@ -355,7 +423,7 @@ export function App() {
             {!options && !preparing && (
               <button
                 type="button"
-                className="secondary compact"
+                className="compact"
                 onClick={() => {
                   bootPromise.current = null;
                   setError('');
@@ -371,7 +439,7 @@ export function App() {
               aria-label="关闭错误提示"
               onClick={() => setError('')}
             >
-              <RiCloseLine size={18} aria-hidden="true" />
+              <RiCloseLine aria-hidden="true" />
             </button>
           </div>
         )}
@@ -385,26 +453,24 @@ export function App() {
             minimumSecond={360}
             first={
               <section className="details-pane" aria-label="词频和博文明细">
-                <div className="source-toolbar">
+                <div className="view-toolbar">
                   <button
                     type="button"
-                    className="secondary import-button"
+                    className="toolbar-button"
                     disabled={disabled || preparing}
                     onClick={() => void openDocument()}
                   >
-                    <RiFolderOpenLine size={17} aria-hidden="true" />
+                    <RiFolderOpenLine aria-hidden="true" />
                     导入博文…
                   </button>
-                  <span
-                    className="source-filename"
-                    title={
-                      document
-                        ? `${document.name} · ${formatSize(document.byteSize)}`
-                        : undefined
-                    }
-                  >
-                    {document?.name ?? '未导入文件'}
-                  </span>
+                  {document && (
+                    <span
+                      className="source-filename"
+                      title={`${document.name} · ${formatSize(document.byteSize)}`}
+                    >
+                      {document.name}
+                    </span>
+                  )}
                 </div>
                 <div className="source-filter">
                   <input
@@ -415,6 +481,7 @@ export function App() {
                     disabled={disabled || !document}
                     onChange={(event) => {
                       setRange({ ...range, from: event.target.value });
+                      setReviewSelection(null);
                       setNotice('');
                     }}
                   />
@@ -427,11 +494,12 @@ export function App() {
                     disabled={disabled || !document}
                     onChange={(event) => {
                       setRange({ ...range, to: event.target.value });
+                      setReviewSelection(null);
                       setNotice('');
                     }}
                   />
                 </div>
-                <div className="details-toolbar">
+                <div className="view-toolbar details-toolbar">
                   <div
                     className="details-tabs"
                     role="tablist"
@@ -466,14 +534,14 @@ export function App() {
                           {tab === 'terms'
                             ? (analysis?.value.terms.length.toLocaleString() ??
                               '—')
-                            : posts.length.toLocaleString()}
+                            : shownPosts.length.toLocaleString()}
                         </span>
                       </button>
                     ))}
                   </div>
                   <button
                     type="button"
-                    className="secondary compact analyze-button"
+                    className="compact"
                     disabled={!canAnalyze}
                     onClick={() => void analyze()}
                   >
@@ -491,8 +559,18 @@ export function App() {
                     </p>
                   )}
                 {analysis && !analysisFresh && (
-                  <div className="stale-banner">
-                    时间范围、分析设置或词表已变更，重新分析后再生成词云。
+                  <div className="stale-banner">词频待更新，请重新分析。</div>
+                )}
+                {details === 'posts' && reviewSelection && (
+                  <div className="annual-selection">
+                    <span>{reviewSelection.label}</span>
+                    <button
+                      type="button"
+                      className="compact"
+                      onClick={() => setReviewSelection(null)}
+                    >
+                      清除筛选
+                    </button>
                   </div>
                 )}
                 <div
@@ -503,8 +581,13 @@ export function App() {
                   hidden={details !== 'posts'}
                 >
                   <PostsView
-                    key={JSON.stringify([documentRevision, range])}
-                    posts={posts}
+                    key={JSON.stringify([
+                      documentRevision,
+                      range,
+                      reviewSelection?.kind,
+                      reviewSelection?.key,
+                    ])}
+                    posts={shownPosts}
                     imported={Boolean(document)}
                   />
                 </div>
@@ -528,52 +611,128 @@ export function App() {
                   ) : (
                     <div className="empty-details">
                       <h2>尚未分析词频</h2>
-                      <p>
-                        {document
-                          ? '确认时间范围后，点击上方「分析词频」。'
-                          : '从上方导入博文，再分析这段时间的词语。'}
-                      </p>
                     </div>
                   )}
                 </div>
               </section>
             }
             second={
-              options && settings ? (
-                <CloudView
-                  options={options}
-                  settings={settings}
-                  image={cloud?.value ?? null}
-                  mask={mask}
-                  disabled={disabled}
-                  stale={!cloudFresh}
-                  analysisStale={
-                    !analysisFresh || !analysis?.value.terms.length
-                  }
-                  generating={busy?.kind === 'generate'}
-                  canExport={cloudFresh}
-                  onSettings={changeSettings}
-                  onFont={() => void chooseFont()}
-                  onMask={() => void chooseMask()}
-                  onRemoveMask={() => {
-                    setMask(null);
-                    setNotice('');
-                  }}
-                  onGenerate={() => void generate()}
-                  onExport={() => void saveImage()}
-                />
-              ) : (
-                <section className="cloud-view">
-                  <div className="empty-details">
-                    <h2>词云预览</h2>
-                    <p>
-                      {preparing
-                        ? '正在准备字体和排版选项…'
-                        : '应用资源尚未就绪，请重试或检查设置。'}
-                    </p>
+              <section className="result-pane">
+                <div className="view-toolbar result-tabs">
+                  <div
+                    className="details-tabs"
+                    role="tablist"
+                    aria-label="作品"
+                  >
+                    {(['cloud', 'annual'] as const).map((view) => (
+                      <button
+                        key={view}
+                        type="button"
+                        role="tab"
+                        id={`result-tab-${view}`}
+                        aria-selected={resultView === view}
+                        aria-controls={`result-${view}`}
+                        tabIndex={resultView === view ? 0 : -1}
+                        onClick={() => {
+                          setResultView(view);
+                          if (view === 'cloud') setReviewSelection(null);
+                        }}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key === 'ArrowLeft' ||
+                            event.key === 'ArrowRight'
+                          ) {
+                            event.preventDefault();
+                            const next = view === 'cloud' ? 'annual' : 'cloud';
+                            setResultView(next);
+                            if (next === 'cloud') setReviewSelection(null);
+                            globalThis.document
+                              .getElementById(`result-tab-${next}`)
+                              ?.focus();
+                          }
+                        }}
+                      >
+                        {view === 'cloud' ? '词云' : '年度回顾'}
+                      </button>
+                    ))}
                   </div>
-                </section>
-              )
+                  <button
+                    type="button"
+                    className="toolbar-button"
+                    aria-keyshortcuts="Meta+, Control+,"
+                    disabled={!canOpen}
+                    onClick={openSettings}
+                  >
+                    <RiSettings3Line aria-hidden="true" />
+                    设置
+                  </button>
+                </div>
+                <div
+                  className="result-view"
+                  id="result-cloud"
+                  role="tabpanel"
+                  aria-labelledby="result-tab-cloud"
+                  hidden={resultView !== 'cloud'}
+                >
+                  {options && settings ? (
+                    <CloudView
+                      options={options}
+                      settings={settings}
+                      image={cloud?.value ?? null}
+                      mask={mask}
+                      disabled={disabled}
+                      stale={!cloudFresh}
+                      analysisStale={
+                        !analysisFresh || !analysis?.value.terms.length
+                      }
+                      generating={busy?.kind === 'generate'}
+                      canExport={cloudFresh}
+                      onSettings={changeSettings}
+                      onFont={() => void chooseFont()}
+                      onMask={() => void chooseMask()}
+                      onRemoveMask={() => {
+                        setMask(null);
+                        setNotice('');
+                      }}
+                      onGenerate={() => void generate()}
+                      onExport={() => void saveImage()}
+                    />
+                  ) : (
+                    <section className="cloud-view">
+                      <div className="empty-details">
+                        <h2>词云预览</h2>
+                        {!preparing && <p>应用资源尚未就绪。</p>}
+                      </div>
+                    </section>
+                  )}
+                </div>
+                {resultView === 'annual' && (
+                  <div
+                    className="result-view"
+                    id="result-annual"
+                    role="tabpanel"
+                    aria-labelledby="result-tab-annual"
+                  >
+                    <AnnualReview
+                      key={reviewKey}
+                      year={year}
+                      posts={reviewPosts}
+                      imported={Boolean(document)}
+                      analysis={reviewAnalysis}
+                      loading={busy?.kind === 'annual'}
+                      disabled={disabled || !options}
+                      saving={busy?.kind === 'export'}
+                      selection={reviewSelection}
+                      onAnalyze={() => void analyzeYear(year, reviewKey)}
+                      onSelect={(selection) => {
+                        setReviewSelection(selection);
+                        setDetails('posts');
+                      }}
+                      onSave={saveAnnualCard}
+                    />
+                  </div>
+                )}
+              </section>
             }
           />
         </main>
@@ -582,10 +741,10 @@ export function App() {
             {(busy || preparing) && <progress aria-label={status} />}
             <span>{status}</span>
           </div>
-          {busy && (busy.kind === 'analyze' || busy.kind === 'generate') && (
+          {canCancel && (
             <button
               type="button"
-              className="text-button"
+              className="compact"
               onClick={() => void cancel()}
             >
               取消

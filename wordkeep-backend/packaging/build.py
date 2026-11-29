@@ -200,15 +200,6 @@ def verify_expanded_backend(executable: Path) -> None:
 
 def build_resources(architecture: str) -> None:
     prepare_models()
-    defaults = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-    defaults["analysis"].update(
-        hanlp_home="data/hanlp", dictionary_path="", stopwords_path=""
-    )
-    defaults["wordcloud"]["font_path"] = ""
-    defaults["runtime"] = {"log_level": "WARNING"}
-    (RESOURCES / "config.json").write_text(
-        json.dumps(defaults, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
     subprocess.run(
         [
             sys.executable,
@@ -281,7 +272,6 @@ def fingerprint() -> str:
             "pyproject.toml",
             "uv.lock",
             ".python-version",
-            "config.json",
             "LICENSE",
             "data/model-manifest.json",
             "data/download_models.py",

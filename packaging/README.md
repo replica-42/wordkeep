@@ -34,7 +34,6 @@ app.asar                 前端代码
 wordkeep-backend/        独立后端交付目录
   wordkeep-backend[.exe]  后端可执行文件
   _internal/             Python 运行库
-  config.json            默认配置
   data/hanlp/            模型资源
   licenses/              Python 与模型许可
 licenses/                Electron 与 JavaScript 依赖许可

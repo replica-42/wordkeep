@@ -313,7 +313,6 @@ def test_fingerprint_tracks_build_inputs_but_not_generated_bytecode(
         "pyproject.toml",
         "uv.lock",
         ".python-version",
-        "config.json",
         "data/model-manifest.json",
         "data/download_models.py",
     ):

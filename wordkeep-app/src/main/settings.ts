@@ -3,11 +3,14 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type {
   AnalysisSettings,
-  CloudSettings,
   RuntimeSettings,
   WordLists,
 } from '../shared/api';
 import { LOG_LEVELS } from '../shared/api';
+import {
+  DEFAULT_ANALYSIS_SETTINGS,
+  DEFAULT_LOG_LEVEL,
+} from '../shared/defaults';
 import { atomicWrite, readWordList, WordListStore } from './word-lists';
 
 export function resolveSettings(
@@ -22,7 +25,7 @@ export function resolveSettings(
     if (typeof input !== 'string') throw new Error('资源路径必须是字符串。');
     if (!input.trim())
       return key === 'hanlp_home'
-        ? join(root, 'data', 'hanlp')
+        ? resolve(root, DEFAULT_ANALYSIS_SETTINGS.hanlp_home)
         : join(
             userData,
             'wordlists',
@@ -45,7 +48,7 @@ export function resolveSettings(
 }
 
 function runtimeSettings(value?: Partial<RuntimeSettings>): RuntimeSettings {
-  const log_level = value?.log_level ?? 'WARNING';
+  const log_level = value?.log_level ?? DEFAULT_LOG_LEVEL;
   if (!LOG_LEVELS.includes(log_level)) throw new Error('日志级别无效。');
   return { log_level };
 }
@@ -71,33 +74,18 @@ export class SettingsStore {
   }
   async load(): Promise<{
     analysis: AnalysisSettings;
-    wordcloud: Partial<CloudSettings>;
     runtime: RuntimeSettings;
   }> {
-    const defaults = JSON.parse(
-      await readFile(join(this.root, 'config.json'), 'utf8'),
-    ) as {
-      analysis: AnalysisSettings;
-      wordcloud: Partial<CloudSettings>;
-      runtime?: RuntimeSettings;
-    };
     const saved = await this.stored();
     const words = new WordListStore(join(this.userData, 'wordlists'));
     await words.initialize();
-    const initial = {
-      ...defaults.analysis,
-      stopwords_path: '',
-      dictionary_path: '',
-      batch_size: defaults.analysis.batch_size ?? 32,
-    };
     return {
       analysis: resolveSettings(
-        saved.analysis ?? initial,
+        saved.analysis ?? DEFAULT_ANALYSIS_SETTINGS,
         this.root,
         this.userData,
       ),
-      wordcloud: defaults.wordcloud,
-      runtime: runtimeSettings(saved.runtime ?? defaults.runtime),
+      runtime: runtimeSettings(saved.runtime),
     };
   }
   private async persist(value: StoredConfig): Promise<void> {

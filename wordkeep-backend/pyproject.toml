@@ -61,4 +61,4 @@ url = "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple"
 default = true
 
 [tool.uv.build-backend]
-source-include = ["tests/**", "packaging/**", "data/model-manifest.json", "data/download_models.py", "config.json", "uv.lock", ".python-version"]
+source-include = ["tests/**", "packaging/**", "data/model-manifest.json", "data/download_models.py", "uv.lock", ".python-version"]

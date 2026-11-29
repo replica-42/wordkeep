@@ -167,6 +167,11 @@ class RpcDispatcher:
                     "document_count": term.document_count,
                     "sources": sorted(term.sources),
                     "examples": list(term.examples),
+                    **(
+                        {"example_post_ids": list(term.example_post_ids)}
+                        if term.example_post_ids
+                        else {}
+                    ),
                 }
                 for term in result.terms
             ],

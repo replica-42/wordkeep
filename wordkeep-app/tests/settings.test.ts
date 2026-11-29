@@ -17,21 +17,9 @@ let store: SettingsStore;
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'wordkeep-settings-'));
   profile = join(root, 'profile');
-  await mkdir(join(root, 'models'));
+  await mkdir(join(root, 'data', 'hanlp'), { recursive: true });
   await writeFile(join(root, 'stopwords.txt'), '真的\n');
   await writeFile(join(root, 'dict.txt'), '初音未来\n');
-  await writeFile(
-    join(root, 'config.json'),
-    JSON.stringify({
-      analysis: {
-        hanlp_home: 'models',
-        stopwords_path: 'stopwords.txt',
-        dictionary_path: 'dict.txt',
-        batch_size: 32,
-      },
-      wordcloud: { width: 1920 },
-    }),
-  );
   store = new SettingsStore(root, profile);
 });
 afterEach(async () => {
@@ -102,16 +90,12 @@ it('默认创建空词表，不使用资源中的个人词表；保存后移动�
   expect(await readFile(initial.analysis.stopwords_path, 'utf8')).toBe('');
   await store.save(initial.analysis);
   const persisted = JSON.parse(await readFile(store.path, 'utf8'));
-  expect(persisted.analysis.hanlp_home).toBe('models');
+  expect(persisted.analysis.hanlp_home).toBe('data/hanlp');
   expect(persisted.analysis.dictionary_path).toBe('');
   const moved = join(root, 'moved');
-  await mkdir(join(moved, 'models'), { recursive: true });
-  await writeFile(
-    join(moved, 'config.json'),
-    await readFile(join(root, 'config.json')),
-  );
+  await mkdir(join(moved, 'data', 'hanlp'), { recursive: true });
   const next = await new SettingsStore(moved, profile).load();
-  expect(next.analysis.hanlp_home).toBe(join(moved, 'models'));
+  expect(next.analysis.hanlp_home).toBe(join(moved, 'data', 'hanlp'));
   expect(next.analysis.dictionary_path).toBe(initial.analysis.dictionary_path);
 });
 it('日志级别独立保存，更新分析配置时不会丢失', async () => {

@@ -92,6 +92,7 @@ class Term:
     document_count: int
     sources: frozenset[Source]
     examples: tuple[str, ...]
+    example_post_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -162,6 +163,7 @@ def _candidates(
     lexicon: _Lexicon,
     dictionary: frozenset[str],
     stopwords: frozenset[str],
+    min_word_length: int,
 ) -> list[_Candidate]:
     tokens = sentence.tokens
     spans = lexicon.matches(tokens, dictionary)
@@ -197,7 +199,7 @@ def _candidates(
         elif (
             word in stopwords
             or candidate.text in stopwords
-            or len(word) < 2
+            or len(word) < min_word_length
             or not any(char.isalnum() for char in word)
             or (
                 candidate.source != "entity"
@@ -217,6 +219,7 @@ class _Stats:
     posts: set[str] = field(default_factory=set)
     sources: set[Source] = field(default_factory=set)
     examples: list[str] = field(default_factory=list)
+    example_post_ids: list[str] = field(default_factory=list)
 
 
 class TextAnalyzer:
@@ -269,13 +272,18 @@ class TextAnalyzer:
                     self._lexicon,
                     self.dictionary,
                     self.stopwords,
+                    self.config.min_word_length,
                 ):
                     entry = stats.setdefault(candidate.text, _Stats())
                     entry.occurrences += 1
                     entry.posts.add(post_id)
                     entry.sources.add(candidate.source)
-                    if text not in entry.examples and len(entry.examples) < 3:
+                    if (
+                        len(entry.examples) < self.config.max_examples
+                        and text not in entry.examples
+                    ):
                         entry.examples.append(text)
+                        entry.example_post_ids.append(post_id)
         terms = tuple(
             Term(
                 text,
@@ -283,11 +291,13 @@ class TextAnalyzer:
                 len(entry.posts),
                 frozenset(entry.sources),
                 tuple(entry.examples),
+                tuple(entry.example_post_ids),
             )
             for text, entry in sorted(
                 stats.items(),
                 key=lambda pair: (-pair[1].occurrences, pair[0]),
             )
-            if entry.occurrences >= 2 or text in self.dictionary
+            if entry.occurrences >= self.config.min_occurrences
+            or text in self.dictionary
         )
         return AnalysisResult(terms, len(ids), len(samples))

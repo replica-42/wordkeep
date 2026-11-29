@@ -1,8 +1,109 @@
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { Application } from '../src/main/application';
+import { PythonWorker } from '../src/main/python-worker';
+
+it('年度回顾按实际博文范围复用分析，并保留工作台导出', async () => {
+  const root = resolve(import.meta.dirname, '../../wordkeep-backend');
+  const profile = await mkdtemp(join(tmpdir(), 'wordkeep-review-'));
+  const application = new Application(root, profile, 'unused');
+  const result = {
+    post_count: 1,
+    sentence_count: 1,
+    frequencies: { 海边: 2 },
+    terms: [{ text: '海边', occurrences: 2, document_count: 1 }],
+  };
+  const image = {
+    png_base64: 'cG5n',
+    width: 540,
+    height: 250,
+    rendered_words: ['海边'],
+  };
+  const worker = vi
+    .spyOn(PythonWorker.prototype, 'request')
+    .mockImplementation(async <T>(method: string): Promise<T> => {
+      const replies: Record<string, unknown> = {
+        'fonts.list': [{ name: 'Songti SC', path: '/fonts/songti.ttc' }],
+        'colormaps.list': ['ocean'],
+        'analysis.analyze': result,
+        'wordcloud.generate': image,
+      };
+      return replies[method] as T;
+    });
+  try {
+    const options = await application.bootstrap();
+    expect(options.settings).toEqual({
+      font_path: '',
+      width: 1920,
+      height: 1080,
+      max_words: 400,
+      colormap: 'ocean',
+      scale: 1,
+    });
+    expect(worker).toHaveBeenCalledWith('initialize', {
+      resource_root: root,
+      analysis: expect.objectContaining({
+        batch_size: 32,
+        min_word_length: 2,
+        min_occurrences: 2,
+        max_examples: 3,
+      }),
+    });
+    const path = join(profile, 'posts.jsonl');
+    await writeFile(
+      path,
+      [2025, 2026]
+        .map((year) =>
+          JSON.stringify({
+            id: year,
+            content: '海边。海边。',
+            create_at: `${year}-03-05T22:00:00`,
+          }),
+        )
+        .join('\n'),
+    );
+    await application.open(path);
+    await application.analyze({ from: '2026-03-05', to: '2026-03-05' });
+    await application.generate(
+      { ...options.settings, font_path: '/fonts/songti.ttc' },
+      null,
+    );
+    expect(worker).toHaveBeenCalledWith('wordcloud.generate', {
+      frequencies: result.frequencies,
+      config: {
+        ...options.settings,
+        font_path: '/fonts/songti.ttc',
+        background_color: 'white',
+        prefer_horizontal: 1,
+      },
+      mask_base64: null,
+    });
+    expect(await application.analyzeYear('2026')).toEqual({
+      terms: result.terms,
+    });
+    const analyzed = () =>
+      worker.mock.calls.filter(([method]) => method === 'analysis.analyze');
+    expect(analyzed()).toHaveLength(1);
+    await application.analyzeYear('2025');
+    await application.analyzeYear('2025');
+    expect(analyzed()).toHaveLength(2);
+    expect(analyzed()[1]?.[1]).toEqual({
+      posts: [{ id: '2025', text: '海边。海边。' }],
+    });
+    expect(worker.mock.calls.map(([method]) => method)).not.toContain(
+      'wordcloud.review_layout',
+    );
+    expect(application.exportImage().name).toBe(
+      'posts_2026-03-05_2026-03-05.png',
+    );
+  } finally {
+    await application.shutdown();
+    worker.mockRestore();
+    await rm(profile, { recursive: true, force: true });
+  }
+});
 
 it.runIf(process.env.WORDKEEP_INTEGRATION === '1')(
   '真实 Python 后端完成导入、分析、生成、词表持久化和取消后重试',

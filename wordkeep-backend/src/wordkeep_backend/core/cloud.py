@@ -1,4 +1,4 @@
-"""Generate horizontal, white-background PNG word clouds from supplied counts."""
+"""Generate PNG word clouds using supplied counts and layout settings."""
 
 import logging
 from collections.abc import Mapping
@@ -99,8 +99,8 @@ def generate_wordcloud(
         # WordCloud supports float scale; Pylance infers int from its untyped default.
         scale=config.scale,  # pyright: ignore[reportArgumentType]
         colormap=config.colormap,
-        prefer_horizontal=1,
-        background_color="white",
+        prefer_horizontal=config.prefer_horizontal,
+        background_color=config.background_color,
     )
     ordered = dict(sorted(frequencies.items(), key=lambda item: (-item[1], item[0])))
     cloud.generate_from_frequencies(ordered)

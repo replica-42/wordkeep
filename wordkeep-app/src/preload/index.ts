@@ -1,10 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopAPI, MenuCommand } from '../shared/api';
+import type { DesktopAPI } from '../shared/api';
 
 const api: DesktopAPI = {
   bootstrap: () => ipcRenderer.invoke('app:bootstrap'),
   openPosts: () => ipcRenderer.invoke('posts:open'),
   analyze: (range) => ipcRenderer.invoke('posts:analyze', range),
+  analyzeYear: (year) => ipcRenderer.invoke('review:analyze', year),
+  saveAnnualCard: (year, png) => ipcRenderer.invoke('review:save', year, png),
   generate: (settings, mask) =>
     ipcRenderer.invoke('cloud:generate', settings, mask),
   chooseFont: () => ipcRenderer.invoke('font:choose'),
@@ -16,21 +18,12 @@ const api: DesktopAPI = {
   saveRuntimeSettings: (settings) =>
     ipcRenderer.invoke('runtime:save', settings),
   clearCache: () => ipcRenderer.invoke('runtime:clear-cache'),
+  uninstall: () => ipcRenderer.invoke('app:uninstall'),
   chooseResource: (setting) =>
     ipcRenderer.invoke('settings:choose-resource', setting),
   readWordList: (kind) => ipcRenderer.invoke('words:read', kind),
   saveWordList: (kind, text) => ipcRenderer.invoke('words:save', kind, text),
   cancel: () => ipcRenderer.invoke('app:cancel'),
-  updateMenu: (state) => ipcRenderer.invoke('app:menu-state', state),
-  onMenuCommand: (callback) => {
-    const listener = (
-      _event: Electron.IpcRendererEvent,
-      command: MenuCommand,
-    ) => callback(command);
-    ipcRenderer.on('menu:command', listener);
-    return () => {
-      ipcRenderer.removeListener('menu:command', listener);
-    };
-  },
+  setSettingsOpen: (open) => ipcRenderer.invoke('app:settings-open', open),
 };
 contextBridge.exposeInMainWorld('wordkeep', api);

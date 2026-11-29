@@ -71,7 +71,7 @@ it('方向键调整并持久化，Home/End 遵守最小尺寸，重载恢复位�
     '48',
   );
 });
-it('双击与菜单重置恢复默认值，存储损坏时仍可操作', () => {
+it('双击与布局重置恢复默认值，存储损坏时仍可操作', () => {
   localStorage.setItem('wordkeep.pane.workspace', 'bad-data');
   render(pane());
   const handle = screen.getByRole('separator');

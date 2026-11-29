@@ -149,7 +149,9 @@ stdio.main()
 
 
 @pytest.mark.integration
-def test_worker_runs_analysis_and_masked_rendering_offline(tmp_path, app_config_path):
+def test_worker_runs_analysis_and_masked_rendering_offline(
+    tmp_path, app_config_path, cloud_options
+):
     config = load_config(app_config_path)
     if not (config.hanlp_home / MODEL_DIRECTORY / "model.pt").is_file():
         pytest.skip("application model resources are not installed")
@@ -194,7 +196,7 @@ runpy.run_module("wordkeep_backend.interfaces.stdio", run_name="__main__")
             "wordcloud.generate",
             {
                 "frequencies": analysis["frequencies"],
-                "config": {"font_path": str(FONT_PATH), "scale": 2},
+                "config": {**cloud_options, "font_path": str(FONT_PATH), "scale": 2},
                 "mask_base64": base64.b64encode(mask.getvalue()).decode("ascii"),
             },
         )["result"]
@@ -209,7 +211,7 @@ runpy.run_module("wordkeep_backend.interfaces.stdio", run_name="__main__")
             "wordcloud.generate",
             {
                 "frequencies": analysis["frequencies"],
-                "config": {"font_path": str(FONT_PATH), "scale": 0.1},
+                "config": {**cloud_options, "font_path": str(FONT_PATH), "scale": 0.1},
             },
         )
         assert bad_scale["error"]["code"] == -32602

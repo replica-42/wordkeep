@@ -65,7 +65,7 @@ export function CloudView({
         minimumSecond={170}
         first={
           <div className="preview-pane">
-            <div className="preview-toolbar">
+            <div className="view-toolbar preview-toolbar">
               <h1>词云预览</h1>
               <label>
                 <span className="sr-only">预览缩放</span>
@@ -95,32 +95,20 @@ export function CloudView({
                 />
               ) : (
                 <div className="empty-canvas">
-                  <p>
-                    {generating
-                      ? '正在生成词云…'
-                      : analysisStale
-                        ? '分析词频后，在下方生成词云。'
-                        : '选择字体和排版参数，生成词云预览。'}
-                  </p>
+                  {!generating && <p>暂无词云</p>}
                 </div>
               )}
             </div>
-            <div className="preview-caption">
-              <span>
-                {image
-                  ? `${stale ? '预览待更新' : '已生成'} · ${image.rendered_words.length.toLocaleString()} 个词`
-                  : '尚未生成'}
-              </span>
-              <span>
-                {image ? `${image.width} × ${image.height} px` : '横排 · 白底'}
-              </span>
-            </div>
-            {image && stale && (
-              <p className="preview-notice">
-                {analysisStale
-                  ? '词频待更新，重新分析后再生成。'
-                  : '排版已变更，请重新生成后导出。'}
-              </p>
+            {image && (
+              <div className="preview-caption">
+                <span>
+                  {stale && '预览待更新 · '}
+                  {image.rendered_words.length.toLocaleString()} 个词
+                </span>
+                <span>
+                  {image.width} × {image.height} px
+                </span>
+              </div>
             )}
           </div>
         }
@@ -128,11 +116,12 @@ export function CloudView({
           <section className="inspector" aria-label="排版设置">
             <div className="inspector-heading">
               <h2>排版</h2>
-              <span>
-                {Number.isFinite(outputWidth) && Number.isFinite(outputHeight)
-                  ? `输出 ${outputWidth} × ${outputHeight} px`
-                  : '请填写有效尺寸'}
-              </span>
+              {Number.isFinite(outputWidth) &&
+                Number.isFinite(outputHeight) && (
+                  <span>
+                    输出 {outputWidth} × {outputHeight} px
+                  </span>
+                )}
             </div>
             <div className="inspector-scroll">
               <fieldset className="layout-fields" disabled={disabled}>
@@ -158,12 +147,12 @@ export function CloudView({
                     </select>
                     <button
                       type="button"
-                      className="secondary icon-button"
+                      className="icon-button"
                       onClick={onFont}
                       aria-label="选择字体文件…"
                       title="选择字体文件…"
                     >
-                      <RiFolderOpenLine size={17} aria-hidden="true" />
+                      <RiFolderOpenLine aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -188,12 +177,12 @@ export function CloudView({
                   <div className="control-row mask-controls">
                     <button
                       type="button"
-                      className="secondary mask-picker"
+                      className="compact mask-picker"
                       onClick={onMask}
                       title={
                         mask
                           ? `${mask.name} · ${mask.width} × ${mask.height} px，白色和透明区域留空`
-                          : '选择图片，白色和透明区域留空'
+                          : '白色和透明区域留空'
                       }
                       aria-label={mask ? '更换蒙版…' : '选择图片…'}
                     >
@@ -207,7 +196,7 @@ export function CloudView({
                         aria-label="移除蒙版"
                         title="移除蒙版"
                       >
-                        <RiCloseLine size={17} aria-hidden="true" />
+                        <RiCloseLine aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -291,7 +280,6 @@ export function CloudView({
               </button>
               <button
                 type="button"
-                className="secondary"
                 disabled={disabled || !canExport}
                 onClick={onExport}
               >

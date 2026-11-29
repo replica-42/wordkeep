@@ -19,18 +19,39 @@ import type {
 } from '../../shared/api';
 import { App } from './App';
 
+vi.mock('d3-cloud', () => ({
+  default: class {
+    size() {
+      return this;
+    }
+    getSprite(_text: string, options: object) {
+      return options;
+    }
+    place(sprite: object) {
+      return { ...sprite, x: 12, y: 20 };
+    }
+    bounds() {
+      return [
+        { x: -32, y: -32 },
+        { x: 32, y: 24 },
+      ];
+    }
+  },
+}));
+
+const seaside = {
+  text: '海边',
+  occurrences: 3,
+  document_count: 2,
+  sources: ['pos'],
+  examples: ['喜欢海边的夕阳。'],
+};
 const result: AnalysisResult = {
   post_count: 2,
   sentence_count: 2,
   frequencies: { 海边: 3, 喜欢: 2 },
   terms: [
-    {
-      text: '海边',
-      occurrences: 3,
-      document_count: 2,
-      sources: ['pos'],
-      examples: ['喜欢海边的夕阳。'],
-    },
+    seaside,
     {
       text: '喜欢',
       occurrences: 2,
@@ -79,12 +100,24 @@ const api = {
           id: '2',
           text: '海边很美。',
           date: '2026-11-02',
-          createdAt: '2026-11-02',
+          createdAt: '2026-11-02T22:30:00',
         },
       ],
     }),
   ),
   analyze: vi.fn(() => success(result)),
+  analyzeYear: vi.fn((_year: string) =>
+    success({
+      terms: [
+        {
+          ...seaside,
+          examples: ['海边的夕阳'],
+          example_post_ids: ['1'],
+        },
+      ],
+    }),
+  ),
+  saveAnnualCard: vi.fn(() => success('/tmp/Wordkeep-2026.png')),
   generate: vi.fn(() =>
     success({
       png_base64: 'cG5n',
@@ -103,9 +136,15 @@ const api = {
       wordLists: { stopwords: '真的\n', dictionary: '初音未来\n' },
     }),
   ),
-  readRuntimeSettings: vi.fn(() => success({ log_level: 'WARNING' as const })),
+  readRuntimeSettings: vi.fn(() =>
+    success({
+      settings: { log_level: 'WARNING' as const },
+      canUninstall: false,
+    }),
+  ),
   saveRuntimeSettings: vi.fn((value: RuntimeSettings) => success(value)),
   clearCache: vi.fn(() => success(null)),
+  uninstall: vi.fn(() => success(null)),
   chooseResource: vi.fn((): Promise<Reply<string | null>> => success(null)),
   readWordList: vi.fn((kind: 'stopwords' | 'dictionary') =>
     success(kind === 'stopwords' ? '真的\n' : '初音未来\n'),
@@ -114,11 +153,7 @@ const api = {
     success({ stopwords: '真的\n', dictionary: '初音未来\n', [kind]: text }),
   ),
   cancel: vi.fn(() => success(null)),
-  updateMenu: vi.fn(() => success(null)),
-  onMenuCommand: vi.fn(
-    (_callback: (command: import('../../shared/api').MenuCommand) => void) =>
-      () => {},
-  ),
+  setSettingsOpen: vi.fn(() => success(null)),
 } satisfies DesktopAPI;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -138,7 +173,10 @@ beforeEach(() => {
     this.open = false;
   };
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 async function importAndAnalyze() {
   const user = userEvent.setup();
   render(<App />);
@@ -186,6 +224,105 @@ it('完整流程：导入、对照词频原文、选择字体、生成与导出'
   await screen.findByText('已保存：wordcloud.png');
   expect(api.saveImage).toHaveBeenCalledTimes(1);
 });
+it('年度回顾在一页显示日历和关键词，原文定位与词云互不干扰', async () => {
+  vi.setSystemTime(new Date(2026, 10, 29, 12));
+  const user = await generate();
+  await user.click(screen.getByRole('tab', { name: '年度回顾' }));
+  const report = screen.getByRole('article', { name: '2026 年度回顾' });
+  expect(screen.queryByRole('combobox', { name: '回顾年份' })).toBeNull();
+  expect(
+    within(report).getByRole('heading', { name: '发博节奏' }),
+  ).toBeTruthy();
+  const clock = within(report).getByRole('group', { name: '24 小时发博时钟' });
+  expect(
+    within(clock).getByRole('button', { name: '22:00–23:00 · 1 篇' }),
+  ).toBeTruthy();
+  expect(
+    within(clock).getByRole<HTMLButtonElement>('button', {
+      name: '00:00–01:00 · 0 篇',
+    }).disabled,
+  ).toBe(true);
+  expect(api.analyzeYear).toHaveBeenCalledExactlyOnceWith('2026');
+  await user.click(
+    within(report).getByRole('button', { name: '2026-11-02 · 1 篇' }),
+  );
+  const posts = screen.getByRole('tabpanel', { name: /博文/ });
+  expect(within(posts).getByText('海边很美。')).toBeTruthy();
+  expect(within(posts).queryByText('喜欢海边的夕阳。')).toBeNull();
+  const keyword = await within(report).findByRole('button', {
+    name: '海边 · 2 篇',
+  });
+  expect(keyword.textContent).toBe('海边');
+  expect(keyword.tagName).toBe('text');
+  await user.click(keyword);
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(keyword);
+  await user.keyboard('{Enter}');
+  const excerpt = within(report).getByRole('region', { name: '海边' });
+  expect(within(excerpt).getByText('海边的夕阳')).toBeTruthy();
+  await user.click(within(excerpt).getByRole('button', { name: '打开博文' }));
+  expect(within(posts).getByText('喜欢海边的夕阳。')).toBeTruthy();
+  await user.click(screen.getByRole('tab', { name: '词云' }));
+  expect(
+    screen.getByRole('img', { name: '根据博文词频生成的词云' }),
+  ).toBeTruthy();
+  await user.click(screen.getByRole('tab', { name: '年度回顾' }));
+  expect(api.analyzeYear).toHaveBeenCalledTimes(1);
+});
+it('年度分享卡生成预览后保存为当前年份的 PNG', async () => {
+  vi.setSystemTime(new Date(2026, 10, 29, 12));
+  const originalImage = globalThis.Image;
+  class LoadedImage {
+    onload: (() => void) | null = null;
+    set src(_url: string) {
+      queueMicrotask(() => this.onload?.());
+    }
+  }
+  vi.stubGlobal('Image', LoadedImage);
+  const canvas = vi
+    .spyOn(HTMLCanvasElement.prototype, 'getContext')
+    .mockReturnValue({
+      drawImage: vi.fn(),
+      fillText: vi.fn(),
+      measureText: () => ({ width: 20 }),
+    } as unknown as CanvasRenderingContext2D);
+  const encode = vi
+    .spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+    .mockReturnValue('data:image/png;base64,iVBORw0KGgo=');
+  try {
+    const user = await importAndAnalyze();
+    await user.click(screen.getByRole('tab', { name: '年度回顾' }));
+    const report = screen.getByRole('article', { name: '2026 年度回顾' });
+    const shareButton = within(report).getByRole('button', { name: '分享卡…' });
+    expect(report.lastElementChild?.contains(shareButton)).toBe(true);
+    await user.click(shareButton);
+    const share = screen.getByRole('dialog', { name: '分享卡' });
+    await user.click(
+      within(share).getByRole('checkbox', { name: '加入「海边」' }),
+    );
+    expect(
+      within(share).getByRole('img', { name: /这一年，我.*「海边」/ }),
+    ).toBeTruthy();
+    await user.click(within(share).getByRole('button', { name: '保存 PNG' }));
+    await screen.findByText('已保存：Wordkeep-2026.png');
+    expect(api.saveAnnualCard).toHaveBeenCalledExactlyOnceWith(
+      '2026',
+      'iVBORw0KGgo=',
+    );
+  } finally {
+    encode.mockRestore();
+    canvas.mockRestore();
+    vi.stubGlobal('Image', originalImage);
+  }
+});
+it('年度回顾固定显示本年，只有往年记录时不启动分析', async () => {
+  vi.setSystemTime(new Date(2027, 0, 2, 12));
+  const user = await importAndAnalyze();
+  await user.click(screen.getByRole('tab', { name: '年度回顾' }));
+  expect(screen.getByRole('heading', { name: '2027 年度回顾' })).toBeTruthy();
+  expect(screen.getByText('导入的文件里没有今年的博文。')).toBeTruthy();
+  expect(api.analyzeYear).not.toHaveBeenCalled();
+});
 it('排版变更保留旧预览，但禁止导出；倍率小于 1 不能生成', async () => {
   const user = await generate();
   const scale = screen.getByLabelText('导出倍率');
@@ -227,9 +364,7 @@ it('搜索和原文选择可用；保存词表后旧分析失效', async () => {
   await user.click(screen.getByRole('button', { name: '保存词表' }));
   await screen.findByText('词表已保存。重新分析后应用到词频结果。');
   await user.click(screen.getByRole('button', { name: '返回工作区' }));
-  await screen.findByText(
-    '时间范围、分析设置或词表已变更，重新分析后再生成词云。',
-  );
+  await screen.findByText('词频待更新，请重新分析。');
   expect(api.saveWordList).toHaveBeenCalledWith(
     'stopwords',
     expect.stringContaining('喜欢'),
@@ -260,7 +395,8 @@ it('取消后丢弃迟到的分析结果，允许重试', async () => {
   );
   await user.click(screen.getByRole('button', { name: '导入博文…' }));
   await user.click(await screen.findByRole('button', { name: '分析词频' }));
-  await user.click(screen.getByRole('button', { name: '取消' }));
+  expect(screen.getByRole('button', { name: '取消' })).toBeTruthy();
+  fireEvent.keyDown(window, { key: 'Escape' });
   await act(async () => {
     resolve?.({ ok: true, value: result });
   });
@@ -275,9 +411,7 @@ it('修改日期保留输入框焦点，并使旧分析失效', async () => {
   fireEvent.change(input, { target: { value: '2026-11-02' } });
   expect(screen.getByLabelText('开始日期')).toBe(input);
   expect(document.activeElement).toBe(input);
-  expect(
-    screen.getByText('时间范围、分析设置或词表已变更，重新分析后再生成词云。'),
-  ).toBeTruthy();
+  expect(screen.getByText('词频待更新，请重新分析。')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '重新分析' }));
   await screen.findByRole('heading', { name: '海边' });
   expect(api.analyze).toHaveBeenLastCalledWith({
@@ -363,7 +497,7 @@ it('生成按钮立即显示进行状态并禁止重复提交', async () => {
 
 async function openSettings() {
   const user = await importAndAnalyze();
-  await act(async () => api.onMenuCommand.mock.calls.at(-1)?.[0]('settings'));
+  await user.click(screen.getByRole('button', { name: '设置' }));
   await screen.findByLabelText('分析批量');
   return user;
 }
@@ -399,9 +533,7 @@ it('设置不重复排版选项；取消选择不修改路径，合法配置保�
   });
   await user.click(screen.getByRole('button', { name: '返回工作区' }));
   expect(screen.getByRole('heading', { name: '海边' })).toBeTruthy();
-  expect(
-    screen.getByText('时间范围、分析设置或词表已变更，重新分析后再生成词云。'),
-  ).toBeTruthy();
+  expect(screen.getByText('词频待更新，请重新分析。')).toBeTruthy();
 });
 it('词表未保存时切换页面和返回都需要处理草稿；放弃不影响原分析', async () => {
   const user = await openSettings();
@@ -416,11 +548,7 @@ it('词表未保存时切换页面和返回都需要处理草稿；放弃不影�
   await user.click(screen.getByRole('button', { name: '放弃修改' }));
   expect(api.saveWordList).not.toHaveBeenCalled();
   expect(api.saveSettings).not.toHaveBeenCalled();
-  expect(
-    screen.queryByText(
-      '时间范围、分析设置或词表已变更，重新分析后再生成词云。',
-    ),
-  ).toBeNull();
+  expect(screen.queryByText('词频待更新，请重新分析。')).toBeNull();
 });
 it('保存配置或词表失败保留草稿，允许修正后重试', async () => {
   const user = await openSettings();
@@ -444,9 +572,10 @@ it('保存配置或词表失败保留草稿，允许修正后重试', async () =
 });
 it('资源初始化失败仍可进入设置修正路径', async () => {
   api.bootstrap.mockResolvedValueOnce({ ok: false, error: '资源不存在' });
+  const user = userEvent.setup();
   render(<App />);
   await screen.findByText('资源不存在');
-  await act(async () => api.onMenuCommand.mock.calls.at(-1)?.[0]('settings'));
+  await user.click(screen.getByRole('button', { name: '设置' }));
   await screen.findByLabelText('模型资源目录');
   expect(screen.getByLabelText('停用词文件')).toBeTruthy();
 });
@@ -529,7 +658,7 @@ it('切换博文和设置再返回，保留词频搜索及当前选择', async (
   expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe(
     '喜欢',
   );
-  await act(async () => api.onMenuCommand.mock.calls.at(-1)?.[0]('settings'));
+  await user.click(screen.getByRole('button', { name: '设置' }));
   await screen.findByLabelText('分析批量');
   await user.click(screen.getByRole('button', { name: '返回工作区' }));
   expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe(
@@ -538,43 +667,47 @@ it('切换博文和设置再返回，保留词频搜索及当前选择', async (
   expect(screen.getByRole('heading', { name: '喜欢' })).toBeTruthy();
 });
 
-it('原生菜单反映工作区状态，并阻止在设置中导入或切换明细', async () => {
+it('支持快捷键打开设置，工作区快捷键在设置中停用', async () => {
   const user = await generate();
-  expect(api.updateMenu).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      canExport: true,
-      canGenerate: true,
-      canCancel: false,
-    }),
-  );
-  await act(async () => api.onMenuCommand.mock.calls.at(-1)?.[0]('settings'));
+  expect(api.setSettingsOpen).toHaveBeenLastCalledWith(false);
+  fireEvent.keyDown(window, { key: ',', ctrlKey: true });
   await screen.findByLabelText('分析批量');
-  expect(api.updateMenu).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      inSettings: true,
-      canOpen: false,
-      canExport: false,
-      canView: false,
-    }),
-  );
-  await act(async () => api.onMenuCommand.mock.calls.at(-1)?.[0]('open'));
+  expect(api.setSettingsOpen).toHaveBeenLastCalledWith(true);
+  fireEvent.keyDown(window, { key: 'o', ctrlKey: true });
   expect(api.openPosts).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole('button', { name: '返回工作区' }));
-  await act(async () => api.onMenuCommand.mock.calls.at(-1)?.[0]('posts'));
-  expect(
-    screen.getByRole('tab', { name: /博文/ }).getAttribute('aria-selected'),
-  ).toBe('true');
-  expect(api.updateMenu).toHaveBeenLastCalledWith(
-    expect.objectContaining({ details: 'posts', canExport: true }),
+  expect(api.setSettingsOpen).toHaveBeenLastCalledWith(false);
+  fireEvent.keyDown(window, { key: 'S', metaKey: true, shiftKey: true });
+  await screen.findByText('已保存：wordcloud.png');
+  expect(api.saveImage).toHaveBeenCalledTimes(1);
+});
+
+it('保留导入、分析和生成词云的快捷键', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await screen.findByLabelText('字体');
+  fireEvent.keyDown(window, { key: 'o', metaKey: true });
+  await screen.findByText('喜欢海边的夕阳。');
+  fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+  await screen.findByRole('heading', { name: '海边' });
+  await user.selectOptions(
+    screen.getByLabelText('字体'),
+    '/fonts/pingfang.ttc',
   );
+  fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true, shiftKey: true });
+  await screen.findByRole('img', { name: '根据博文词频生成的词云' });
+  expect(api.openPosts).toHaveBeenCalledTimes(1);
+  expect(api.analyze).toHaveBeenCalledTimes(1);
+  expect(api.generate).toHaveBeenCalledTimes(1);
 });
 
 it('设置可调整日志级别并清理缓存，不使词频和图片失效', async () => {
   const user = await generate();
-  await act(async () => api.onMenuCommand.mock.calls.at(-1)?.[0]('settings'));
+  await user.click(screen.getByRole('button', { name: '设置' }));
   await screen.findByLabelText('分析批量');
-  await user.click(screen.getByRole('button', { name: '日志与缓存' }));
+  await user.click(screen.getByRole('button', { name: '应用维护' }));
   const level = await screen.findByLabelText('日志级别');
+  expect(screen.queryByRole('button', { name: '卸载应用…' })).toBeNull();
   await waitFor(() =>
     expect((level as HTMLSelectElement).disabled).toBe(false),
   );
@@ -583,11 +716,30 @@ it('设置可调整日志级别并清理缓存，不使词频和图片失效', a
   await screen.findByText('日志级别已保存并生效。');
   expect(api.saveRuntimeSettings).toHaveBeenCalledWith({ log_level: 'DEBUG' });
   await user.click(screen.getByRole('button', { name: '清理缓存' }));
-  await screen.findByText('缓存已清理，下次使用时按需重建。');
+  await screen.findByText('缓存已清理。');
   expect(api.clearCache).toHaveBeenCalledTimes(1);
+  for (const pane of ['workspace', 'review', 'cloud']) {
+    localStorage.setItem(`wordkeep.pane.${pane}`, '0.62');
+  }
+  await user.click(screen.getByRole('button', { name: '重置面板布局' }));
+  await screen.findByText('已恢复默认面板布局。');
+  for (const pane of ['workspace', 'review', 'cloud']) {
+    expect(localStorage.getItem(`wordkeep.pane.${pane}`)).toBeNull();
+  }
   await user.click(screen.getByRole('button', { name: '返回工作区' }));
   expect(
     (screen.getByRole('button', { name: '导出 PNG…' }) as HTMLButtonElement)
       .disabled,
   ).toBe(false);
+});
+
+it('支持卸载的版本从应用维护调用原有卸载操作', async () => {
+  api.readRuntimeSettings.mockResolvedValueOnce({
+    ok: true,
+    value: { settings: { log_level: 'WARNING' }, canUninstall: true },
+  });
+  const user = await openSettings();
+  await user.click(screen.getByRole('button', { name: '应用维护' }));
+  await user.click(await screen.findByRole('button', { name: '卸载应用…' }));
+  expect(api.uninstall).toHaveBeenCalledTimes(1);
 });

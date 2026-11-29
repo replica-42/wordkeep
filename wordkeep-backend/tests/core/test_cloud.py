@@ -33,8 +33,8 @@ def font_path(tmp_path):
 
 
 @pytest.fixture
-def config(font_path):
-    return WordCloudConfig(font_path, width=640, height=360)
+def config(font_path, cloud_options):
+    return WordCloudConfig(font_path, **(cloud_options | {"width": 640, "height": 360}))
 
 
 def encode(image):
@@ -43,7 +43,13 @@ def encode(image):
     return stream.getvalue()
 
 
-def test_supplied_terms_survive_and_render_horizontally_on_white(config, monkeypatch):
+@pytest.mark.parametrize(
+    ("color", "orientation", "pixel"),
+    [("white", 1, (255, 255, 255)), ("#102030", 0.4, (16, 32, 48))],
+)
+def test_supplied_terms_render_with_requested_style(
+    config, monkeypatch, color, orientation, pixel
+):
     rendered = []
     original = WordCloud.to_image
 
@@ -53,21 +59,28 @@ def test_supplied_terms_survive_and_render_horizontally_on_white(config, monkeyp
 
     monkeypatch.setattr(WordCloud, "to_image", capture)
     frequencies = MappingProxyType({"the": 8, "C++": 5, "iPad Pro": 2, "rare": 1})
-    result = generate_wordcloud(frequencies, config)
+    result = generate_wordcloud(
+        frequencies,
+        replace(config, background_color=color, prefer_horizontal=orientation),
+    )
     assert result.png.startswith(b"\x89PNG\r\n\x1a\n")
     assert result.rendered_words == ("the", "C++", "iPad Pro", "rare")
     assert dict(frequencies) == {"the": 8, "C++": 5, "iPad Pro": 2, "rare": 1}
     cloud = rendered[0]
-    assert all(item[3] is None for item in cloud.layout_)
+    assert cloud.prefer_horizontal == orientation
+    if orientation == 1:
+        assert all(item[3] is None for item in cloud.layout_)
     assert cloud.words_ == {word: count / 8 for word, count in frequencies.items()}
     with Image.open(BytesIO(result.png)) as image:
         assert image.size == (result.width, result.height) == (640, 360)
         assert image.mode == "RGB"
-        assert image.getpixel((0, 0)) == (255, 255, 255)
-        assert np.any(np.asarray(image) != 255)
+        assert image.getpixel((0, 0)) == pixel
+        assert np.any(np.asarray(image) != pixel)
 
 
-def test_default_dimensions_and_font_sizes_follow_the_library(font_path, monkeypatch):
+def test_dimensions_and_font_sizes_follow_config_and_library(
+    font_path, cloud_options, monkeypatch
+):
     seen = []
     original = WordCloud.to_image
 
@@ -76,7 +89,9 @@ def test_default_dimensions_and_font_sizes_follow_the_library(font_path, monkeyp
         return original(cloud)
 
     monkeypatch.setattr(WordCloud, "to_image", capture)
-    result = generate_wordcloud({"coffee": 3}, WordCloudConfig(font_path))
+    result = generate_wordcloud(
+        {"coffee": 3}, WordCloudConfig(font_path, **cloud_options)
+    )
     assert (result.width, result.height) == (1920, 1080)
     assert seen[0].min_font_size == WordCloud().min_font_size
     assert seen[0].max_font_size is None
@@ -199,7 +214,7 @@ def test_system_font_choices_resolve_to_usable_paths(
 
 
 def test_installed_editable_package_renders_outside_the_project_without_hanlp(
-    config, tmp_path
+    config, tmp_path, cloud_options
 ):
     environment = os.environ.copy()
     environment.pop("PYTHONPATH", None)
@@ -212,7 +227,7 @@ from pathlib import Path
 from wordkeep_backend import WordCloudConfig, generate_wordcloud
 assert "hanlp" not in sys.modules
 assert "matplotlib" not in sys.modules
-config = WordCloudConfig(Path(sys.argv[1]), width=320, height=180, scale=2)
+config = WordCloudConfig(Path(sys.argv[1]), **json.loads(sys.argv[2]))
 result = generate_wordcloud({"coffee": 5, "library": 2}, config)
 assert "hanlp" not in sys.modules
 editable = json.loads(distribution("wordkeep-backend").read_text("direct_url.json"))
@@ -220,7 +235,13 @@ assert editable["dir_info"]["editable"] is True
 print(json.dumps([result.width, result.height, result.rendered_words]))
 """
     completed = subprocess.run(
-        [sys.executable, "-c", script, str(config.font_path)],
+        [
+            sys.executable,
+            "-c",
+            script,
+            str(config.font_path),
+            json.dumps(cloud_options | {"width": 320, "height": 180, "scale": 2}),
+        ],
         cwd=tmp_path,
         env=environment,
         capture_output=True,

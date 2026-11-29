@@ -8,30 +8,35 @@ import type {
   WordListKind,
   WordLists,
 } from '../../shared/api';
+import {
+  DEFAULT_ANALYSIS_SETTINGS,
+  DEFAULT_LOG_LEVEL,
+} from '../../shared/defaults';
 import { unwrap, wordSet } from './model';
+import { resetPaneLayout } from './SplitPane';
 
 export type SettingsSection = 'analysis' | 'runtime' | WordListKind;
 const sections: { id: SettingsSection; label: string }[] = [
   { id: 'analysis', label: '分析设置' },
   { id: 'dictionary', label: '个人词典' },
   { id: 'stopwords', label: '停用词' },
-  { id: 'runtime', label: '日志与缓存' },
+  { id: 'runtime', label: '应用维护' },
 ];
 const paths: { key: ResourceSetting; label: string; hint: string }[] = [
   {
     key: 'hanlp_home',
     label: '模型资源目录',
-    hint: '默认使用随应用安装的模型。留空可恢复默认目录。',
+    hint: '留空使用默认模型。',
   },
   {
     key: 'dictionary_path',
     label: '个人词典文件',
-    hint: '明确保留的词语。默认词表为空，留空路径使用本机词表；每行一个词。',
+    hint: '留空使用默认词表。',
   },
   {
     key: 'stopwords_path',
     label: '停用词文件',
-    hint: '默认词表为空。留空路径使用本机词表；个人词典中的词优先保留。',
+    hint: '留空使用默认词表。',
   },
 ];
 const message = (error: unknown) =>
@@ -92,7 +97,7 @@ export function SettingsView({
   }
   return (
     <main className="settings-view">
-      <div className="settings-heading">
+      <div className="view-toolbar settings-heading">
         <h1>设置</h1>
         <button
           type="button"
@@ -100,7 +105,7 @@ export function SettingsView({
           disabled={busy}
           onClick={() => requestNavigation('close')}
         >
-          <RiArrowLeftLine size={18} aria-hidden="true" />
+          <RiArrowLeftLine aria-hidden="true" />
           返回工作区
         </button>
       </div>
@@ -109,14 +114,14 @@ export function SettingsView({
           <span>当前页的修改尚未保存。</span>
           <button
             type="button"
-            className="secondary compact"
+            className="compact"
             onClick={() => setPending(null)}
           >
             继续编辑
           </button>
           <button
             type="button"
-            className="secondary compact danger-button"
+            className="compact danger-button"
             onClick={() => navigate(pending)}
           >
             放弃修改
@@ -136,11 +141,6 @@ export function SettingsView({
               {item.label}
             </button>
           ))}
-          <p>
-            字体、画布和配色在
-            <br />
-            工作区右侧设置。
-          </p>
         </nav>
         {error ? (
           <div className="settings-content">
@@ -149,14 +149,15 @@ export function SettingsView({
             </p>
             <button
               type="button"
-              className="secondary"
               onClick={() => setAttempt((value) => value + 1)}
             >
               重试读取
             </button>
           </div>
         ) : !settings ? (
-          <p role="status">正在读取设置…</p>
+          <div className="settings-content muted" role="status">
+            正在读取设置…
+          </div>
         ) : section === 'analysis' ? (
           <AnalysisForm
             key={section}
@@ -250,9 +251,6 @@ function AnalysisForm({
     >
       <div className="settings-scroll">
         <h2>分析设置</h2>
-        <p className="settings-intro">
-          设置分词所需的本地资源。保存后生效，已有结果需要重新分析。
-        </p>
         <fieldset disabled={busy}>
           {paths.map(({ key, label, hint }) => (
             <div className="setting-field" key={key}>
@@ -261,18 +259,13 @@ function AnalysisForm({
                 <input
                   id={key}
                   value={draft[key]}
-                  placeholder="留空使用默认位置"
                   onChange={(event) =>
                     change({ ...draft, [key]: event.target.value })
                   }
                   spellCheck={false}
                   aria-describedby={`${key}-hint`}
                 />
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => void choose(key)}
-                >
+                <button type="button" onClick={() => void choose(key)}>
                   选择{key === 'hanlp_home' ? '目录' : '文件'}…
                 </button>
               </div>
@@ -296,7 +289,7 @@ function AnalysisForm({
               <span>句 / 批</span>
             </div>
             <p id="batch-hint">
-              默认 32。每批处理的句子数；内存不足时可适当调低。
+              默认 {DEFAULT_ANALYSIS_SETTINGS.batch_size}，内存不足时可调小。
             </p>
           </div>
         </fieldset>
@@ -308,17 +301,11 @@ function AnalysisForm({
               {error}
             </p>
           ) : (
-            <p>
-              {notice ||
-                (dirty
-                  ? '有未保存的修改'
-                  : '设置保存在本机，重新启动后仍然有效。')}
-            </p>
+            (notice || dirty) && <p>{notice || '有未保存的修改'}</p>
           )}
         </div>
         <button
           type="button"
-          className="secondary"
           disabled={!dirty || busy}
           onClick={() => change(settings)}
         >
@@ -408,17 +395,11 @@ function WordListEditor({
     >
       <div className="wordlist-heading">
         <h2>{title}</h2>
-        <p className="settings-intro">
-          {kind === 'dictionary'
-            ? '明确保留的名称、事物和个人感受，优先于停用词。'
-            : '排除无意义的词和泛用词。与个人词典重复的词仍会保留。'}
-          每行一个词。
+        <p className="settings-intro" id="wordlist-format">
+          每行一个词。个人词典优先于停用词。
         </p>
         <p className="wordlist-path" title={path}>
           当前文件：{path}
-        </p>
-        <p className="wordlist-hint">
-          保存会更新此文件。更换文件请前往「分析设置」。
         </p>
       </div>
       {saved === null ? (
@@ -430,7 +411,6 @@ function WordListEditor({
               </p>
               <button
                 type="button"
-                className="secondary"
                 onClick={() => setAttempt((value) => value + 1)}
               >
                 重试读取
@@ -442,11 +422,15 @@ function WordListEditor({
         </div>
       ) : (
         <>
-          <label className="editor-label" htmlFor="wordlist-text">
-            {title}内容 <span>{wordSet(draft).size.toLocaleString()} 个词</span>
+          <label className="sr-only" htmlFor="wordlist-text">
+            {title}内容
           </label>
+          <p className="muted wordlist-count">
+            {wordSet(draft).size.toLocaleString()} 个词
+          </p>
           <textarea
             id="wordlist-text"
+            aria-describedby="wordlist-format"
             spellCheck={false}
             value={draft}
             disabled={busy}
@@ -465,15 +449,11 @@ function WordListEditor({
               {error}
             </p>
           ) : (
-            <p>
-              {notice ||
-                (dirty ? '有未保存的修改' : '空行和重复词会在保存时整理。')}
-            </p>
+            (notice || dirty) && <p>{notice || '有未保存的修改'}</p>
           )}
         </div>
         <button
           type="button"
-          className="secondary"
           disabled={!dirty || busy}
           onClick={() => {
             setDraft(saved ?? '');
@@ -499,7 +479,8 @@ function RuntimeForm({
   onBusy: (value: boolean) => void;
 }) {
   const [saved, setSaved] = useState<RuntimeSettings | null>(null);
-  const [level, setLevel] = useState<LogLevel>('WARNING');
+  const [canUninstall, setCanUninstall] = useState(false);
+  const [level, setLevel] = useState<LogLevel>(DEFAULT_LOG_LEVEL);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -508,10 +489,11 @@ function RuntimeForm({
   useEffect(() => {
     let active = true;
     void unwrap(window.wordkeep.readRuntimeSettings())
-      .then((value) => {
+      .then(({ settings, canUninstall }) => {
         if (active) {
-          setSaved(value);
-          setLevel(value.log_level);
+          setSaved(settings);
+          setLevel(settings.log_level);
+          setCanUninstall(canUninstall);
         }
       })
       .catch((reason) => {
@@ -552,7 +534,7 @@ function RuntimeForm({
       }}
     >
       <div className="settings-scroll">
-        <h2>日志与缓存</h2>
+        <h2>应用维护</h2>
         <fieldset disabled={busy || !saved}>
           <div className="setting-field">
             <label htmlFor="log-level">日志级别</label>
@@ -569,30 +551,52 @@ function RuntimeForm({
               <option value="INFO">信息</option>
               <option value="DEBUG">调试</option>
             </select>
-            <p>
-              默认记录警告和错误。每个日志文件不超过 25 MB，前后端分别保留 3
-              份轮转备份。
-            </p>
           </div>
           <div className="setting-field">
-            <h3>运行缓存</h3>
-            <p>
-              清理字体、模型运行及界面缓存。保留模型文件、词表、设置和已生成的图片。
-            </p>
             <button
               type="button"
-              className="secondary"
+              aria-describedby="cache-scope"
               onClick={() =>
                 void run(async () => {
                   await unwrap(window.wordkeep.clearCache());
-                  setNotice('缓存已清理，下次使用时按需重建。');
+                  setNotice('缓存已清理。');
                 })
               }
             >
               清理缓存
             </button>
+            <p id="cache-scope">清理字体、模型运行和界面的缓存。</p>
           </div>
         </fieldset>
+        <div className="setting-field">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              resetPaneLayout();
+              setError('');
+              setNotice('已恢复默认面板布局。');
+            }}
+          >
+            重置面板布局
+          </button>
+        </div>
+        {canUninstall && (
+          <div className="setting-field">
+            <button
+              type="button"
+              className="danger-button"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await unwrap(window.wordkeep.uninstall());
+                })
+              }
+            >
+              卸载应用…
+            </button>
+          </div>
+        )}
       </div>
       <div className="settings-footer">
         <div aria-live="polite">
@@ -601,12 +605,11 @@ function RuntimeForm({
               {error}
             </p>
           ) : (
-            <p>{notice || (dirty ? '有未保存的修改' : '设置保存在本机。')}</p>
+            (notice || dirty) && <p>{notice || '有未保存的修改'}</p>
           )}
         </div>
         <button
           type="button"
-          className="secondary"
           disabled={!dirty || busy}
           onClick={() => {
             if (saved) setLevel(saved.log_level);

@@ -21,6 +21,7 @@ export interface Term {
   document_count: number;
   sources: string[];
   examples: string[];
+  example_post_ids?: string[];
 }
 export interface AnalysisResult {
   frequencies: Record<string, number>;
@@ -52,6 +53,9 @@ export interface CloudImage {
   height: number;
   rendered_words: string[];
 }
+export interface AnnualAnalysis {
+  terms: Term[];
+}
 export interface AnalysisSettings {
   hanlp_home: string;
   stopwords_path: string;
@@ -76,32 +80,13 @@ export interface Bootstrap {
   settings: CloudSettings;
   wordLists: WordLists;
 }
-export type MenuCommand =
-  | 'open'
-  | 'settings'
-  | 'analyze'
-  | 'generate'
-  | 'export'
-  | 'cancel'
-  | 'terms'
-  | 'posts'
-  | 'reset-layout';
-export interface MenuState {
-  canOpen: boolean;
-  canSettings: boolean;
-  canAnalyze: boolean;
-  canGenerate: boolean;
-  canExport: boolean;
-  canCancel: boolean;
-  canView: boolean;
-  inSettings: boolean;
-  details: 'terms' | 'posts';
-}
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string };
 export interface DesktopAPI {
   bootstrap(): Promise<Reply<Bootstrap>>;
   openPosts(): Promise<Reply<BlogDocument | null>>;
   analyze(range: DateRange): Promise<Reply<AnalysisResult>>;
+  analyzeYear(year: string): Promise<Reply<AnnualAnalysis>>;
+  saveAnnualCard(year: string, png: string): Promise<Reply<string | null>>;
   generate(
     settings: CloudSettings,
     mask: MaskImage | null,
@@ -111,15 +96,17 @@ export interface DesktopAPI {
   saveImage(): Promise<Reply<string | null>>;
   readSettings(): Promise<Reply<AnalysisSettings>>;
   saveSettings(settings: AnalysisSettings): Promise<Reply<SavedSettings>>;
-  readRuntimeSettings(): Promise<Reply<RuntimeSettings>>;
+  readRuntimeSettings(): Promise<
+    Reply<{ settings: RuntimeSettings; canUninstall: boolean }>
+  >;
   saveRuntimeSettings(
     settings: RuntimeSettings,
   ): Promise<Reply<RuntimeSettings>>;
   clearCache(): Promise<Reply<null>>;
+  uninstall(): Promise<Reply<null>>;
   chooseResource(setting: ResourceSetting): Promise<Reply<string | null>>;
   readWordList(kind: WordListKind): Promise<Reply<string>>;
   saveWordList(kind: WordListKind, text: string): Promise<Reply<WordLists>>;
   cancel(): Promise<Reply<null>>;
-  updateMenu(state: MenuState): Promise<Reply<null>>;
-  onMenuCommand(callback: (command: MenuCommand) => void): () => void;
+  setSettingsOpen(open: boolean): Promise<Reply<null>>;
 }

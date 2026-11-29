@@ -13,21 +13,14 @@ const errors: string[] = [];
 const screenshots = resolve('../doc/ui-qa/native-panels');
 
 let savedRatios: Record<string, string | null> = {};
-async function menuEnabled(id: string) {
-  return desktop.evaluate(
-    ({ Menu }, id) =>
-      Menu.getApplicationMenu()?.getMenuItemById(id)?.enabled ?? false,
-    id,
-  );
+async function openSettings() {
+  await page.getByRole('button', { name: '设置', exact: true }).click();
 }
-async function invokeMenu(id: string) {
-  await expect.poll(() => menuEnabled(id), { timeout: 15000 }).toBe(true);
-  await desktop.evaluate(({ Menu }, id) => {
-    const item = Menu.getApplicationMenu()?.getMenuItemById(id);
-    if (!item?.enabled) throw new Error(`Disabled menu: ${id}`);
-    const click = item.click as () => void;
-    click();
-  }, id);
+async function resetLayout() {
+  await openSettings();
+  await page.getByRole('button', { name: '应用维护', exact: true }).click();
+  await page.getByRole('button', { name: '重置面板布局', exact: true }).click();
+  await page.getByRole('button', { name: '返回工作区', exact: true }).click();
 }
 async function dragDivider(label: string, dx: number, dy: number) {
   const separator = page.getByRole('separator', { name: label, exact: true });
@@ -366,7 +359,7 @@ it('三处分隔线支持拖动、键盘和边界限制，并记录布局', asyn
     path: join(screenshots, 'dragged-900.png'),
     scale: 'css',
   });
-  await invokeMenu('reset-layout');
+  await resetLayout();
   await checkLayout();
   await dragDivider('左右栏分隔线', 35, 0);
   await dragDivider('词频与原文分隔线', 0, -30);
@@ -386,28 +379,79 @@ it('三处分隔线支持拖动、键盘和边界限制，并记录布局', asyn
     ),
   ).toBe('posts.jsonl — 拾言 Wordkeep');
 });
-it('原生视图菜单和导出状态跟随界面变化', async () => {
-  await invokeMenu('posts');
+it('工作区明细和导出按钮跟随界面变化', async () => {
+  await page.getByRole('tab', { name: /博文/ }).click();
   await expect
     .poll(() =>
       page.getByRole('tab', { name: /博文/ }).getAttribute('aria-selected'),
     )
     .toBe('true');
-  await invokeMenu('terms');
+  await page.getByRole('tab', { name: /词频/ }).click();
   await expect
     .poll(() =>
       page.getByRole('tab', { name: /词频/ }).getAttribute('aria-selected'),
     )
     .toBe('true');
-  expect(await menuEnabled('export')).toBe(true);
+  const exportButton = page.getByRole('button', {
+    name: '导出 PNG…',
+    exact: true,
+  });
+  expect(await exportButton.isEnabled()).toBe(true);
   await page.getByLabel('导出倍率').fill('3');
-  await expect.poll(() => menuEnabled('export')).toBe(false);
+  await expect.poll(() => exportButton.isEnabled()).toBe(false);
   await page.getByLabel('导出倍率').fill('2');
-  await expect.poll(() => menuEnabled('export')).toBe(true);
+  await expect.poll(() => exportButton.isEnabled()).toBe(true);
 });
 it('设置页在常规和最小窗口中保持可操作，保存配置使旧结果失效', async () => {
-  await invokeMenu('settings');
+  expect(
+    await desktop.evaluate(({ Menu }) => Menu.getApplicationMenu() === null),
+  ).toBe(true);
+  function buttonAppearance(label: string) {
+    return page
+      .getByRole('button', { name: label, exact: true })
+      .evaluate((button) => {
+        const style = getComputedStyle(button);
+        return {
+          height: button.getBoundingClientRect().height,
+          toolbar: button.parentElement?.getBoundingClientRect().height,
+          icon: button.querySelector('svg')?.getBoundingClientRect().width,
+          font: style.font,
+          color: style.color,
+          background: style.backgroundColor,
+          border: style.borderTop,
+          padding: style.padding,
+          radius: style.borderRadius,
+        };
+      });
+  }
+  await page.mouse.move(0, 0);
+  const settingsAppearance = await buttonAppearance('设置');
+  expect(settingsAppearance.border).toMatch(/^1px solid rgb\(/);
+  expect(await buttonAppearance('导入博文…')).toEqual(settingsAppearance);
+  const { border, background, color, font, radius, height } =
+    settingsAppearance;
+  for (const label of ['选择字体文件…', '更换蒙版…', '移除蒙版']) {
+    expect(await buttonAppearance(label)).toMatchObject({
+      border,
+      background,
+      color,
+      font,
+      radius,
+      height,
+    });
+  }
+  const outputSize = await page
+    .locator('.inspector-heading > span')
+    .evaluate((row) => {
+      const style = getComputedStyle(row);
+      return { fontSize: style.fontSize, color: style.color };
+    });
+  expect(outputSize.fontSize).toBe('12px');
+  expect(outputSize.color).not.toBe(color);
+  await openSettings();
   await page.getByLabel('分析批量', { exact: true }).waitFor();
+  await page.mouse.move(0, 0);
+  expect(await buttonAppearance('返回工作区')).toEqual(settingsAppearance);
   for (const [width, height] of [
     [1512, 827],
     [900, 660],
@@ -438,6 +482,15 @@ it('设置页在常规和最小窗口中保持可操作，保存配置使旧结�
   await page.getByRole('button', { name: '个人词典', exact: true }).click();
   const words = page.getByLabel(/个人词典内容/);
   await words.fill('初音未来\n海边\n夕阳\n');
+  await words.press('ControlOrMeta+a');
+  expect(
+    await words.evaluate((element) => {
+      const input = element as HTMLTextAreaElement;
+      return (
+        input.selectionStart === 0 && input.selectionEnd === input.value.length
+      );
+    }),
+  ).toBe(true);
   await page.getByRole('button', { name: '返回工作区', exact: true }).click();
   await page.getByText('当前页的修改尚未保存。', { exact: true }).waitFor();
   await checkSettingsLayout();
@@ -461,7 +514,7 @@ it('设置页在常规和最小窗口中保持可操作，保存配置使旧结�
   });
   await page.getByRole('button', { name: '返回工作区', exact: true }).click();
   await page
-    .getByText('时间范围、分析设置或词表已变更，重新分析后再生成词云。', {
+    .getByText('词频待更新，请重新分析。', {
       exact: true,
     })
     .waitFor();
@@ -484,7 +537,7 @@ it('退出并重新启动后恢复设置及用户选择的词典', async () => {
   });
   page = await desktop.firstWindow();
   page.on('pageerror', (error) => errors.push(error.message));
-  await invokeMenu('settings');
+  await openSettings();
   expect(
     await page.evaluate(() =>
       Object.fromEntries(
@@ -506,7 +559,7 @@ it('退出并重新启动后恢复设置及用户选择的词典', async () => {
   await words.waitFor();
   expect(await words.inputValue()).toBe('初音未来\n海边\n夕阳\n');
   await page.getByRole('button', { name: '返回工作区', exact: true }).click();
-  await invokeMenu('reset-layout');
+  await resetLayout();
   await expect
     .poll(() =>
       page

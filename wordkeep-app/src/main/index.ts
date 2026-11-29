@@ -15,7 +15,6 @@ import type {
   CloudSettings,
   DateRange,
   MaskImage,
-  MenuState,
   Reply,
   ResourceSetting,
   RuntimeSettings,
@@ -25,7 +24,6 @@ import { APP_NAME, PROFILE_NAME } from '../shared/brand';
 import { Application } from './application';
 import { backendPaths } from './backend-paths';
 import { FileLogger } from './logging';
-import { commandStates, menuTemplate } from './menus';
 import { uninstallMac } from './uninstall';
 
 app.setName(PROFILE_NAME);
@@ -34,6 +32,7 @@ app.setPath('userData', userData);
 app.setName(APP_NAME);
 if (!app.requestSingleInstanceLock()) app.exit(0);
 const iconPath = join(import.meta.dirname, '../../resources/icon.png');
+const canUninstall = app.isPackaged && process.platform === 'darwin';
 for (const path of ['chromium', 'logs', 'cache/crashes', 'cache/chromium'])
   mkdirSync(join(userData, path), { recursive: true });
 app.setPath('sessionData', join(userData, 'chromium'));
@@ -101,38 +100,42 @@ async function chooseFile(
   return result.canceled ? null : (result.filePaths[0] ?? null);
 }
 
+async function savePng(
+  title: string,
+  name: string,
+  data: Buffer,
+): Promise<string | null> {
+  if (!window) return null;
+  const result = await dialog.showSaveDialog(window, {
+    title,
+    defaultPath: name,
+    filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+    properties: ['showOverwriteConfirmation', 'createDirectory'],
+  });
+  if (result.canceled || !result.filePath) return null;
+  await writeFile(result.filePath, data);
+  return result.filePath;
+}
+
 function registerInterface(): void {
-  handle('app:menu-state', (state: MenuState) => {
-    if (
-      !state ||
-      Object.values(commandStates).some(
-        (key) => typeof state[key] !== 'boolean',
-      ) ||
-      typeof state.inSettings !== 'boolean' ||
-      !['terms', 'posts'].includes(state.details)
-    )
-      throw new Error('菜单状态无效。');
-    const menu = Menu.getApplicationMenu();
-    for (const [id, key] of Object.entries(commandStates)) {
-      const item = menu?.getMenuItemById(id);
-      if (item) item.enabled = state[key];
-    }
-    for (const id of ['terms', 'posts']) {
-      const item = menu?.getMenuItemById(id);
-      if (item) item.checked = state.details === id;
-    }
+  handle('app:settings-open', (open: boolean) => {
+    if (typeof open !== 'boolean') throw new Error('设置窗口状态无效。');
     window?.setTitle(
-      state.inSettings
+      open
         ? `设置 — ${APP_NAME}`
         : documentName
           ? `${documentName} — ${APP_NAME}`
           : APP_NAME,
     );
     if (process.platform === 'darwin')
-      window?.setRepresentedFilename(state.inSettings ? '' : documentPath);
+      window?.setRepresentedFilename(open ? '' : documentPath);
     return null;
   });
   handle('app:bootstrap', () => application.bootstrap());
+  handle('app:uninstall', async () => {
+    await uninstallMac(() => application.shutdown());
+    return null;
+  });
   handle('posts:open', async () => {
     const path = await chooseFile('导入博文', ['jsonl', 'ndjson']);
     if (!path) return null;
@@ -144,6 +147,19 @@ function registerInterface(): void {
     return document;
   });
   handle('posts:analyze', (range: DateRange) => application.analyze(range));
+  handle('review:analyze', (year: string) => application.analyzeYear(year));
+  handle('review:save', (year: string, png: string) => {
+    if (
+      typeof year !== 'string' ||
+      !/^\d{4}$/.test(year) ||
+      typeof png !== 'string'
+    )
+      throw new Error('分享卡无效。');
+    const data = Buffer.from(png, 'base64');
+    if (data.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a')
+      throw new Error('分享卡图片无效。');
+    return savePng('导出年度回顾', `Wordkeep-${year}.png`, data);
+  });
   handle('cloud:generate', (settings: CloudSettings, mask: MaskImage | null) =>
     application.generate(settings, mask),
   );
@@ -172,20 +188,15 @@ function registerInterface(): void {
       ...image.getSize(),
     };
   });
-  handle('cloud:save', async () => {
+  handle('cloud:save', () => {
     if (!window) return null;
     const image = application.exportImage();
-    const result = await dialog.showSaveDialog(window, {
-      title: '导出词云',
-      defaultPath: image.name,
-      filters: [{ name: 'PNG 图片', extensions: ['png'] }],
-      properties: ['showOverwriteConfirmation', 'createDirectory'],
-    });
-    if (result.canceled || !result.filePath) return null;
-    await writeFile(result.filePath, image.data);
-    return result.filePath;
+    return savePng('导出词云', image.name, image.data);
   });
-  handle('runtime:read', () => application.readRuntimeSettings());
+  handle('runtime:read', async () => ({
+    settings: await application.readRuntimeSettings(),
+    canUninstall,
+  }));
   handle('runtime:save', async (settings: RuntimeSettings) => {
     const value = await application.saveRuntimeSettings(settings);
     logger.setLevel(value.log_level);
@@ -230,6 +241,52 @@ function registerInterface(): void {
   });
 }
 
+function registerWindowShortcuts(current: BrowserWindow): void {
+  const mac = process.platform === 'darwin';
+  const contents = current.webContents;
+  const toggleFullscreen = () => current.setFullScreen(!current.isFullScreen());
+  const zoom = (delta: number) =>
+    contents.setZoomLevel(contents.getZoomLevel() + delta);
+  const shortcuts = new Map<string, () => void>([
+    ['w', () => current.close()],
+    ['0', () => contents.setZoomLevel(0)],
+    ['=', () => zoom(1)],
+    ['+', () => zoom(1)],
+    ['-', () => zoom(-1)],
+  ]);
+  if (mac) {
+    shortcuts.set('a', () => contents.selectAll());
+    shortcuts.set('c', () => contents.copy());
+    shortcuts.set('v', () => contents.paste());
+    shortcuts.set('x', () => contents.cut());
+    shortcuts.set('z', () => contents.undo());
+    shortcuts.set('shift+z', () => contents.redo());
+    shortcuts.set('h', () => app.hide());
+    shortcuts.set('m', () => current.minimize());
+    shortcuts.set('q', () => app.quit());
+  }
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.isComposing || input.alt) return;
+    const key = input.key.toLowerCase();
+    const fullscreen = mac
+      ? input.meta && input.control && key === 'f'
+      : !input.meta && !input.control && key === 'f11';
+    const modified = mac
+      ? input.meta && !input.control
+      : input.control && !input.meta;
+    const shortcut = input.shift && key !== '+' ? `shift+${key}` : key;
+    const action =
+      fullscreen && !input.shift
+        ? toggleFullscreen
+        : modified
+          ? shortcuts.get(shortcut)
+          : undefined;
+    if (!action) return;
+    event.preventDefault();
+    if (!fullscreen || !input.isAutoRepeat) action();
+  });
+}
+
 function createWindow(): void {
   window = new BrowserWindow({
     title: APP_NAME,
@@ -239,7 +296,6 @@ function createWindow(): void {
     minHeight: 660,
     show: false,
     backgroundColor: '#f7f9fa',
-    autoHideMenuBar: false,
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -248,6 +304,7 @@ function createWindow(): void {
     },
   });
   const current = window;
+  registerWindowShortcuts(current);
   current.webContents.on('console-message', (details) => {
     const level =
       details.level === 'error'
@@ -280,7 +337,7 @@ function createWindow(): void {
 void app
   .whenReady()
   .then(async () => {
-    app.setAboutPanelOptions({ applicationName: APP_NAME, iconPath });
+    Menu.setApplicationMenu(null);
     if (process.platform === 'darwin' && !app.isPackaged)
       app.dock?.setIcon(iconPath);
     const backend = backendPaths(
@@ -300,27 +357,6 @@ void app
       logger.write('ERROR', 'Failed to read settings', error);
     }
     registerInterface();
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate(
-        menuTemplate(
-          process.platform,
-          (command) => window?.webContents.send('menu:command', command),
-          app.isPackaged && process.platform === 'darwin'
-            ? () => {
-                void uninstallMac(() => application.shutdown()).catch(
-                  (error) => {
-                    logger.write('ERROR', 'Uninstall failed', error);
-                    dialog.showErrorBox(
-                      '卸载未完成',
-                      error instanceof Error ? error.message : '请重试。',
-                    );
-                  },
-                );
-              }
-            : undefined,
-        ),
-      ),
-    );
     createWindow();
     app.on('activate', () => {
       if (!window) createWindow();

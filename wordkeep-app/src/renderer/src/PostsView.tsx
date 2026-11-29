@@ -14,8 +14,7 @@ export function PostsView({
     return (
       <div className="empty-details">
         <h2>尚未导入博文</h2>
-        <p>点击「导入博文」，选择本地 JSONL 文件。</p>
-        <p className="help">每行一篇博文，支持 JSONL 格式。</p>
+        <p>支持 JSONL、NDJSON</p>
       </div>
     );
   return (
@@ -41,9 +40,7 @@ export function PostsView({
             ))}
           </tbody>
         </table>
-        {!posts.length && (
-          <p className="empty-inline">这个时间范围内没有博文，请调整日期。</p>
-        )}
+        {!posts.length && <p className="empty-inline">所选日期内没有博文。</p>}
       </div>
       <div className="table-footer">
         <span>

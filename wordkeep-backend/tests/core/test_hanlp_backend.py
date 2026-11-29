@@ -17,24 +17,28 @@ from wordkeep_backend.core.hanlp_backend import (
 )
 
 
-def model_config(tmp_path):
+@pytest.fixture
+def model_config(tmp_path, analysis_options):
     return AnalysisConfig(
         tmp_path / "hanlp",
         tmp_path / "stopwords.txt",
         tmp_path / "dict.txt",
+        **analysis_options,
     )
 
 
-def test_missing_model_fails_without_changing_environment(tmp_path, monkeypatch):
-    config = model_config(tmp_path)
+def test_missing_model_fails_without_changing_environment(model_config, monkeypatch):
+    config = model_config
     monkeypatch.setenv("HANLP_HOME", "unchanged")
     with pytest.raises(FileNotFoundError, match="model.pt"):
         HanLPAnnotator(config)
     assert os.environ["HANLP_HOME"] == "unchanged"
 
 
-def test_an_imported_hanlp_cannot_silently_switch_resource_roots(tmp_path, monkeypatch):
-    config = model_config(tmp_path)
+def test_an_imported_hanlp_cannot_silently_switch_resource_roots(
+    tmp_path, model_config, monkeypatch
+):
+    config = model_config
     for name in REQUIRED_RESOURCES:
         path = config.hanlp_home / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -182,9 +186,9 @@ print(json.dumps(result.frequencies, ensure_ascii=False))
     ],
 )
 def test_missing_support_resource_fails_before_hanlp_load(
-    tmp_path, monkeypatch, missing
+    model_config, monkeypatch, missing
 ):
-    config = model_config(tmp_path)
+    config = model_config
     for name in REQUIRED_RESOURCES:
         if name != missing:
             path = config.hanlp_home / name

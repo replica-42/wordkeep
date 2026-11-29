@@ -44,6 +44,7 @@ def test_initialization_reuses_analyzer_and_serializes_analysis_results(
                         1,
                         frozenset({"entity", "dictionary"}),
                         ("喜欢\n咖啡",),
+                        ("1",),
                     ),
                 ),
                 1,
@@ -74,6 +75,7 @@ def test_initialization_reuses_analyzer_and_serializes_analysis_results(
                 "document_count": 1,
                 "sources": ["dictionary", "entity"],
                 "examples": ["喜欢\n咖啡"],
+                "example_post_ids": ["1"],
             }
         ],
         "post_count": 1,
@@ -156,7 +158,7 @@ def test_font_and_colormap_queries_work_before_initialization(
 
 
 def test_generate_decodes_mask_and_encodes_only_transport_data(
-    dispatcher, rpc_initialization, monkeypatch
+    dispatcher, rpc_initialization, monkeypatch, cloud_options
 ):
     dispatcher.handle(request("initialize", rpc_initialization))
     seen = []
@@ -171,7 +173,13 @@ def test_generate_decodes_mask_and_encodes_only_transport_data(
             "wordcloud.generate",
             {
                 "frequencies": {"咖啡": 1},
-                "config": {"font_path": "fonts/selected.ttf", "scale": 2},
+                "config": {
+                    **cloud_options,
+                    "font_path": "fonts/selected.ttf",
+                    "scale": 2,
+                    "background_color": "#204060",
+                    "prefer_horizontal": 0.5,
+                },
                 "mask_base64": base64.b64encode(b"mask image bytes").decode("ascii"),
             },
         )
@@ -186,16 +194,21 @@ def test_generate_decodes_mask_and_encodes_only_transport_data(
         == Path(rpc_initialization["resource_root"]) / "fonts/selected.ttf"
     )
     assert seen[0][1].scale == 2
+    assert seen[0][1].background_color == "#204060"
+    assert seen[0][1].prefer_horizontal == 0.5
     assert seen[0][2] == b"mask image bytes"
     dispatcher.handle(
-        request("wordcloud.generate", [{"咖啡": 1}, {"font_path": "font.ttf"}])
+        request(
+            "wordcloud.generate",
+            [{"咖啡": 1}, {**cloud_options, "font_path": "font.ttf"}],
+        )
     )
     assert seen[1][2] is None
 
 
 @pytest.mark.parametrize("mask", ["%%%", "a", "中文", [1, 2]])
 def test_invalid_mask_encoding_is_an_invalid_params_error(
-    dispatcher, rpc_initialization, mask
+    dispatcher, rpc_initialization, mask, cloud_options
 ):
     dispatcher.handle(request("initialize", rpc_initialization))
     reply = dispatcher.handle(
@@ -203,7 +216,7 @@ def test_invalid_mask_encoding_is_an_invalid_params_error(
             "wordcloud.generate",
             {
                 "frequencies": {"coffee": 1},
-                "config": {"font_path": "font.ttf"},
+                "config": {**cloud_options, "font_path": "font.ttf"},
                 "mask_base64": mask,
             },
         )
@@ -213,7 +226,7 @@ def test_invalid_mask_encoding_is_an_invalid_params_error(
 
 
 def test_invalid_scale_is_rejected_before_rendering(
-    dispatcher, rpc_initialization, monkeypatch
+    dispatcher, rpc_initialization, monkeypatch, cloud_options
 ):
     dispatcher.handle(request("initialize", rpc_initialization))
 
@@ -226,7 +239,7 @@ def test_invalid_scale_is_rejected_before_rendering(
             "wordcloud.generate",
             {
                 "frequencies": {"coffee": 1},
-                "config": {"font_path": "font.ttf", "scale": 0.1},
+                "config": {**cloud_options, "font_path": "font.ttf", "scale": 0.1},
             },
         )
     )

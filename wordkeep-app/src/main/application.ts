@@ -3,7 +3,9 @@ import { basename, join } from 'node:path';
 import type {
   AnalysisResult,
   AnalysisSettings,
+  AnnualAnalysis,
   BlogDocument,
+  BlogPost,
   Bootstrap,
   CloudImage,
   CloudSettings,
@@ -15,6 +17,11 @@ import type {
   WordListKind,
   WordLists,
 } from '../shared/api';
+import {
+  ANALYSIS_POLICY,
+  CLOUD_STYLE,
+  DEFAULT_CLOUD_SETTINGS,
+} from '../shared/defaults';
 import { filterPosts, readPosts } from './posts';
 import { PythonWorker } from './python-worker';
 import { SettingsStore } from './settings';
@@ -27,18 +34,11 @@ export class Application {
   private prepared: Promise<void> | null = null;
   private initialized: Promise<unknown> | null = null;
   private analysisConfig!: AnalysisSettings;
-  private settings: CloudSettings = {
-    font_path: '',
-    width: 1920,
-    height: 1080,
-    max_words: 400,
-    colormap: 'ocean',
-    scale: 1,
-  };
   private fonts: FontOption[] = [];
   private customFonts = new Set<string>();
   private document: BlogDocument | null = null;
   private analysis: AnalysisResult | null = null;
+  private annualAnalyses = new Map<string, AnalysisResult>();
   private image: CloudImage | null = null;
   private range: DateRange | null = null;
   private active: symbol | null = null;
@@ -65,7 +65,6 @@ export class Application {
         const config = await this.preferences.load();
         this.applySettings(config.analysis);
         this.worker.setLogLevel(config.runtime.log_level);
-        this.settings = { ...this.settings, ...config.wordcloud };
       })().catch((error) => {
         this.prepared = null;
         throw error;
@@ -145,6 +144,7 @@ export class Application {
     this.worker.stop();
     this.initialized = null;
     this.analysis = null;
+    this.annualAnalyses.clear();
     this.image = null;
   }
 
@@ -157,7 +157,7 @@ export class Application {
       this.initialized = this.worker
         .request('initialize', {
           resource_root: this.resourceRoot,
-          analysis: this.analysisConfig,
+          analysis: { ...this.analysisConfig, ...ANALYSIS_POLICY },
         })
         .catch((error) => {
           this.initialized = null;
@@ -175,7 +175,12 @@ export class Application {
         this.words.read(),
       ]);
       this.fonts = fonts;
-      return { fonts, colormaps, wordLists, settings: this.settings };
+      return {
+        fonts,
+        colormaps,
+        wordLists,
+        settings: { ...DEFAULT_CLOUD_SETTINGS },
+      };
     } catch (error) {
       this.initialized = null;
       throw error;
@@ -187,6 +192,7 @@ export class Application {
     const document = await readPosts(path);
     this.document = document;
     this.analysis = null;
+    this.annualAnalyses.clear();
     this.image = null;
     return document;
   }
@@ -216,15 +222,50 @@ export class Application {
     return this.task(async (assertActive) => {
       await this.initialize();
       assertActive();
-      const result = await this.worker.request<AnalysisResult>(
-        'analysis.analyze',
-        { posts: posts.map(({ id, text }) => ({ id, text })) },
-      );
+      const result = await this.analyzePosts(posts);
       assertActive();
       this.analysis = result;
       this.range = range;
       this.image = null;
       return result;
+    });
+  }
+
+  private analyzePosts(posts: BlogPost[]): Promise<AnalysisResult> {
+    return this.worker.request('analysis.analyze', {
+      posts: posts.map(({ id, text }) => ({ id, text })),
+    });
+  }
+
+  async analyzeYear(year: string): Promise<AnnualAnalysis> {
+    const document = this.document;
+    if (!document) throw new Error('请先导入博文。');
+    if (typeof year !== 'string' || !/^\d{4}$/.test(year))
+      throw new Error('回顾年份无效。');
+    const posts = filterPosts(document.posts, {
+      from: `${year}-01-01`,
+      to: `${year}-12-31`,
+    });
+    if (!posts.length) throw new Error('这一年没有导入博文。');
+
+    return this.task(async (assertActive) => {
+      const analyzedPosts =
+        this.analysis && this.range && filterPosts(document.posts, this.range);
+      const matchingAnalysis =
+        analyzedPosts &&
+        analyzedPosts.length === posts.length &&
+        analyzedPosts.every((post, index) => post === posts[index])
+          ? this.analysis
+          : null;
+      let analysis = matchingAnalysis ?? this.annualAnalyses.get(year);
+      if (!analysis) {
+        await this.initialize();
+        assertActive();
+        analysis = await this.analyzePosts(posts);
+      }
+      assertActive();
+      this.annualAnalyses.set(year, analysis);
+      return { terms: analysis.terms.slice(0, 24) };
     });
   }
 
@@ -251,7 +292,7 @@ export class Application {
         'wordcloud.generate',
         {
           frequencies: analysis.frequencies,
-          config: settings,
+          config: { ...settings, ...CLOUD_STYLE },
           mask_base64: mask?.base64 ?? null,
         },
       );

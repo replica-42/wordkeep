@@ -6,10 +6,10 @@ from wordkeep_backend import AnalysisConfig, TextAnalyzer
 
 
 @pytest.fixture
-def analyzer_factory(tmp_path):
+def analyzer_factory(tmp_path, analysis_options):
     sequence = count()
 
-    def create(*, dictionary=(), stopwords=(), annotator=None, batch_size=32):
+    def create(*, dictionary=(), stopwords=(), annotator=None, **options):
         root = tmp_path / str(next(sequence))
         root.mkdir()
         dictionary_path = root / "dict.txt"
@@ -20,7 +20,7 @@ def analyzer_factory(tmp_path):
             hanlp_home=root / "hanlp",
             dictionary_path=dictionary_path,
             stopwords_path=stopwords_path,
-            batch_size=batch_size,
+            **(analysis_options | options),
         )
         return TextAnalyzer(config, annotator=annotator)
 

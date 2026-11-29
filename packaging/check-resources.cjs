@@ -24,7 +24,6 @@ module.exports = async function checkResources(context) {
       : 'wordkeep-backend';
   for (const name of [
     executable,
-    'config.json',
     'licenses/THIRD_PARTY_NOTICES.md',
     'licenses/packages.json',
     'data/model-manifest.json',

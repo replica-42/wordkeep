@@ -173,7 +173,7 @@ export function ReviewView({
                 <p className="empty-inline">
                   {result.terms.length
                     ? '没有匹配的词语。'
-                    : '没有保留下来的词语。请扩大时间范围，或检查停用词和个人词典。'}
+                    : '未分析出词语，可扩大日期范围或检查词表。'}
                 </p>
               )}
             </div>
@@ -209,7 +209,7 @@ export function ReviewView({
         }
         second={
           <aside className="term-detail" aria-label="所选词语的原文例句">
-            {current ? (
+            {current && (
               <>
                 <div className="term-detail-heading">
                   <h1>{current.text}</h1>
@@ -240,7 +240,7 @@ export function ReviewView({
                   <div className="button-row">
                     <button
                       type="button"
-                      className="secondary"
+                      className="compact"
                       disabled={
                         disabled || stale || stopwords.has(current.text)
                       }
@@ -252,7 +252,7 @@ export function ReviewView({
                     </button>
                     <button
                       type="button"
-                      className="secondary"
+                      className="compact"
                       disabled={
                         disabled || stale || dictionary.has(current.text)
                       }
@@ -265,8 +265,6 @@ export function ReviewView({
                   </div>
                 </div>
               </>
-            ) : (
-              <p className="empty-inline">选择上方词语查看原文例句。</p>
             )}
           </aside>
         }

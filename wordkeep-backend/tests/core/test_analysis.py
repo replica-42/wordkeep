@@ -209,6 +209,27 @@ def test_counts_are_total_occurrences_and_not_document_weights(analyzer_factory)
     assert result.frequencies == {"咖啡": 4, "烘焙": 2}
     assert result.terms[0].document_count == 2
     assert result.terms[0].examples == (sentence.text,)
+    assert result.terms[0].example_post_ids == ("0",)
+
+
+@pytest.mark.parametrize("example_limit", [0, 1, 2])
+def test_analysis_applies_caller_thresholds_and_example_limit(
+    analyzer_factory, example_limit
+):
+    first = annotation(["猫", "咖啡"], ["NN", "NN"])
+    second = annotation(["猫", "睡觉"], ["NN", "VV"])
+    analyzer = analyzer_factory(
+        annotator=StubAnnotator(first, second),
+        min_word_length=1,
+        min_occurrences=3,
+        max_examples=example_limit,
+    )
+    result = analyzer.analyze(
+        [Post("a", first.text), Post("b", second.text), Post("c", first.text)]
+    )
+    assert result.frequencies == {"猫": 3}
+    assert result.terms[0].examples == (first.text, second.text)[:example_limit]
+    assert result.terms[0].example_post_ids == ("a", "b")[:example_limit]
 
 
 def test_frequencies_include_all_retained_terms(analyzer_factory):

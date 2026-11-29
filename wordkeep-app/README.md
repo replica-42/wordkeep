@@ -14,8 +14,8 @@ Electron、React 和 TypeScript 桌面应用，通过本机 HTTP 上的 JSON-RPC
 蒙版尺寸作为画布尺寸，白色和完全透明区域留空。
 
 三处分隔线可拖动并自动保存布局。双击恢复默认比例；选中后使用方向键微调、Shift 加快、
-Home/End 移至边界。「视图 → 重置面板布局」恢复全部分栏。
-设置入口位于 macOS 的应用菜单或 Windows 的「文件」菜单。
+Home/End 移至边界。「设置 → 应用维护 → 重置面板布局」恢复全部分栏。
+点击工作区右上角的「设置」进入设置页。
 
 | 操作     | 快捷键                   |
 | -------- | ------------------------ |
@@ -49,6 +49,8 @@ ID 唯一，日期支持 `YYYY-MM-DD` 或 ISO 日期时间，筛选范围包含�
 清理缓存会停止后端并清除运行缓存，保留设置、词表、布局及词云结果。
 
 ## 开发与测试
+
+界面使用[视觉设计规范](visual-design.md)中的字体、颜色、间距和控件规格。
 
 使用 uv、Python 3.14.10、Node.js 26 和 npm 12。
 在仓库根目录准备后端：
@@ -90,7 +92,9 @@ npm run dev
 `npm run clean` 清理本项目的 `out/`、测试缓存和 TypeScript 中间文件。
 保留 `node_modules/` 中已安装的依赖。
 
-开发模式使用相邻 `wordkeep-backend/` 下的 `.venv`、`config.json` 和 `data/hanlp/`，
+分析门槛、例句上限、词云样式和默认值集中在 `src/shared/defaults.ts`，由主进程传给 Python。
+
+开发模式使用相邻 `wordkeep-backend/` 下的 `.venv` 和 `data/hanlp/`，
 通过 `wordkeep_backend.interfaces.http` 启动后端；使用 `WORDKEEP_*` 环境变量握手。
 分发模式从 Electron 的 `resources/wordkeep-backend/` 读取独立后端及资源。
 

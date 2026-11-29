@@ -62,8 +62,8 @@ uv run --no-project --managed-python packaging/build.py clean --all
 | `dist/wordkeep-backend/` | 可分发后端及资源 |
 | `dist/*.whl`、`dist/*.tar.gz` | `uv build` 生成的 Python 包 |
 
-可分发目录包含 `wordkeep-backend`（Windows 为 `.exe`）、`_internal/`、`data/`、
-`config.json` 和 `licenses/`。启动所需环境变量见通信接口。
+可分发目录包含 `wordkeep-backend`（Windows 为 `.exe`）、`_internal/`、`data/` 和 `licenses/`。
+启动所需环境变量见通信接口。
 模型清单及校验值位于 `data/model-manifest.json`；本地文件缺失时构建脚本下载对应资源。
 词典和停用词由调用方传入，默认配置保留空路径。
 
@@ -79,7 +79,10 @@ uv run --no-project --managed-python packaging/build.py clean --all
 | `hanlp_home` | 模型资源根目录 |
 | `dictionary_path` | UTF-8 个人词典文件 |
 | `stopwords_path` | UTF-8 停用词文件 |
-| `batch_size` | 每批推理句数，默认 32 |
+| `batch_size` | 每批推理句数 |
+| `min_word_length` | 普通候选词的最少字符数 |
+| `min_occurrences` | 普通词的最少出现次数 |
+| `max_examples` | 每个词最多保留的去重例句数，允许为 0 |
 
 直接构造配置时路径使用绝对 `Path`。`AnalysisConfig.from_mapping(values, base_dir=...)`
 按指定根目录解析路径；`load_config(path)` 以 JSON 文件所在目录为基准。
@@ -93,6 +96,10 @@ config = AnalysisConfig(
     hanlp_home=Path("data/hanlp").resolve(),
     dictionary_path=Path("/path/to/wordlists/dict.txt"),
     stopwords_path=Path("/path/to/wordlists/stopwords.txt"),
+    batch_size=32,
+    min_word_length=2,
+    min_occurrences=2,
+    max_examples=3,
 )
 result = TextAnalyzer(config).analyze([
     Post("1", "喜欢咖啡，也喜欢上海图书馆。"),
@@ -107,13 +114,13 @@ weights = result.frequencies
 `HANLP_HOME`。更换模型目录时重启工作进程。
 
 个人词典优先保护完整条目，停用词按完整条目排除。普通候选接纳名词、动词、形容词、
-外文词和名称类实体，要求至少两个字符且出现两次；词典条目可豁免这些门槛。
+外文词和名称类实体，按调用方传入的字符数和出现次数门槛筛选。词典条目可豁免这些门槛。
 词典与实体采用完整、互不重叠的跨度计数。
 
 `AnalysisResult` 包含：
 
 - `frequencies`：词语到总出现次数的映射。
-- `terms`：词语、总次数、出现博文数、来源和原文例句，按总次数降序排列。
+- `terms`：词语、总次数、出现博文数、来源、原文例句和对应的博文 ID，按总次数降序排列。
 - `post_count`、`sentence_count`：处理的博文数与句子数。
 
 ## 词云生成
@@ -123,20 +130,31 @@ weights = result.frequencies
 
 `WordCloudConfig` 对应 JSON 配置中的 `wordcloud`：
 
-| 字段 | 默认值 | 用途 |
-| --- | --- | --- |
-| `font_path` | 必填 | 系统字体或自定义字体文件路径 |
-| `width` | 1920 | 布局宽度 |
-| `height` | 1080 | 布局高度 |
-| `max_words` | 400 | 最多尝试绘制的词数 |
-| `colormap` | `ocean` | 配色名称 |
-| `scale` | 1 | 大于等于 1 的有限倍率，支持小数 |
+| 字段 | 用途 |
+| --- | --- |
+| `font_path` | 系统字体或自定义字体文件路径 |
+| `width` | 布局宽度 |
+| `height` | 布局高度 |
+| `max_words` | 最多尝试绘制的词数 |
+| `colormap` | 配色名称 |
+| `scale` | 大于等于 1 的有限倍率，支持小数 |
+| `background_color` | PNG 背景色，可使用颜色名称或十六进制颜色 |
+| `prefer_horizontal` | 介于 0 和 1 的横排偏好，1 为横排 |
 
 ```python
 from pathlib import Path
 from wordkeep_backend import WordCloudConfig, generate_wordcloud
 
-cloud_config = WordCloudConfig(font_path=Path("/path/to/font.ttf"), scale=1.5)
+cloud_config = WordCloudConfig(
+    font_path=Path("/path/to/font.ttf"),
+    width=1920,
+    height=1080,
+    max_words=400,
+    colormap="ocean",
+    scale=1.5,
+    background_color="white",
+    prefer_horizontal=1,
+)
 cloud = generate_wordcloud(result.frequencies, cloud_config)
 Path("cloud.png").write_bytes(cloud.png)
 
@@ -147,9 +165,9 @@ cloud = generate_wordcloud(
 
 `list_system_fonts()` 返回包含 `name` 和 `path` 的字体选项；`list_colormaps()` 返回配色列表。
 `WordCloudConfig.from_mapping(values, base_dir=...)` 可读取宿主提供的配置；
-`load_wordcloud_config(path)` 可读取已包含字体路径的 JSON 配置文件。
+`load_wordcloud_config(path)` 可读取调用方提供的完整 JSON 词云配置。
 
-词云统一横排、白底，字号采用 WordCloud 默认行为。布局按词频降序、同频按词语排序，
+词云的背景色和横排偏好由调用方提供，字号采用 WordCloud 的布局行为。布局按词频降序、同频按词语排序，
 实际绘制数量取决于画布空间。蒙版尺寸替代布局宽高，白色及完全透明区域留空。
 导出宽高为布局尺寸乘以 `scale` 后取整数。
 
@@ -169,8 +187,8 @@ wordkeep_backend/
 运行 `-u -m wordkeep_backend.interfaces.http`；分发时启动
 `dist/wordkeep-backend/wordkeep-backend`（Windows 为 `.exe`）。
 
-`config.json` 提供宿主读取的默认值。宿主将分析配置传入 `initialize`、
-将词云配置传入 `wordcloud.generate`，并将 `runtime.log_level` 转为 `WORDKEEP_LOG_LEVEL`。
+宿主决定默认值，将完整的分析配置传入 `initialize`，将完整的词云配置传入 `wordcloud.generate`，
+并将日志级别转为 `WORDKEEP_LOG_LEVEL`。
 
 宿主通过环境变量传入：
 
@@ -206,7 +224,7 @@ HTTP 通知返回 204，其他协议响应返回 200。`interfaces.stdio` 按行
 {"jsonrpc":"2.0","id":1,"method":"analysis.analyze","params":{"posts":[{"id":"a","text":"喜欢咖啡。"}]}}
 ```
 
-词云 `config` 包含所选 `font_path`，相对路径以 `resource_root` 为基准。
+词云 `config` 包含 `WordCloudConfig` 的全部字段，字体相对路径以 `resource_root` 为基准。
 蒙版和 PNG 使用标准 Base64 字符串传输，`mask_base64` 省略或为 `null` 表示使用矩形画布。
 
 | 错误码 | 含义 |
