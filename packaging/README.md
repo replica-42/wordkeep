@@ -76,9 +76,13 @@ Windows 使用 `WIN_CSC_LINK`、`WIN_CSC_KEY_PASSWORD` 提供 PFX/P12 证书和�
 ## GitHub Actions
 
 推送版本 tag 后，工作流自动构建 macOS arm64 和 Windows x64 安装包。
-两个平台都成功后，安装包上传到该 tag 对应的 GitHub Release，并自动生成发布说明。
-应用版本和安装包文件名使用 tag 去掉 `v` 前缀后的版本号；带预发布后缀的
-版本（如 `v0.2.0-rc.1`）标记为 Pre-release。
+两个平台都成功后，安装包上传到该 tag 对应的 GitHub Release。工作流读取
+`release-notes/<tag>.md`，将手写说明放在 GitHub 自动生成的说明前面。没有对应文件时，
+新建的 Release 只显示自动说明。
+
+例如，发布 `v0.2.0` 时，先将 `release-notes/v0.2.0.md` 提交到要打 tag 的版本。
+应用版本和安装包文件名使用 tag 去掉 `v` 前缀后的版本号。带预发布后缀的版本
+（如 `v0.2.0-rc.1`）标记为 Pre-release。
 
 ```sh
 git tag v0.2.0
