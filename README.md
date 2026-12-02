@@ -12,7 +12,7 @@
 
 ```sh
 uv sync --locked --project wordkeep-backend
-uv run --no-project --managed-python wordkeep-backend/data/download_models.py
+uv run --no-project --managed-python wordkeep-backend/packaging/build.py prepare
 npm --prefix wordkeep-app ci
 npm --prefix wordkeep-app run dev
 ```

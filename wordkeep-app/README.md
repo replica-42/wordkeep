@@ -57,7 +57,7 @@ ID 唯一，日期支持 `YYYY-MM-DD` 或 ISO 日期时间，筛选范围包含�
 
 ```sh
 uv sync --locked --project wordkeep-backend
-uv run --no-project --managed-python wordkeep-backend/data/download_models.py
+uv run --no-project --managed-python wordkeep-backend/packaging/build.py prepare
 ```
 
 然后在 `wordkeep-app/` 中执行：

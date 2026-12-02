@@ -5,7 +5,6 @@ import os
 import shutil
 import subprocess
 import sys
-from types import SimpleNamespace
 
 import pytest
 
@@ -30,28 +29,7 @@ def model_config(tmp_path, analysis_options):
 def test_missing_model_fails_without_changing_environment(model_config, monkeypatch):
     config = model_config
     monkeypatch.setenv("HANLP_HOME", "unchanged")
-    with pytest.raises(FileNotFoundError, match="model.pt"):
-        HanLPAnnotator(config)
-    assert os.environ["HANLP_HOME"] == "unchanged"
-
-
-def test_an_imported_hanlp_cannot_silently_switch_resource_roots(
-    tmp_path, model_config, monkeypatch
-):
-    config = model_config
-    for name in REQUIRED_RESOURCES:
-        path = config.hanlp_home / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch()
-
-    def get_resource(path, save_dir=str(tmp_path / "previous")):
-        raise AssertionError("resource lookup must not run")
-
-    monkeypatch.setitem(
-        sys.modules, "hanlp.utils.io_util", SimpleNamespace(get_resource=get_resource)
-    )
-    monkeypatch.setenv("HANLP_HOME", "unchanged")
-    with pytest.raises(RuntimeError, match="new Python worker"):
+    with pytest.raises(FileNotFoundError, match="encode.pte"):
         HanLPAnnotator(config)
     assert os.environ["HANLP_HOME"] == "unchanged"
 
@@ -61,13 +39,16 @@ def test_relocated_readonly_resources_use_installed_package_offline(
     tmp_path, app_config_path
 ):
     source_config = load_config(app_config_path)
-    if not (source_config.hanlp_home / MODEL_DIRECTORY / "model.pt").is_file():
+    if not (source_config.hanlp_home / MODEL_DIRECTORY / "encode.pte").is_file():
         pytest.skip("application model resources are not installed")
     bundle = tmp_path / "应用 Resources"
     bundle.mkdir()
     shutil.copy2(app_config_path, bundle / "config.json")
     shutil.copytree(app_config_path.parent / "data", bundle / "data")
-    shutil.copytree(source_config.hanlp_home, bundle / "data/hanlp")
+    shutil.copytree(
+        source_config.hanlp_home / MODEL_DIRECTORY,
+        bundle / "data/hanlp" / MODEL_DIRECTORY,
+    )
     payload = json.loads((bundle / "config.json").read_text())
     payload["analysis"]["hanlp_home"] = "data/hanlp"
     (bundle / "config.json").write_text(json.dumps(payload), encoding="utf-8")
@@ -105,10 +86,8 @@ socket.socket.connect = deny_network
 socket.socket.connect_ex = deny_network
 socket.create_connection = deny_network
 
-import torch
-torch.set_num_threads(2)
 from wordkeep_backend import AnalysisConfig, Post, TextAnalyzer, load_config
-assert "hanlp" not in sys.modules
+assert "executorch.runtime" not in sys.modules
 config_path = Path(sys.argv[1])
 config = load_config(config_path)
 received = json.loads(config_path.read_text())["analysis"]
@@ -123,10 +102,22 @@ texts = [
 posts = [Post(str(i), text) for i, text in enumerate(texts * 2)]
 posts.append(Post("rare", "今天读了再见菈菈，喜欢伶。"))
 result = analyzer.analyze(posts)
-assert Path(os.environ["HANLP_HOME"]) == config.hanlp_home
+assert os.environ["HANLP_HOME"] != str(config.hanlp_home)
+assert {"hanlp", "torch", "transformers"}.isdisjoint(sys.modules)
 annotation = analyzer._annotator.annotate(["我不太喜欢这个剧情。"], frozenset())[0]
 assert "这个" in [t.text for t in annotation.tokens]
 assert all(annotation.text[t.start:t.end] == t.text for t in annotation.tokens)
+mixed = analyzer._annotator.annotate(
+    ["在", "马化腾在深圳。", "OpenAI 在 New York 开会。"], frozenset({"New York"})
+)
+assert [t.text for t in mixed[0].tokens] == ["在"]
+assert [(e.text, e.label) for e in mixed[1].entities] == [
+    ("马化腾", "PERSON"), ("深圳", "GPE")
+]
+assert any(t.text == "New York" for t in mixed[2].tokens)
+long_text = ("行路晓月独自" * 180)[:1024]
+long = analyzer._annotator.annotate([long_text], frozenset())[0]
+assert "".join(t.text for t in long.tokens) == long_text
 from importlib.metadata import distribution
 editable = json.loads(distribution("wordkeep-backend").read_text("direct_url.json"))
 assert editable["dir_info"]["editable"] is True
@@ -181,23 +172,20 @@ print(json.dumps(result.frequencies, ensure_ascii=False))
 @pytest.mark.parametrize(
     "missing",
     [
-        "transformers/electra_zh_small_20210706_125427/vocab.txt",
-        "utils/char_table_20210602_202632.json",
+        "tokenizer.json",
+        "characters.json",
     ],
 )
-def test_missing_support_resource_fails_before_hanlp_load(
+def test_missing_support_resource_fails_before_runtime_load(
     model_config, monkeypatch, missing
 ):
     config = model_config
     for name in REQUIRED_RESOURCES:
         if name != missing:
-            path = config.hanlp_home / name
+            path = config.hanlp_home / MODEL_DIRECTORY / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
 
-    def unexpected_load(*args, **kwargs):
-        pytest.fail("incomplete resources must not reach HanLP or its downloader")
-
-    monkeypatch.setitem(sys.modules, "hanlp", SimpleNamespace(load=unexpected_load))
+    monkeypatch.setitem(sys.modules, "executorch.runtime", None)
     with pytest.raises(FileNotFoundError, match="resource is missing"):
         HanLPAnnotator(config)

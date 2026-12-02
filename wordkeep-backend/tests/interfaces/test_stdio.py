@@ -153,7 +153,7 @@ def test_worker_runs_analysis_and_masked_rendering_offline(
     tmp_path, app_config_path, cloud_options
 ):
     config = load_config(app_config_path)
-    if not (config.hanlp_home / MODEL_DIRECTORY / "model.pt").is_file():
+    if not (config.hanlp_home / MODEL_DIRECTORY / "encode.pte").is_file():
         pytest.skip("application model resources are not installed")
     # A personal term occurring once must be explicitly supplied by the caller.
     config.dictionary_path.write_text("上海图书馆\n", encoding="utf-8")

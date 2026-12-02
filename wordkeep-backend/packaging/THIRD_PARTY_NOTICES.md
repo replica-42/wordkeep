@@ -28,8 +28,10 @@ recorded in `data/model-manifest.json`:
 - ELECTRA tokenizer resources (2021-07-06).
 - Character normalization table (2021-06-02).
 
-The model weights, vocabularies and configuration are distributed in their
-original form under CC BY-NC-SA 4.0. The full license accompanies the release.
+Wordkeep exports the original checkpoint's ELECTRA encoder and three task heads
+to ExecuTorch, and repackages the tokenizer and label vocabularies.
+The resulting model resources are distributed under CC BY-NC-SA 4.0.
+The full license accompanies the release.
 Commercial distribution requires separate authorization from the rights holder.
 
 - Upstream terms: https://github.com/hankcs/HanLP#license

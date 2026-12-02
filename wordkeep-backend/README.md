@@ -10,7 +10,7 @@
 
 ```sh
 uv sync --locked
-uv run --no-project --managed-python data/download_models.py
+uv run --no-project --managed-python packaging/build.py prepare
 uv run --locked pytest
 uv run --locked ruff check src tests packaging data
 uv run --locked ruff format --check src tests packaging data
@@ -25,10 +25,12 @@ pytest 使用 `importlib` 模式导入已安装的包。真实模型测试使用
 `tests/packaging/` 与 `tests/data/` 分别验证构建和模型下载脚本；
 `tests/test_package.py` 验证公共导入与 editable 安装。
 依赖版本锁定于 `uv.lock`，默认索引为清华 PyPI 镜像。
-`data/download_models.py` 依据同级清单补齐 `data/hanlp/`，复用校验通过的文件，
-下载缓存位于 `build/downloads/`。脚本仅使用标准库，路径以脚本位置为准。
+`packaging/build.py prepare` 为开发环境安装 ExecuTorch CPU wheel，校验原始模型，
+并把导出产物缓存到 `data/hanlp/executorch/`。模型导出依赖安装在独立的
+`build/model-export-venv/`，下载缓存位于 `build/downloads/`。
 
-- 运行：HanLP、wordcloud、Matplotlib、NumPy、Pillow、Uvicorn。
+- 运行：ExecuTorch、Tokenizers、wordcloud、Matplotlib、NumPy、Pillow、Uvicorn。
+- 导出：HanLP、PyTorch、Transformers 和 ExecuTorch 导出工具。
 - 开发：pytest、Ruff、mypy、pre-commit。
 - 打包：PyInstaller 及其 hooks，安装于独立的 `build/venv/`。
 
@@ -43,7 +45,7 @@ uv run --no-project --managed-python packaging/build.py clean
 uv run --no-project --managed-python packaging/build.py clean --all
 ```
 
-构建脚本通过 uv 管理的 Python 3.14.10 创建 `build/venv/`，只安装运行与打包依赖。
+构建脚本通过 uv 管理的 Python 3.14.10 创建 `build/venv/`，用于安装运行与打包依赖。
 使用 PyInstaller onedir，运行文件和模型均完全展开。输入未变化且产物完整时直接复用；
 `--force` 清除 PyInstaller 中间产物并重新构建。构建成功后替换旧产物。
 
@@ -55,8 +57,8 @@ uv run --no-project --managed-python packaging/build.py clean --all
 | `src/wordkeep_backend/` | 功能与接口模块 |
 | `tests/` | pytest 回归测试 |
 | `packaging/` | 构建脚本、spec、入口与许可证 |
-| `data/model-manifest.json` | 模型下载地址和 SHA-256 校验值 |
-| `data/download_models.py` | 开发与构建共用的模型下载脚本 |
+| `data/model-manifest.json` | 原始模型下载地址和 SHA-256 校验值 |
+| `data/download_models.py`、`data/export_models.py` | 原始模型下载与 ExecuTorch 导出 |
 | `data/hanlp/` | 本地模型资源，按清单校验 |
 | `build/` | 独立打包环境和中间文件 |
 | `dist/wordkeep-backend/` | 可分发后端及资源 |
@@ -64,7 +66,7 @@ uv run --no-project --managed-python packaging/build.py clean --all
 
 可分发目录包含 `wordkeep-backend`（Windows 为 `.exe`）、`_internal/`、`data/` 和 `licenses/`。
 启动所需环境变量见通信接口。
-模型清单及校验值位于 `data/model-manifest.json`；本地文件缺失时构建脚本下载对应资源。
+首次构建从 `data/model-manifest.json` 校验或下载原始权重，对应的发行目录只带导出模型、分词器和标签资源。
 词典和停用词由调用方传入，默认配置保留空路径。
 
 ## 分词与词频
@@ -108,10 +110,10 @@ result = TextAnalyzer(config).analyze([
 weights = result.frequencies
 ```
 
-模型采用 Small 多任务模型，在 CPU 上执行 `tok/coarse`、`pos/ctb`、`ner/ontonotes`。
-所需文件及校验值见 `data/model-manifest.json`，存放在 `hanlp_home` 下。
-下载及构建时验证模型文件的 SHA-256。后端在导入 HanLP 前检查本地资源并设置
-`HANLP_HOME`。更换模型目录时重启工作进程。
+模型沿用 HanLP ELECTRA Small 权重，在 CPU 上执行 `tok/coarse`、`pos/ctb` 和
+`ner/ontonotes`。分析器从 `hanlp_home/executorch/` 读取 `.pte`、分词器和标签资源。
+如果之前选用手动复制的 HanLP 模型目录，可以重新选择发行包里的 `data/hanlp/` 或复制已导出的
+`executorch/` 到所选目录。更换模型目录时重启工作进程。
 
 个人词典优先保护完整条目，停用词按完整条目排除。普通候选接纳名词、动词、形容词、
 外文词和名称类实体，按调用方传入的字符数和出现次数门槛筛选。词典条目可豁免这些门槛。

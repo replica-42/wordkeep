@@ -35,13 +35,16 @@ def checksum(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def test_model_manifest_covers_required_resources_and_excludes_unused_files(
-    project_root,
-):
-    manifest = json.loads((project_root / "data/model-manifest.json").read_text())
-    files = {name for entry in manifest for name in entry["files"]}
-    assert files == set(REQUIRED_RESOURCES)
-    assert all(not name.endswith((".zip", ".log")) for name in files)
+def test_release_copies_only_inference_resources(builder, monkeypatch):
+    exported = builder.ROOT / "executorch"
+    exported.mkdir()
+    for name in (*REQUIRED_RESOURCES, "export-manifest.json", "model.pt"):
+        (exported / name).write_bytes(b"test resource")
+    (builder.ROOT / "data/model-manifest.json").write_text("[]")
+    monkeypatch.setattr(builder, "prepare_inference_models", lambda: exported)
+    builder.prepare_models()
+    bundled = builder.RESOURCES / "data/hanlp/executorch"
+    assert {path.name for path in bundled.iterdir()} == set(REQUIRED_RESOURCES)
 
 
 def test_build_extracts_only_pinned_files_and_verifies_contents(builder):
@@ -62,8 +65,9 @@ def test_build_extracts_only_pinned_files_and_verifies_contents(builder):
         }
     ]
     (builder.ROOT / "data/model-manifest.json").write_text(json.dumps(manifest))
-    builder.prepare_models()
-    model = builder.RESOURCES / "data/hanlp/mtl/model/weights.pt"
+    destination = builder.ROOT / "data/hanlp"
+    builder.prepare_source_models(destination)
+    model = destination / "mtl/model/weights.pt"
     assert model.read_bytes() == data
     assert sorted(p.name for p in model.parent.iterdir()) == ["weights.pt"]
     assert not (builder.ROOT / "escape.txt").exists()
@@ -85,7 +89,7 @@ def test_invalid_extracted_model_aborts_build(builder):
     ]
     (builder.ROOT / "data/model-manifest.json").write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="model file checksum failed"):
-        builder.prepare_models()
+        builder.prepare_source_models(builder.ROOT / "data/hanlp")
 
 
 def test_resource_cannot_escape_staging_directory(builder):
@@ -274,6 +278,9 @@ def test_isolated_environment_installs_only_runtime_and_packaging(builder, monke
     assert options["env"]["UV_PROJECT_ENVIRONMENT"] == str(builder.BUILD / "venv")
     assert "VIRTUAL_ENV" not in options["env"]
     assert python.is_relative_to(builder.BUILD / "venv")
+    runtime, _ = calls[1]
+    assert "--no-deps" in runtime
+    assert runtime[-1] == f"executorch=={builder.EXECUTORCH_VERSION}"
 
 
 @pytest.mark.parametrize("all_outputs", [False, True])
@@ -315,6 +322,7 @@ def test_fingerprint_tracks_build_inputs_but_not_generated_bytecode(
         ".python-version",
         "data/model-manifest.json",
         "data/download_models.py",
+        "data/export_models.py",
     ):
         (builder.ROOT / name).write_text("input", encoding="utf-8")
     src = builder.ROOT / "src/wordkeep_backend"

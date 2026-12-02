@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -20,6 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 DIST = ROOT / "dist"
 RESOURCES = DIST / "wordkeep-backend"
+EXECUTORCH_VERSION = "1.6.0"
+EXECUTORCH_INDEX = "https://download.pytorch.org/whl/cpu"
 
 
 def digest(path: Path) -> str:
@@ -34,16 +37,83 @@ def checked_path(root: Path, relative: str) -> Path:
     return target
 
 
-def prepare_models() -> None:
+def prepare_source_models(destination: Path) -> None:
     downloader = runpy.run_path(
         str(Path(__file__).resolve().parents[1] / "data/download_models.py")
     )
     downloader["prepare_models"](
         ROOT / "data/model-manifest.json",
-        RESOURCES / "data/hanlp",
+        destination,
         BUILD / "downloads",
-        source=ROOT / "data/hanlp",
     )
+
+
+def prepare_inference_models() -> Path:
+    from wordkeep_backend.core.hanlp_backend import MODEL_DIRECTORY, REQUIRED_RESOURCES
+
+    source = ROOT / "data/hanlp"
+    target = source / MODEL_DIRECTORY
+    stamp = target / "export-manifest.json"
+    state = hashlib.sha256()
+    for name in (
+        "data/model-manifest.json",
+        "data/export_models.py",
+        "src/wordkeep_backend/core/hanlp_backend.py",
+        "uv.lock",
+    ):
+        state.update(bytes.fromhex(digest(ROOT / name)))
+    state.update(f"{sys.platform}:{platform.machine()}".encode())
+    signature = state.hexdigest()
+    try:
+        previous = json.loads(stamp.read_text(encoding="utf-8"))
+        if previous["fingerprint"] == signature and all(
+            digest(target / name) == previous["files"][name]
+            for name in REQUIRED_RESOURCES
+        ):
+            return target
+    except OSError, ValueError, KeyError, TypeError:
+        pass
+
+    prepare_source_models(source)
+    python = sync_environment(
+        BUILD / "model-export-venv", "--only-group", "model-export"
+    )
+    with tempfile.TemporaryDirectory(dir=BUILD, prefix="model-export-") as temporary:
+        staging = Path(temporary)
+        subprocess.run(
+            [
+                str(python),
+                str(ROOT / "data/export_models.py"),
+                str(source),
+                str(staging),
+            ],
+            cwd=ROOT,
+            check=True,
+            env={
+                **os.environ,
+                "PYTHONPATH": str(ROOT / "src"),
+                "PYTHONNOUSERSITE": "1",
+            },
+        )
+        manifest = {
+            "fingerprint": signature,
+            "files": {name: digest(staging / name) for name in REQUIRED_RESOURCES},
+        }
+        (staging / stamp.name).write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+        target.mkdir(exist_ok=True)
+        for name in (*REQUIRED_RESOURCES, stamp.name):
+            (staging / name).replace(target / name)
+    return target
+
+
+def prepare_models() -> None:
+    from wordkeep_backend.core.hanlp_backend import REQUIRED_RESOURCES
+
+    exported = prepare_inference_models()
+    target = RESOURCES / "data/hanlp" / exported.name
+    target.mkdir(parents=True)
+    for name in REQUIRED_RESOURCES:
+        shutil.copyfile(exported / name, target / name)
     shutil.copyfile(
         ROOT / "data/model-manifest.json", RESOURCES / "data/model-manifest.json"
     )
@@ -188,14 +258,6 @@ def verify_expanded_backend(executable: Path) -> None:
                 item.compress_type != zipfile.ZIP_STORED for item in zipped.infolist()
             ):
                 raise ValueError(f"compressed runtime archive: {path}")
-    for path in (RESOURCES / "data/hanlp").rglob("*.pt"):
-        if zipfile.is_zipfile(path):
-            with zipfile.ZipFile(path) as zipped:
-                if any(
-                    item.compress_type != zipfile.ZIP_STORED
-                    for item in zipped.infolist()
-                ):
-                    raise ValueError(f"compressed runtime model: {path}")
 
 
 def build_resources(architecture: str) -> None:
@@ -216,14 +278,13 @@ def build_resources(architecture: str) -> None:
         check=True,
         env={
             **os.environ,
-            "WORDKEEP_BUILD_RESOURCES": str(RESOURCES),
             "PYINSTALLER_CONFIG_DIR": str(BUILD / "pyinstaller-cache"),
         },
     )
     shutil.copytree(
         BUILD / "frozen/wordkeep-backend", RESOURCES, dirs_exist_ok=True, symlinks=True
     )
-    # Precompile source files retained for inspect and JIT.
+    # Precompile source files retained by dependency hooks.
     if not compileall.compile_dir(
         RESOURCES / "_internal",
         quiet=1,
@@ -275,6 +336,7 @@ def fingerprint() -> str:
             "LICENSE",
             "data/model-manifest.json",
             "data/download_models.py",
+            "data/export_models.py",
         )
     ]
     for directory in ("src", "packaging"):
@@ -315,15 +377,14 @@ def reusable(signature: str) -> bool:
         return False
 
 
-def build_environment() -> Path:
-    """Synchronize only runtime and packaging dependencies into build/venv."""
+def sync_environment(target: Path, *groups: str) -> Path:
     uv = shutil.which("uv")
     if not uv:
         raise RuntimeError("Install uv before building")
     environment = os.environ.copy()
     environment.pop("VIRTUAL_ENV", None)
     environment.update(
-        UV_PROJECT_ENVIRONMENT=str(BUILD / "venv"),
+        UV_PROJECT_ENVIRONMENT=str(target),
         UV_CACHE_DIR=str(BUILD / "uv-cache"),
     )
     subprocess.run(
@@ -337,15 +398,41 @@ def build_environment() -> Path:
             "--python",
             (ROOT / ".python-version").read_text(encoding="utf-8").strip(),
             "--no-default-groups",
-            "--group",
-            "packaging",
+            *groups,
             "--no-editable",
         ],
         cwd=ROOT,
         env=environment,
         check=True,
     )
-    return BUILD / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return target / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def install_runtime(python: Path) -> None:
+    # The official wheel includes both export and runtime APIs. The runtime
+    # needs only the wheel itself and NumPy, which the backend already uses.
+    subprocess.run(
+        [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            str(python),
+            "--no-deps",
+            "--index-url",
+            EXECUTORCH_INDEX,
+            f"executorch=={EXECUTORCH_VERSION}",
+        ],
+        cwd=ROOT,
+        env={**os.environ, "UV_CACHE_DIR": str(BUILD / "uv-cache")},
+        check=True,
+    )
+
+
+def build_environment() -> Path:
+    python = sync_environment(BUILD / "venv", "--group", "packaging")
+    install_runtime(python)
+    return python
 
 
 def recover_release() -> None:
@@ -413,6 +500,7 @@ def clean(*, all_outputs: bool = False) -> None:
             "frozen",
             "downloads",
             "uv-cache",
+            "model-export-venv",
         ):
             shutil.rmtree(BUILD / name, ignore_errors=True)
         for name in ("wordkeep-backend.partial", "wordkeep-backend.previous"):
@@ -428,6 +516,9 @@ def main(argv: list[str] | None = None) -> None:
     build = commands.add_parser("build", help="Build or reuse the standalone backend")
     build.add_argument("--force", action="store_true", help="Force a clean rebuild")
     build.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    commands.add_parser(
+        "prepare", help="Install the development inference runtime and models"
+    )
     cleanup = commands.add_parser("clean", help="Remove project caches")
     cleanup.add_argument(
         "--all", action="store_true", help="Also remove build/venv and dist"
@@ -435,6 +526,18 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.command == "clean":
         clean(all_outputs=args.all)
+        return
+    if args.command == "prepare":
+        target = ROOT / ".venv"
+        python = target / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        if Path(sys.prefix).resolve() != target.resolve():
+            subprocess.run(
+                [str(python), str(Path(__file__).resolve()), "prepare"], check=True
+            )
+            return
+        BUILD.mkdir(parents=True, exist_ok=True)
+        prepare_inference_models()
+        install_runtime(python)
         return
     arch = architecture()
     recover_release()
