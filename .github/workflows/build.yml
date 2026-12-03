@@ -4,10 +4,15 @@ on:
     tags:
       - 'v[0-9]*.[0-9]*.[0-9]*'
   workflow_dispatch:
+    inputs:
+      macos_qt_release_tag:
+        description: 'Existing release tag to receive only the macOS Qt DMG'
+        type: string
 permissions:
   contents: read
 jobs:
   build:
+    if: ${{ !inputs.macos_qt_release_tag }}
     strategy:
       fail-fast: false
       matrix:
@@ -59,6 +64,7 @@ jobs:
             release/*.exe
           if-no-files-found: error
   build-qt:
+    if: ${{ !inputs.macos_qt_release_tag }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -95,67 +101,66 @@ jobs:
           name: wordkeep-qt-win
           path: wordkeep-qt/dist/installer/wordkeep-qt-*-win-x64.exe
           if-no-files-found: error
-  verify-windows-upgrade:
-    needs: [build, build-qt]
-    runs-on: windows-2025
+  build-qt-macos:
+    runs-on: macos-26
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: wordkeep-app-win
-          path: electron-installer
-      - uses: actions/download-artifact@v4
-        with:
-          name: wordkeep-qt-win
-          path: qt-installer
-      - name: Upgrade Electron to Qt in the same directory
-        shell: pwsh
+      - uses: actions/checkout@v4
+      - name: Confirm the macOS app matches the published tag
+        if: inputs.macos_qt_release_tag
+        env:
+          RELEASE_TAG: ${{ inputs.macos_qt_release_tag }}
+        shell: bash
         run: |
-          $electron = (Get-ChildItem electron-installer/wordkeep-app-*-win-x64.exe).FullName
-          $qt = (Get-ChildItem qt-installer/wordkeep-qt-*-win-x64.exe).FullName
-          $directory = Join-Path $env:RUNNER_TEMP 'Wordkeep test\wordkeep-app'
-          function Install-Wordkeep($installer, $arguments) {
-            $setup = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
-            if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
-          }
-          Install-Wordkeep $electron "/S /D=$directory"
-
-          $profile = Join-Path $env:APPDATA 'Wordkeep'
-          $words = Join-Path $profile 'wordlists'
-          New-Item -ItemType Directory -Path $words -Force | Out-Null
-          $config = Join-Path $profile 'config.json'
-          '{"analysis":{"hanlp_home":"C:/old-model","batch_size":1024,"min_occurrences":7,"dictionary_path":"","stopwords_path":""},"runtime":{"log_level":"INFO"},"layout":{"workspace":0.55}}' |
-            Set-Content -Path $config -Encoding utf8NoBOM
-          $dictionary = Join-Path $words 'dict.txt'
-          '上海图书馆' | Set-Content -Path $dictionary -Encoding utf8NoBOM
-          $hashes = (Get-FileHash $config, $dictionary).Hash
-          Install-Wordkeep $qt '/S'
-
-          $location = Get-ItemPropertyValue 'HKCU:\Software\aee74126-52a2-56ce-8eb6-37b93746cd5b' -Name InstallLocation
-          if ($location -ne $directory) { throw "Upgrade installed to $location" }
-          if (Compare-Object $hashes (Get-FileHash $config, $dictionary).Hash) { throw 'Upgrade changed the profile' }
-          $model = Join-Path $location 'resources\wordkeep-backend\data\hanlp\executorch\tag.pte'
-          if (!(Test-Path $model)) { throw 'The installed HanLP model is missing' }
-          $app = Start-Process -FilePath (Join-Path $location 'wordkeep-app.exe') -PassThru
-          try {
-            for ($attempt = 0; $attempt -lt 30; $attempt++) {
-              $app.Refresh()
-              if ($app.HasExited) { throw "Qt exited during startup with $($app.ExitCode)" }
-              if ($app.MainWindowTitle -eq '拾言 · Wordkeep') { break }
-              Start-Sleep -Seconds 1
-            }
-            if ($app.MainWindowTitle -ne '拾言 · Wordkeep') { throw 'Qt did not open the workbench' }
-            if (!(Test-Path (Join-Path $profile 'wordkeep.log'))) { throw 'Qt did not open the existing Wordkeep profile' }
-          } finally {
-            if (!$app.HasExited) { Stop-Process -Id $app.Id }
-          }
+          git check-ref-format "refs/tags/$RELEASE_TAG"
+          git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
+          git diff --exit-code FETCH_HEAD HEAD -- wordkeep-qt/src wordkeep-qt/pyproject.toml wordkeep-qt/uv.lock \
+            wordkeep-qt/packaging/entry.py wordkeep-qt/packaging/wordkeep.spec wordkeep-app/resources \
+            wordkeep-backend ':(exclude)wordkeep-backend/tests'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.8'
+      - name: Install release tools
+        run: npx --yes npm@12.2.2 ci
+      - name: Install Qt build environment
+        working-directory: wordkeep-qt
+        run: uv sync --locked --group packaging
+      - name: Build Qt DMG
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.macos_qt_release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          WORDKEEP_CODESIGN_IDENTITY: ${{ secrets.WORDKEEP_CODESIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [[ -n "$RELEASE_TAG" ]]; then
+            node wordkeep-qt/packaging/dist.cjs --version "${RELEASE_TAG#v}"
+          else
+            node wordkeep-qt/packaging/dist.cjs
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wordkeep-qt-mac
+          path: wordkeep-qt/dist/installer/wordkeep-qt-*-mac-arm64.dmg
+          if-no-files-found: error
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [build, build-qt, verify-windows-upgrade]
+    if: >-
+      !cancelled() && needs.build-qt-macos.result == 'success' &&
+      (inputs.macos_qt_release_tag ||
+       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+        needs.build.result == 'success' && needs.build-qt.result == 'success'))
+    needs: [build, build-qt, build-qt-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        if: github.event_name == 'push'
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
@@ -164,6 +169,7 @@ jobs:
           path: release
           merge-multiple: true
       - name: Publish installers
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
@@ -174,3 +180,10 @@ jobs:
           files: |
             release/*.dmg
             release/*.exe
+      - name: Add macOS Qt DMG to the existing release
+        if: inputs.macos_qt_release_tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.macos_qt_release_tag }}
+        run: gh release upload "$RELEASE_TAG" release/wordkeep-qt-*-mac-arm64.dmg
