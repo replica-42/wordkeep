@@ -27,6 +27,21 @@ uv run --no-project --managed-python packaging/build.py prepare
 
 准备完成后回到本目录，运行 `uv run --no-sync wordkeep-qt`。
 
+## Windows 安装包
+
+在 Windows x64 的仓库根目录运行 `npm ci`，然后进入 `wordkeep-qt`。
+
+```powershell
+uv sync --locked --group packaging
+uv run --no-sync python packaging/package.py dist --version 0.3.0
+```
+
+PyInstaller 将 Qt、QML、Python 后端和 ExecuTorch 打成一个应用目录。
+构建脚本准备同版本的推理模型并复制到 `resources/wordkeep-backend/data/hanlp`。
+NSIS 将应用目录制成 `dist/installer/wordkeep-qt-<版本>-win-x64.exe`。
+安装器继续使用 `com.replica42.wordkeep` 和 `wordkeep-app.exe`，升级时沿用原来的安装目录。
+配置 `WIN_CSC_LINK` 和 `WIN_CSC_KEY_PASSWORD` 后，electron-builder 会签署安装器。
+
 Qt 与 Electron 共用 `%APPDATA%\Wordkeep\config.json` 和 `wordlists\` 内的个人词典、停用词。
 应用继承分析批量、最少出现次数、日志级别、外部词表文件和分栏比例。
 Qt 在同一目录的 `settings.ini` 保存窗口尺寸，也会在首次显示相应面板时转换旧 Qt 的分栏状态。
