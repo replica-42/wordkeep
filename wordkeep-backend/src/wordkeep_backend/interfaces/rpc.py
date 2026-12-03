@@ -62,6 +62,7 @@ class RpcDispatcher:
         self._runner = AnalysisRunner()
         self._cancelled = Event()
         self._analyzer: TextAnalyzer | None = None
+        self.analysis_progress: tuple[int, int] | None = None
         self._methods: dict[str, Callable[..., object]] = {
             "initialize": self._initialize,
             "analysis.analyze": self._analyze,
@@ -75,6 +76,9 @@ class RpcDispatcher:
 
     def close(self) -> None:
         self._runner.clear_cache()
+
+    def _analysis_progress(self, completed: int, total: int) -> None:
+        self.analysis_progress = (completed, total)
 
     def handle(
         self, message: object
@@ -171,7 +175,10 @@ class RpcDispatcher:
             if not isinstance(post_id, str) or not isinstance(text, str):
                 raise ValueError(f"posts[{index}].id and text must be strings")
             parsed.append(Post(post_id, text))
-        result = self._analyzer.analyze(parsed)
+        try:
+            result = self._analyzer.analyze(parsed, on_progress=self._analysis_progress)
+        finally:
+            self.analysis_progress = None
         return {
             "frequencies": result.frequencies,
             "terms": [

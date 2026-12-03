@@ -2,7 +2,7 @@
 
 import html
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
@@ -28,6 +28,7 @@ ENTITY_TYPES = frozenset(
 )
 BOUNDARY_PUNCTUATION = "，。！？；：、,.!?;:（）()[]{}<>《》〈〉【】「」『』“”‘’\"'"
 Source = Literal["dictionary", "entity", "pos"]
+type AnalysisProgressCallback = Callable[[int, int], None]
 
 
 def strip_word_boundaries(word: str) -> str:
@@ -237,7 +238,12 @@ class TextAnalyzer:
         self._lexicon = _Lexicon(self.dictionary | self.stopwords)
         self._annotator = annotator
 
-    def analyze(self, posts: Iterable[Post]) -> AnalysisResult:
+    def analyze(
+        self,
+        posts: Iterable[Post],
+        *,
+        on_progress: AnalysisProgressCallback | None = None,
+    ) -> AnalysisResult:
         ids: set[str] = set()
         samples: list[tuple[str, str]] = []
         for post in posts:
@@ -251,16 +257,22 @@ class TextAnalyzer:
             samples.extend((post.id, text) for text in _sentences(post.text))
         if not samples:
             return AnalysisResult((), len(ids), 0)
-        if self._annotator is None:
-            from wordkeep_backend.core.hanlp_backend import HanLPAnnotator
+        total = len(samples)
+        completed = 0
 
-            self._annotator = HanLPAnnotator(self.config)
+        def advance(count: int) -> None:
+            nonlocal completed
+            completed += count
+            if on_progress is not None:
+                on_progress(completed, total)
+
+        advance(0)
         stats: dict[str, _Stats] = {}
-        for offset in range(0, len(samples), self.config.batch_size):
+        words = self.dictionary | self.stopwords
+        for offset in range(0, total, self.config.batch_size):
             batch = samples[offset : offset + self.config.batch_size]
-            annotations = self._annotator.annotate(
-                [text for _, text in batch],
-                self.dictionary | self.stopwords,
+            annotations = self._annotate_batch(
+                [text for _, text in batch], words, advance
             )
             if len(annotations) != len(batch):
                 raise ValueError("annotation count does not match sentence count")
@@ -300,4 +312,18 @@ class TextAnalyzer:
             if entry.occurrences >= self.config.min_occurrences
             or text in self.dictionary
         )
-        return AnalysisResult(terms, len(ids), len(samples))
+        return AnalysisResult(terms, len(ids), total)
+
+    def _annotate_batch(
+        self,
+        sentences: Sequence[str],
+        dictionary: frozenset[str],
+        advance: Callable[[int], None],
+    ) -> list[AnnotatedSentence]:
+        if self._annotator is None:
+            from wordkeep_backend.core.hanlp_backend import HanLPAnnotator
+
+            self._annotator = HanLPAnnotator(self.config)
+        annotations = self._annotator.annotate(sentences, dictionary)
+        advance(len(sentences))
+        return annotations

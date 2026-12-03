@@ -34,7 +34,9 @@ def test_initialization_reuses_analyzer_and_serializes_analysis_results(
             self.config = config
             created.append(self)
 
-        def analyze(self, posts):
+        def analyze(self, posts, *, on_progress):
+            on_progress(1, 2)
+            assert dispatcher.analysis_progress == (1, 2)
             calls.append(posts)
             return AnalysisResult(
                 (
@@ -66,6 +68,7 @@ def test_initialization_reuses_analyzer_and_serializes_analysis_results(
     first = dispatcher.handle(request("analysis.analyze", {"posts": posts}))
     second = dispatcher.handle(request("analysis.analyze", [posts]))
     assert first == second
+    assert dispatcher.analysis_progress is None
     assert len(created) == 1 and len(calls) == 2
     assert calls[0][0].id == "1" and calls[0][0].text == "喜欢\n咖啡"
     assert json.loads(json.dumps(first))["result"] == {

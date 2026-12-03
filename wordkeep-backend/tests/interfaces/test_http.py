@@ -51,6 +51,13 @@ def test_authentication_is_required_even_for_health():
     app = RpcHttpApplication(TOKEN)
     assert request(app, token="wrong", path="/health", method="GET")[0] == 401
     assert request(app, path="/health", method="GET") == (200, {"ready": True})
+    assert (
+        request(app, token="wrong", path="/analysis/progress", method="GET")[0] == 401
+    )
+    assert request(app, path="/analysis/progress", method="GET") == (
+        200,
+        {"progress": None},
+    )
     assert request(app, content_type=b"text/plain")[0] == 415
     assert request(app, path="/other")[0] == 404
 
@@ -76,9 +83,13 @@ def test_inference_is_sequential_and_does_not_block_health():
     finish = threading.Event()
 
     class Dispatcher:
+        analysis_progress = None
+
         def handle(self, message):
+            self.analysis_progress = (32, 64)
             started.set()
             assert finish.wait(3)
+            self.analysis_progress = None
             return {"jsonrpc": "2.0", "id": message["id"], "result": "中文"}
 
     async def run():
@@ -109,6 +120,15 @@ def test_inference_is_sequential_and_does_not_block_health():
 
         await app({**scope, "path": "/health", "method": "GET"}, receive, health_send)
         assert health[0]["status"] == 200
+        health.clear()
+        await app(
+            {**scope, "path": "/analysis/progress", "method": "GET"},
+            receive,
+            health_send,
+        )
+        assert json.loads(health[1]["body"]) == {
+            "progress": {"completed": 32, "total": 64}
+        }
         finish.set()
         await task
         assert json.loads(replies[1]["body"])["result"] == "中文"

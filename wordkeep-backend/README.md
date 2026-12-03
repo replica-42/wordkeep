@@ -76,8 +76,9 @@ uv run --no-project --managed-python packaging/build.py clean --all
 
 桌面客户端通过共享的 `AnalysisRunner` 并行标注多批句子。Qt 直接调用，
 Electron 通过 JSON-RPC 使用同一分析入口。进程池默认按可用逻辑核心数的三分之二
-向下取整，范围为 1 到 16；分析结果仍按输入顺序汇总。Python 直接调用时可复用同一个
-`AnalysisRunner`，结束后调用 `clear_cache()` 释放模型和子进程。
+向下取整，范围为 1 到 16。一次分析内的各批次复用模型，完成后关闭进程池，
+分析结果仍按输入顺序汇总。Python 直接调用时可复用同一个 `AnalysisRunner`，
+并可用 `clear_cache()` 清理单进程推理缓存。
 
 `AnalysisConfig` 对应 JSON 配置中的 `analysis`：
 

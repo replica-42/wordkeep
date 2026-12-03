@@ -1,18 +1,28 @@
-"""Run whole-sentence batches in reusable ExecuTorch worker processes."""
+"""Run whole-sentence batches in ExecuTorch workers scoped to one analysis."""
 
 import logging
 import os
-from collections.abc import Sequence
-from concurrent.futures import CancelledError, ProcessPoolExecutor, wait
+from collections.abc import Callable, Iterable, Sequence
+from concurrent.futures import (
+    FIRST_COMPLETED,
+    CancelledError,
+    ProcessPoolExecutor,
+    wait,
+)
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import replace
 from multiprocessing import get_context, parent_process
 from multiprocessing.process import BaseProcess
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from typing import TYPE_CHECKING
 
-from wordkeep_backend.core.analysis import AnalysisResult, Post, TextAnalyzer
+from wordkeep_backend.core.analysis import (
+    AnalysisProgressCallback,
+    AnalysisResult,
+    Post,
+    TextAnalyzer,
+)
 from wordkeep_backend.core.config import AnalysisConfig
 
 if TYPE_CHECKING:
@@ -75,7 +85,7 @@ def _annotate_in_worker(
 
 
 class AnalysisRunner:
-    """Reuse model instances across analyses owned by one desktop session."""
+    """Dispatch analyses through a pool that is released after each run."""
 
     def __init__(self, workers: int | None = None) -> None:
         # XNNPACK encoding also uses native threads, so budget only part of the CPU
@@ -86,25 +96,28 @@ class AnalysisRunner:
         self._local_model = _Model()
         self._pool: ProcessPoolExecutor | None = None
         self._can_spawn = True
+        self._analysis_lock = Lock()
 
     def clear_cache(self) -> None:
-        self._local_model = _Model()
-        if self._pool is not None:
-            self._pool.shutdown(cancel_futures=True)
-            self._pool = None
-        self._can_spawn = True
+        with self._analysis_lock:
+            self._local_model = _Model()
+            self._can_spawn = True
 
     def analyze(
-        self, config: AnalysisConfig, posts: tuple[Post, ...], cancelled: Event
+        self,
+        config: AnalysisConfig,
+        posts: tuple[Post, ...],
+        cancelled: Event,
+        *,
+        on_progress: AnalysisProgressCallback | None = None,
     ) -> AnalysisResult:
         check_cancelled(cancelled)
-        return self.prepare(config, cancelled).analyze(posts)
+        return self.prepare(config, cancelled).analyze(posts, on_progress=on_progress)
 
     def prepare(self, config: AnalysisConfig, cancelled: Event) -> TextAnalyzer:
         workers = self.workers if self._can_spawn else 1
         dispatch = replace(config, batch_size=workers * config.batch_size)
-        annotator = _BatchAnnotator(self, config, cancelled)
-        return TextAnalyzer(dispatch, annotator=annotator)
+        return _ParallelAnalyzer(self, dispatch, config, cancelled)
 
     def _annotate(
         self,
@@ -112,6 +125,7 @@ class AnalysisRunner:
         sentences: Sequence[str],
         dictionary: frozenset[str],
         cancelled: Event,
+        advance: Callable[[int], None],
     ) -> list[AnnotatedSentence]:
         check_cancelled(cancelled)
         step = config.batch_size
@@ -127,7 +141,9 @@ class AnalysisRunner:
             and self.workers > 1
             and (self._pool is not None or enough_work)
         ):
-            results = self._annotate_parallel(config, batches, dictionary, cancelled)
+            results = self._annotate_parallel(
+                config, batches, dictionary, cancelled, advance
+            )
             if results is not None:
                 return results
 
@@ -135,6 +151,7 @@ class AnalysisRunner:
         for batch in batches:
             check_cancelled(cancelled)
             local.extend(self._local_model.annotate(config, batch, dictionary))
+            advance(len(batch))
         check_cancelled(cancelled)
         return local
 
@@ -144,6 +161,7 @@ class AnalysisRunner:
         batches: Sequence[Sequence[str]],
         dictionary: frozenset[str],
         cancelled: Event,
+        advance: Callable[[int], None],
     ) -> list[AnnotatedSentence] | None:
         try:
             if self._pool is None:
@@ -152,51 +170,80 @@ class AnalysisRunner:
                     mp_context=get_context("spawn"),
                     initializer=_watch_parent,
                 )
-            futures = [
-                self._pool.submit(_annotate_in_worker, config, batch, dictionary)
-                for batch in batches
-            ]
+            futures = {
+                self._pool.submit(_annotate_in_worker, config, batch, dictionary): index
+                for index, batch in enumerate(batches)
+            }
         except OSError:
-            self._stop_workers()
+            self._close_pool(terminate=True)
             self._can_spawn = False
             logger.warning(
                 "Cannot start analysis workers; using local inference", exc_info=True
             )
             return None
         except BrokenProcessPool as error:
-            self._stop_workers()
+            self._close_pool(terminate=True)
             raise RuntimeError("分析进程意外退出，请重试。") from error
 
-        annotated: list[AnnotatedSentence] = []
+        results: list[list[AnnotatedSentence]] = [[] for _ in batches]
+        pending = set(futures)
         try:
-            for future in futures:
-                while not future.done():
-                    check_cancelled(cancelled)
-                    wait((future,), timeout=0.05)
+            while pending:
+                done, pending = wait(pending, timeout=0.05, return_when=FIRST_COMPLETED)
                 check_cancelled(cancelled)
-                annotated.extend(future.result())
+                for future in done:
+                    index = futures[future]
+                    results[index] = future.result()
+                    advance(len(batches[index]))
         except Exception as error:
-            self._stop_workers()
+            self._close_pool(terminate=True)
             if isinstance(error, BrokenProcessPool):
                 raise RuntimeError("分析进程意外退出，请重试。") from error
             raise
-        return annotated
+        return [annotation for batch in results for annotation in batch]
 
-    def _stop_workers(self) -> None:
+    def _close_pool(self, *, terminate: bool = False) -> None:
         pool, self._pool = self._pool, None
-        if pool is not None:
+        if pool is None:
+            return
+        if terminate:
             pool.terminate_workers()
+        else:
+            pool.shutdown(wait=True, cancel_futures=True)
 
 
-class _BatchAnnotator:
+class _ParallelAnalyzer(TextAnalyzer):
     def __init__(
-        self, backend: AnalysisRunner, config: AnalysisConfig, cancelled: Event
+        self,
+        runner: AnalysisRunner,
+        dispatch: AnalysisConfig,
+        batch_config: AnalysisConfig,
+        cancelled: Event,
     ) -> None:
-        self.backend, self.config, self.cancelled = backend, config, cancelled
+        super().__init__(dispatch)
+        self._runner = runner
+        self._batch_config = batch_config
+        self._cancelled = cancelled
 
-    def annotate(
-        self, sentences: Sequence[str], dictionary: frozenset[str]
+    def analyze(
+        self,
+        posts: Iterable[Post],
+        *,
+        on_progress: AnalysisProgressCallback | None = None,
+    ) -> AnalysisResult:
+        with self._runner._analysis_lock:
+            try:
+                check_cancelled(self._cancelled)
+                return super().analyze(posts, on_progress=on_progress)
+            finally:
+                self._runner._close_pool()
+
+    def _annotate_batch(
+        self,
+        sentences: Sequence[str],
+        dictionary: frozenset[str],
+        advance: Callable[[int], None],
     ) -> list[AnnotatedSentence]:
-        return self.backend._annotate(
-            self.config, sentences, dictionary, self.cancelled
+        return self._runner._annotate(
+            self._batch_config, sentences, dictionary, self._cancelled, advance
         )

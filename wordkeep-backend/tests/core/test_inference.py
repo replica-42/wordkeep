@@ -1,4 +1,5 @@
 from concurrent.futures import CancelledError
+from multiprocessing import active_children
 from threading import Event
 
 import pytest
@@ -7,7 +8,9 @@ from wordkeep_backend import AnalysisRunner, Post, TextAnalyzer, load_config
 
 
 @pytest.mark.integration
-def test_parallel_analysis_preserves_results_and_reuses_workers(app_config_path):
+def test_parallel_analysis_preserves_results_and_releases_workers(
+    app_config_path, monkeypatch
+):
     config = load_config(app_config_path)
     if not (config.hanlp_home / "executorch" / "encode.pte").is_file():
         pytest.skip("application model resources are not installed")
@@ -25,16 +28,39 @@ def test_parallel_analysis_preserves_results_and_reuses_workers(app_config_path)
     )
     expected = TextAnalyzer(config).analyze(posts)
     runner = AnalysisRunner(workers=2)
+    existing_children = set(active_children())
+    worker_runs = []
+    close_pool = runner._close_pool
+
+    def observe_workers(*, terminate=False):
+        if runner._pool is not None:
+            worker_runs.append(set(active_children()) - existing_children)
+        close_pool(terminate=terminate)
+
+    monkeypatch.setattr(runner, "_close_pool", observe_workers)
+    analyzer = runner.prepare(config, Event())
+    progress = []
+
+    def record_progress(completed, total):
+        progress.append((completed, total))
+
     try:
-        assert runner.analyze(config, posts, Event()) == expected
-        pool = runner._pool
-        assert pool is not None
-        analyzer = runner.prepare(config, Event())
+        assert (
+            runner.analyze(config, posts, Event(), on_progress=record_progress)
+            == expected
+        )
+        assert runner._pool is None
         assert analyzer.analyze(posts) == expected
-        assert runner._pool is pool
+        assert runner._pool is None
+        assert analyzer.analyze(posts) == expected
+        assert runner._pool is None
+        assert len(worker_runs) == 3
+        for workers in worker_runs:
+            assert len(workers) == runner.workers
+            assert all(worker.exitcode == 0 for worker in workers)
+        assert progress == [(done, 80) for done in (0, 32, 64, 80)]
     finally:
-        runner.clear_cache()
-    assert runner._pool is None
+        close_pool(terminate=True)
 
 
 def test_cancellation_before_analysis_uses_no_model(app_config_path):

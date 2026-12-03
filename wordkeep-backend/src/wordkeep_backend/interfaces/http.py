@@ -48,6 +48,18 @@ class RpcHttpApplication:
         if scope["path"] == "/health" and scope["method"] == "GET":
             await self.respond(send, 200, {"ready": True})
             return
+        if scope["path"] == "/analysis/progress" and scope["method"] == "GET":
+            progress = self.dispatcher.analysis_progress
+            await self.respond(
+                send,
+                200,
+                {
+                    "progress": {"completed": progress[0], "total": progress[1]}
+                    if progress is not None
+                    else None,
+                },
+            )
+            return
         if scope["path"] != "/rpc" or scope["method"] != "POST":
             await self.respond(send, 404, {"error": "Not found"})
             return
