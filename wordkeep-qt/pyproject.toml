@@ -1,0 +1,40 @@
+[project]
+name = "wordkeep-qt"
+version = "0.1.0"
+description = "PySide6 desktop client for Wordkeep"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "PySide6-Essentials==6.12.0",
+    "wordkeep-backend==0.2.0",
+]
+
+[project.scripts]
+wordkeep-qt = "wordkeep_qt.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+python-preference = "only-managed"
+
+[[tool.uv.index]]
+name = "tuna"
+url = "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple"
+default = true
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+explicit = true
+
+[tool.uv.sources]
+wordkeep-backend = { path = "../wordkeep-backend", editable = true }
+pyside6-essentials = { index = "pypi" }
+shiboken6 = { index = "pypi" }
+
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

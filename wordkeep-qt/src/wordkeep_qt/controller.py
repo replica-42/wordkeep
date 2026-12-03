@@ -1,0 +1,780 @@
+"""Connect the QML workbench to import, analysis, cloud export and settings."""
+
+from collections.abc import Callable
+from concurrent.futures import CancelledError
+from datetime import date
+from pathlib import Path
+from threading import Event
+
+from PySide6.QtCore import (
+    Property,
+    QObject,
+    QSaveFile,
+    QStandardPaths,
+    Qt,
+    QThreadPool,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
+from PySide6.QtGui import QGuiApplication, QImage, QPixmapCache
+from PySide6.QtQuick import QQuickImageProvider
+from wordkeep_backend import (
+    AnalysisResult,
+    AnalysisRunner,
+    Term,
+    WordCloudConfig,
+    WordCloudResult,
+    generate_wordcloud,
+    list_colormaps,
+    list_system_fonts,
+    load_word_list,
+)
+
+from .annual import (
+    Selection,
+    Summary,
+    calendar,
+    keyword_layout,
+    reading_family,
+    render_card,
+)
+from .cloud import CloudOptions
+from .posts import BlogPost, read_posts
+from .review import sources
+from .settings import Preferences, SettingsSession
+from .tables import DetailModels
+from .tasks import Job
+
+
+class Images(QQuickImageProvider):
+    def __init__(self) -> None:
+        super().__init__(QQuickImageProvider.ImageType.Image)
+        self.frames: dict[str, QImage] = {}
+
+    def requestImage(self, image_id, size, requested_size) -> QImage:
+        image = self.frames.get(image_id.partition("/")[0], QImage())
+        if size is not None:
+            size.setWidth(image.width())
+            size.setHeight(image.height())
+        return image
+
+
+class Workbench(QObject):
+    changed = Signal()
+    postPageChanged = Signal()
+    termPageChanged = Signal()
+    termChanged = Signal()
+    calendarChanged = Signal()
+    annualChanged = Signal()
+    cloudChanged = Signal()
+    shareChanged = Signal()
+    closeReady = Signal()
+    resetSplits = Signal()
+
+    def __init__(self, preferences: Preferences) -> None:
+        super().__init__()
+        self.preferences = preferences
+        self._settings = SettingsSession(preferences, self)
+        self._settings.closed.connect(self._leave_settings)
+        self._settings.quitRequested.connect(self._quit_after_settings)
+        self._settings.analysisSaved.connect(self._settings_saved)
+        self._settings.layoutReset.connect(self._reset_splits)
+        self._settings.cacheClear.connect(self._clear_cache)
+        self.backend = AnalysisRunner()
+        self.pool = QThreadPool(self)
+        self.pool.setMaxThreadCount(2)
+        self.job: Job | None = None
+        self.resources: Job | None = None
+        self.completed: Callable | None = None
+        self.job_kind = ""
+        self.closing = False
+        self.in_settings = False
+        self.status = self.error = self.filename = self.file_hint = ""
+        self.start = self.end = ""
+        self.bounds: tuple[date, date] | None = None
+        self.posts: tuple[BlogPost, ...] = ()
+        self.visible: tuple[BlogPost, ...] = ()
+        self.detail_index, self.result_index = 1, 0
+        self.details = DetailModels()
+        self.analysis_bounds: tuple[date, date] | None = None
+        self.word_sets: dict[str, frozenset[str]] = {}
+        self.selection: Selection | None = None
+        self.year = date.today().year
+        self.year_posts: tuple[BlogPost, ...] = ()
+        self.summary = Summary(())
+        self._calendar = calendar(self.year, self.summary)
+        self.annual_result: AnalysisResult | None = None
+        self.annual_attempted = False
+        self.keywords = keyword_layout(())
+        self.keyword: Term | None = None
+        self.options = CloudOptions()
+        self.images = Images()
+        self.output: WordCloudResult | None = None
+        self.output_spec: tuple[WordCloudConfig, Path | None] | None = None
+        self.image_version = 0
+        self.share_version = 0
+        self.share_term: Term | None = None
+        self.share_url = ""
+        self.share_error = ""
+        self._read_word_lists()
+        self._reading_family = reading_family()
+
+    @Property(QObject, constant=True)
+    def settings(self) -> SettingsSession:
+        return self._settings
+
+    @Property(str, constant=True)
+    def readingFamily(self) -> str:
+        return self._reading_family
+
+    def _fresh(self) -> bool:
+        return self.details.analysis is not None and self.analysis_bounds == self.bounds
+
+    def _cloud_fresh(self) -> bool:
+        return (
+            self.output_spec is not None
+            and self._fresh()
+            and bool(self.options.font)
+            and self.output_spec == (self.options.config(), self.options.mask)
+        )
+
+    @Property("QVariantMap", notify=changed)
+    def state(self) -> dict:
+        result, selection = self.details.analysis, self.selection
+        busy = self.job is not None or self.closing
+        return dict(
+            busy=busy,
+            job=self.job_kind,
+            settings=self.in_settings,
+            status=self.status,
+            error=self.error,
+            filename=self.filename,
+            fileHint=self.file_hint,
+            start=self.start,
+            end=self.end,
+            invalid=bool(self.posts) and self.bounds is None,
+            analyzed=result is not None,
+            numTerms=f"{len(result.terms):,}" if result else "—",
+            hasTerms=bool(result and result.terms),
+            stale=bool(result) and not self._fresh(),
+            canAnalyze=not busy and bool(self.visible),
+            cancellable=bool(
+                self.job
+                and not self.job.cancelled.is_set()
+                and self.job_kind in ("analyze", "annual", "generate")
+            ),
+            detailIndex=self.detail_index,
+            resultIndex=self.result_index,
+            selectionKey=str(selection.key) if selection else "",
+            selectionLabel=selection.label if selection else "",
+            selectionCalendar=bool(
+                selection and isinstance(selection.key, (date, int))
+            ),
+        )
+
+    @Property("QVariantMap", notify=postPageChanged)
+    def postPage(self) -> dict:
+        return self.details.post_page()
+
+    @Property("QVariantMap", notify=termPageChanged)
+    def termPage(self) -> dict:
+        return self.details.term_page()
+
+    @Property("QVariantMap", notify=termChanged)
+    def termDetail(self) -> dict:
+        detail = self.details.current_detail()
+        word = detail["word"]
+        return dict(
+            **detail,
+            dictionary=word in self.word_sets.get("dictionary", ()),
+            stopwords=word in self.word_sets.get("stopwords", ()),
+        )
+
+    @Property("QVariantMap", notify=calendarChanged)
+    def calendarData(self) -> dict:
+        return self._calendar
+
+    @Property("QVariantMap", notify=annualChanged)
+    def annual(self) -> dict:
+        terms = self.annual_result.terms if self.annual_result is not None else ()
+        excerpt = self.keyword
+        return dict(
+            year=self.year,
+            hasPosts=bool(self.year_posts),
+            attempted=self.annual_result is not None,
+            story=self.summary.story("你", terms[0] if terms else None),
+            layout=self.keywords,
+            word=excerpt.text if excerpt else "",
+            docs=excerpt.document_count if excerpt else 0,
+            examples=[
+                dict(
+                    text=text,
+                    day=str(post.day) if post else "",
+                    key=post.post.id if post else "",
+                )
+                for text, post in sources(excerpt, self.year_posts)
+            ]
+            if excerpt
+            else [],
+        )
+
+    @Property("QVariantMap", notify=cloudChanged)
+    def cloud(self) -> dict:
+        options, output = self.options, self.output
+        width, height = options.canvas()
+        target_width = int(width * options.scale)
+        target_height = int(height * options.scale)
+        fresh = self._cloud_fresh()
+        has_terms = self._fresh() and bool(
+            self.details.analysis and self.details.analysis.terms
+        )
+        return dict(
+            fonts=options.fonts,
+            colormaps=options.colormaps,
+            font=options.font,
+            width=width,
+            height=height,
+            colormap=options.colormap,
+            words=options.words,
+            scale=options.scale,
+            mask=options.mask.name if options.mask else "",
+            target=f"输出 {target_width} × {target_height} px",
+            image=f"image://wordkeep/cloud/{self.image_version}" if output else "",
+            imageWidth=output.width if output else 0,
+            imageHeight=output.height if output else 0,
+            wordCount=len(output.rendered_words) if output else 0,
+            stale=bool(output) and not fresh,
+            ready=has_terms and bool(options.font),
+            exportable=fresh,
+            hint=(
+                "请选择系统字体或导入字体文件。"
+                if not options.font
+                else "请先分析词频"
+                if not has_terms
+                else ""
+            ),
+        )
+
+    @Property("QVariantMap", notify=shareChanged)
+    def share(self) -> dict:
+        return dict(
+            image=self.share_url,
+            error=self.share_error,
+            term=self.share_term.text if self.share_term else "",
+        )
+
+    @Slot()
+    def load_resources(self) -> None:
+        self.resources = Job(lambda _: (list_system_fonts(), list_colormaps()))
+        self.resources.signals.finished.connect(self._resources_loaded)
+        self.pool.start(self.resources)
+
+    @Slot(object, object)
+    def _resources_loaded(self, result, error) -> None:
+        self.resources = None
+        if self.closing:
+            self._complete_close()
+        elif result is not None:
+            fonts, colormaps = result
+            self.options.load_resources(fonts, colormaps)
+            self.cloudChanged.emit()
+        else:
+            self._error(f"无法读取系统字体，可选择字体文件。{error}")
+
+    def _error(self, message: str) -> None:
+        self.error = message
+        self.changed.emit()
+
+    @Slot()
+    def dismissError(self) -> None:
+        self._error("")
+
+    def _start[T](
+        self,
+        kind: str,
+        status: str,
+        action: Callable[[Event], T],
+        done: Callable[[T], None],
+    ) -> None:
+        if self.job or self.closing:
+            return
+        self.error = ""
+        self.job_kind, self.status, self.completed = kind, status, done
+        self.job = Job(action)
+        self.job.signals.finished.connect(
+            self._finish, Qt.ConnectionType.QueuedConnection
+        )
+        self.changed.emit()
+        self.pool.start(self.job)
+
+    @Slot(object, object)
+    def _finish(self, result: object, error: Exception | None) -> None:
+        assert self.job is not None and self.completed is not None
+        cancelled = self.job.cancelled.is_set() or isinstance(error, CancelledError)
+        done = self.completed
+        self.job = self.completed = None
+        self.job_kind = ""
+        if self.closing:
+            self._complete_close()
+            return
+        try:
+            if cancelled:
+                self.status = "已取消，已完成的结果仍保留。"
+            elif error:
+                self._post_status()
+                self.error = str(error)
+            else:
+                done(result)
+        except (OSError, ValueError) as failure:
+            self.error = str(failure)
+            self._post_status()
+        self.changed.emit()
+        QTimer.singleShot(0, self._maybe_annual)
+
+    @Slot()
+    def cancel(self) -> None:
+        if self.job is not None:
+            self.job.cancelled.set()
+            self.status = "正在取消，等待当前操作结束…"
+            self.changed.emit()
+
+    @Slot(QUrl)
+    def openPosts(self, url: QUrl) -> None:
+        if not url.isLocalFile():
+            return
+        path = Path(url.toLocalFile())
+
+        def loaded(data: tuple[tuple[BlogPost, ...], int]) -> None:
+            self.posts, size = data
+            self.filename, self.file_hint = path.name, f"{path} · {size:,} 字节"
+            first, last = min(p.day for p in self.posts), max(p.day for p in self.posts)
+            self.start, self.end = str(first), str(last)
+            self.details.set_result(None, ())
+            self.analysis_bounds = None
+            self._set_output(None)
+            self.year_posts = tuple(p for p in self.posts if p.day.year == self.year)
+            self.summary = Summary(self.year_posts)
+            self._calendar = calendar(self.year, self.summary)
+            self.calendarChanged.emit()
+            self._set_annual(None)
+            self._filter_posts()
+            self.detail_index = 1
+            self.termPageChanged.emit()
+            self.termChanged.emit()
+            self.status = "文件已读取"
+
+        self._start(
+            "import",
+            "正在读取博文…",
+            lambda _: (read_posts(path), path.stat().st_size),
+            loaded,
+        )
+
+    @Slot(str, str)
+    def setDates(self, start: str, end: str) -> None:
+        if self.job is None and (start, end) != (self.start, self.end):
+            self.start, self.end = start.strip(), end.strip()
+            self._filter_posts()
+            self.changed.emit()
+            self.cloudChanged.emit()
+
+    def _filter_posts(self) -> None:
+        self.bounds = None
+        try:
+            start, end = date.fromisoformat(self.start), date.fromisoformat(self.end)
+            if start <= end:
+                self.bounds = start, end
+        except ValueError:
+            pass
+        self.visible = tuple(
+            p
+            for p in self.posts
+            if self.bounds and self.bounds[0] <= p.day <= self.bounds[1]
+        )
+        self.clearSelection()
+
+    def _post_status(self) -> None:
+        self.status = f"{len(self.details.posts.rows):,} 篇博文" if self.posts else ""
+
+    def _show_posts(self) -> None:
+        self.details.posts.replace(
+            self.selection.posts if self.selection else self.visible
+        )
+        if self.job is None:
+            self._post_status()
+        self.postPageChanged.emit()
+
+    @Slot()
+    def clearSelection(self) -> None:
+        self.selection = None
+        self._show_posts()
+        self.changed.emit()
+
+    @Slot(str, str)
+    def selectPeriod(self, kind: str, key: str) -> None:
+        if kind == "day":
+            day = date.fromisoformat(key)
+            entries = self.summary.days.get(day, ())
+            selection = Selection(
+                day, f"{day} · {len(entries):,} 篇博文", tuple(entries)
+            )
+        elif kind == "post":
+            entries = tuple(p for p in self.year_posts if p.post.id == key)
+            if not entries:
+                return
+            selection = Selection(f"post:{key}", f"{entries[0].day} · 原文", entries)
+        elif kind in ("month", "hour") and key.isdigit():
+            index = int(key)
+            if kind == "month" and 1 <= index <= 12:
+                entries = tuple(self.summary.months[index - 1])
+                selection = Selection(
+                    index,
+                    f"{self.year} 年 {index} 月 · {len(entries):,} 篇博文",
+                    entries,
+                )
+            elif kind == "hour" and 0 <= index < 24:
+                entries = tuple(self.summary.hours[index])
+                label = f"{index:02d}:00–{index + 1:02d}:00 · {len(entries):,} 篇博文"
+                selection = Selection(f"hour:{index}", label, entries)
+            else:
+                return
+        else:
+            return
+        if selection.posts:
+            if self.selection == selection:
+                self.clearSelection()
+            else:
+                self.selection, self.detail_index = selection, 1
+                self._show_posts()
+                self.changed.emit()
+
+    @Slot(int)
+    def setDetailTab(self, index: int) -> None:
+        self.detail_index = index
+        self.changed.emit()
+
+    @Slot(int)
+    def setResultTab(self, index: int) -> None:
+        self.result_index = index
+        if index == 0 and self.selection is not None:
+            self.clearSelection()
+        self.changed.emit()
+        self._maybe_annual()
+
+    @Slot(bool, int)
+    def turnPage(self, terms: bool, step: int) -> None:
+        if terms:
+            self.details.terms.turn(step)
+            self.termPageChanged.emit()
+        else:
+            self.details.posts.turn(step)
+            self.postPageChanged.emit()
+
+    @Slot(str)
+    def searchTerms(self, text: str) -> None:
+        self.details.query = text
+        self.details.filter()
+        self.termPageChanged.emit()
+        self.termChanged.emit()
+
+    @Slot(int)
+    def sortTerms(self, column: int) -> None:
+        self.details.sort(column)
+        self.termPageChanged.emit()
+        self.termChanged.emit()
+
+    @Slot(str)
+    def selectTerm(self, text: str) -> None:
+        self.details.selected = text
+        self.termChanged.emit()
+
+    @Slot(str)
+    def copy(self, text: str) -> None:
+        QGuiApplication.clipboard().setText(text)
+
+    @Slot()
+    def analyze(self) -> None:
+        if self.visible and not self.job:
+            self._analyze(self.visible, annual=False)
+
+    def _maybe_annual(self) -> None:
+        if (
+            self.result_index == 1
+            and not self.in_settings
+            and not self.annual_attempted
+        ):
+            self.analyzeYear()
+
+    @Slot()
+    def analyzeYear(self) -> None:
+        if self.year_posts and not self.job and not self.closing:
+            self.annual_attempted = True
+            self._analyze(self.year_posts, annual=True)
+
+    def _analyze(self, posts: tuple[BlogPost, ...], *, annual: bool) -> None:
+        try:
+            config = self.preferences.analysis()
+        except (OSError, ValueError) as error:
+            self._error(str(error))
+            return
+        entries = tuple(p.post for p in posts)
+        bounds = self.bounds
+
+        def done(result: AnalysisResult) -> None:
+            if annual:
+                self._set_annual(result)
+                self._post_status()
+            else:
+                self.details.set_result(result, posts)
+                self.analysis_bounds = bounds
+                self._read_word_lists()
+                self.detail_index = 0
+                self.clearSelection()
+                self._set_output(None)
+                self.termPageChanged.emit()
+                self.termChanged.emit()
+                self.status = f"分析完成 · {len(result.terms):,} 个词"
+
+        self._start(
+            "annual" if annual else "analyze",
+            "正在整理年度关键词…" if annual else "正在分析博文，首次分析需要加载模型…",
+            lambda cancelled: self.backend.analyze(config, entries, cancelled),
+            done,
+        )
+
+    def _set_annual(self, result: AnalysisResult | None) -> None:
+        self.annual_result = result
+        self.keyword = None
+        self.annual_attempted = result is not None
+        self.keywords = keyword_layout(result.terms[:24] if result else ())
+        self.annualChanged.emit()
+
+    @Slot(str)
+    def selectKeyword(self, text: str) -> None:
+        terms = self.annual_result.terms[:24] if self.annual_result else ()
+        term = next((term for term in terms if term.text == text), None)
+        self.keyword = None if self.keyword == term else term
+        self.annualChanged.emit()
+
+    @Slot(str, "QVariant")
+    def setCloud(self, key: str, value: object) -> None:
+        if (
+            key in ("font", "colormap", "width", "height", "words", "scale")
+            and self.job is None
+        ):
+            if key in ("width", "height", "words"):
+                value = int(value)
+            elif key == "scale":
+                value = float(value)
+            setattr(self.options, key, value)
+            self.cloudChanged.emit()
+
+    @Slot(QUrl)
+    def chooseFont(self, url: QUrl) -> None:
+        if url.isLocalFile():
+            path = Path(url.toLocalFile())
+            self.options.add_font(path.stem, path)
+            self.options.font = str(path)
+            self.cloudChanged.emit()
+
+    @Slot(QUrl)
+    def chooseMask(self, url: QUrl) -> None:
+        if url.isLocalFile():
+            try:
+                self.options.set_mask(Path(url.toLocalFile()))
+            except ValueError as error:
+                self._error(str(error))
+            else:
+                self.cloudChanged.emit()
+
+    @Slot()
+    def removeMask(self) -> None:
+        self.options.mask = None
+        self.cloudChanged.emit()
+
+    @Slot()
+    def generate(self) -> None:
+        result = self.details.analysis
+        if self.job or not self._fresh() or not result or not result.terms:
+            return
+        try:
+            config = self.options.config()
+        except ValueError as error:
+            self._error(str(error))
+            return
+        mask = self.options.mask
+        frequencies = result.frequencies
+
+        def render(_: Event) -> WordCloudResult:
+            return generate_wordcloud(
+                frequencies, config, mask=mask.read_bytes() if mask else None
+            )
+
+        def done(output: WordCloudResult) -> None:
+            self.output_spec = (config, mask)
+            self._set_output(output)
+            self.status = "词云已生成"
+
+        self._start("generate", "正在生成词云…", render, done)
+
+    def _set_output(self, output: WordCloudResult | None) -> None:
+        self.output = output
+        self.image_version += 1
+        if output is None:
+            self.output_spec = None
+            self.images.frames.pop("cloud", None)
+        else:
+            self.images.frames["cloud"] = QImage.fromData(output.png, "PNG")
+        self.cloudChanged.emit()
+
+    @Slot()
+    def openShare(self) -> None:
+        terms = self.annual_result.terms if self.annual_result else ()
+        self.share_term = self.keyword or (terms[0] if terms else None)
+        self.renderShare(False)
+
+    @Slot(bool)
+    def renderShare(self, include: bool) -> None:
+        self.share_error = self.share_url = ""
+        self.images.frames.pop("share", None)
+        try:
+            self.images.frames["share"] = render_card(
+                self.year, self.summary, self.share_term if include else None
+            )
+        except ValueError as error:
+            self.share_error = str(error)
+        else:
+            self.share_version += 1
+            self.share_url = f"image://wordkeep/share/{self.share_version}"
+        self.shareChanged.emit()
+
+    @Slot(QUrl, bool, result=bool)
+    def exportPng(self, url: QUrl, share: bool) -> bool:
+        if not url.isLocalFile():
+            return False
+        if share:
+            data = self.images.frames.get("share")
+        else:
+            data = self.output.png if self.output and self._cloud_fresh() else None
+        if data is None:
+            return False
+        path = Path(url.toLocalFile())
+        if path.suffix.lower() != ".png":
+            path = path.with_name(path.name + ".png")
+        try:
+            file = QSaveFile(str(path))
+            if not file.open(QSaveFile.OpenModeFlag.WriteOnly):
+                raise OSError(file.errorString())
+            written = data.save(file, "PNG") if share else file.write(data) == len(data)
+            if not written:
+                file.cancelWriting()
+                raise OSError(file.errorString())
+            if not file.commit():
+                raise OSError(file.errorString())
+        except OSError as error:
+            message = f"无法导出 PNG：{error}"
+            if share:
+                self.share_error = message
+                self.shareChanged.emit()
+            else:
+                self._error(message)
+            return False
+        self.status = f"已保存 · {path.name}"
+        self.changed.emit()
+        return True
+
+    @Slot(bool, result=QUrl)
+    def pngDestination(self, share: bool) -> QUrl:
+        directory = QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DocumentsLocation
+        )
+        filename = f"Wordkeep-{self.year}.png" if share else "Wordkeep.png"
+        return QUrl.fromLocalFile(str(Path(directory) / filename))
+
+    def _read_word_lists(self) -> None:
+        for name in ("dictionary", "stopwords"):
+            try:
+                self.word_sets[name] = load_word_list(self.preferences.word_path(name))
+            except OSError, ValueError:
+                self.word_sets[name] = frozenset()
+
+    @Slot(int, str)
+    def openSettings(self, section: int, word: str) -> None:
+        if self.job is None:
+            self.in_settings = True
+            self._settings.open(section, word)
+            self.changed.emit()
+
+    def _leave_settings(self) -> None:
+        self.in_settings = False
+        self.changed.emit()
+        self._maybe_annual()
+
+    def _settings_saved(self) -> None:
+        self.analysis_bounds = None
+        self._read_word_lists()
+        self._set_annual(None)
+        self.status = "设置已保存"
+        self.changed.emit()
+        self.termChanged.emit()
+        self.cloudChanged.emit()
+
+    def _reset_splits(self) -> None:
+        self.preferences.settings.remove("quick/splits")
+        self.resetSplits.emit()
+
+    def _clear_cache(self) -> None:
+        self.backend.clear_cache()
+        QPixmapCache.clear()
+
+    @Slot(str, result="QVariant")
+    def loadSplit(self, name: str):
+        return self.preferences.settings.value(f"quick/splits/{name}")
+
+    @Slot(str, "QVariant")
+    def saveSplit(self, name: str, state: object) -> None:
+        self.preferences.settings.setValue(f"quick/splits/{name}", state)
+
+    @Slot(result="QVariantMap")
+    def loadGeometry(self) -> dict:
+        settings = self.preferences.settings
+        return dict(
+            width=settings.value("quick/width", 1440, int),
+            height=settings.value("quick/height", 1000, int),
+        )
+
+    @Slot(int, int)
+    def saveGeometry(self, width: int, height: int) -> None:
+        self.preferences.settings.setValue("quick/width", width)
+        self.preferences.settings.setValue("quick/height", height)
+        self.preferences.settings.sync()
+
+    @Slot(result=bool)
+    def requestClose(self) -> bool:
+        if (
+            not self.closing
+            and self.in_settings
+            and self._settings.draft != self._settings.saved
+        ):
+            self._settings.navigate(-2)
+            return False
+        self.closing = True
+        if self.job is not None:
+            self.cancel()
+        if self.resources is not None:
+            self.resources.cancelled.set()
+        return self.job is None and self.resources is None
+
+    def _quit_after_settings(self) -> None:
+        if self.requestClose():
+            self.closeReady.emit()
+
+    def _complete_close(self) -> None:
+        if self.job is None and self.resources is None:
+            QTimer.singleShot(0, self.closeReady.emit)
+
+    def shutdown(self) -> None:
+        self.pool.waitForDone()
+        self.backend.clear_cache()

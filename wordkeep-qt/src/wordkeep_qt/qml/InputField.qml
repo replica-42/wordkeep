@@ -1,0 +1,23 @@
+import QtQuick
+import QtQuick.Controls
+
+TextField {
+    id: control
+    implicitHeight: Theme.controlHeight
+    padding: 0
+    leftPadding: 8
+    rightPadding: 8
+    color: Theme.ink
+    placeholderTextColor: Theme.muted
+    selectionColor: Theme.selection
+    selectedTextColor: Theme.ink
+    font.pixelSize: Theme.textSize
+    verticalAlignment: TextInput.AlignVCenter
+
+    background: Rectangle {
+        radius: 4
+        color: control.enabled ? Theme.paper : Theme.disabled
+        border.color: control.activeFocus ? Theme.green : Theme.border
+        border.width: control.activeFocus ? 2 : 1
+    }
+}

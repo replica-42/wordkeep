@@ -1,0 +1,361 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs
+import QtQuick.Layouts
+
+PaneSplit {
+    id: pane
+    readonly property var work: api.state
+    readonly property var cloud: api.cloud
+    layoutName: "cloud"
+    orientation: Qt.Vertical
+    secondSize: 240
+
+    function exportCloud() {
+        if (cloud.exportable && !work.busy) {
+            saveFile.selectedFile = api.pngDestination(false);
+            saveFile.open();
+        }
+    }
+
+    ColumnLayout {
+        SplitView.minimumHeight: 150
+        SplitView.fillHeight: true
+        spacing: 0
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Theme.toolbarHeight
+            Label {
+                Layout.fillWidth: true
+                text: "词云预览"
+                font.pixelSize: Theme.titleSize
+                font.bold: true
+                color: Theme.green
+            }
+            ComboField {
+                id: zoom
+                Layout.preferredWidth: 120
+                model: ["适应窗口", "100%", "50%"]
+                Accessible.name: "预览缩放"
+                onActivated: {
+                    stage.contentX = 0;
+                    stage.contentY = 0;
+                }
+            }
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            color: Theme.paper
+            border.color: Theme.line
+            Flickable {
+                id: stage
+                anchors.fill: parent
+                anchors.margins: 1
+                clip: true
+                contentWidth: Math.max(width, preview.width)
+                contentHeight: Math.max(height, preview.height)
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.horizontal: ScrollBar {}
+                Image {
+                    id: preview
+                    objectName: "cloudPreview"
+                    width: zoom.currentIndex === 0 ? stage.width : pane.cloud.imageWidth * (zoom.currentIndex === 1 ? 1 : 0.5)
+                    height: zoom.currentIndex === 0 ? stage.height : pane.cloud.imageHeight * (zoom.currentIndex === 1 ? 1 : 0.5)
+                    source: pane.cloud.image
+                    cache: false
+                    fillMode: Image.PreserveAspectFit
+                    opacity: pane.cloud.stale ? 0.7 : 1
+                    Accessible.name: "根据博文词频生成的词云"
+                }
+            }
+            Label {
+                anchors.centerIn: parent
+                visible: !pane.cloud.image && pane.work.job !== "generate"
+                text: "暂无词云"
+                color: Theme.muted
+                font.pixelSize: Theme.metaSize
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            visible: !!pane.cloud.image
+            Label {
+                Layout.fillWidth: true
+                text: (pane.cloud.stale ? "预览待更新 · " : "") + pane.cloud.wordCount + " 个词"
+                font.pixelSize: Theme.metaSize
+                color: Theme.muted
+            }
+            Label {
+                text: pane.cloud.imageWidth + " × " + pane.cloud.imageHeight + " px"
+                font.pixelSize: Theme.metaSize
+                color: Theme.muted
+            }
+        }
+        Item {
+            Layout.preferredHeight: 8
+        }
+    }
+
+    ColumnLayout {
+        SplitView.minimumHeight: 170
+        SplitView.preferredHeight: 240
+        spacing: 8
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 8
+            Label {
+                Layout.fillWidth: true
+                text: "排版"
+                font.pixelSize: Theme.sectionSize
+                font.bold: true
+                color: Theme.green
+            }
+            Label {
+                text: pane.cloud.target
+                font.pixelSize: Theme.metaSize
+                color: Theme.muted
+            }
+        }
+
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+            GridLayout {
+                width: parent.width
+                columns: pane.width > 620 ? 3 : 2
+                columnSpacing: columns === 3 ? 12 : 8
+                rowSpacing: 8
+                enabled: !pane.work.busy
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
+                    spacing: 4
+                    FieldLabel {
+                        text: "字体"
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        ComboField {
+                            id: fontBox
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            model: pane.cloud.fonts
+                            textRole: "name"
+                            valueRole: "path"
+                            currentIndex: indexOfValue(pane.cloud.font)
+                            displayText: currentIndex < 0 ? "选择系统字体" : currentText
+                            Accessible.name: "字体"
+                            onActivated: pane.api.setCloud("font", currentValue)
+                        }
+                        ActionButton {
+                            square: true
+                            icon.source: "../assets/folder-open.svg"
+                            Accessible.name: "选择字体文件…"
+                            ToolTip.visible: hovered
+                            ToolTip.text: Accessible.name
+                            onClicked: fontFile.open()
+                        }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
+                    spacing: 4
+                    FieldLabel {
+                        text: "配色"
+                    }
+                    ComboField {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        model: pane.cloud.colormaps
+                        currentIndex: model.indexOf(pane.cloud.colormap)
+                        Accessible.name: "配色"
+                        onActivated: pane.api.setCloud("colormap", currentText)
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
+                    spacing: 4
+                    FieldLabel {
+                        text: "蒙版"
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        ActionButton {
+                            id: maskButton
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: pane.cloud.mask || "选择图片…"
+                            Accessible.name: pane.cloud.mask ? "更换蒙版…" : text
+                            ToolTip.visible: hovered
+                            ToolTip.text: (pane.cloud.mask ? pane.cloud.mask + " · " : "") + "白色和透明区域留空"
+                            contentItem: Label {
+                                text: maskButton.text
+                                textFormat: Text.PlainText
+                                color: maskButton.foreground
+                                elide: Text.ElideRight
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            onClicked: maskFile.open()
+                        }
+                        ActionButton {
+                            visible: !!pane.cloud.mask
+                            square: true
+                            icon.source: "../assets/close.svg"
+                            Accessible.name: "移除蒙版"
+                            onClicked: pane.api.removeMask()
+                        }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
+                    spacing: 4
+                    RowLayout {
+                        spacing: 4
+                        FieldLabel {
+                            text: "画布"
+                        }
+                        Label {
+                            visible: !!pane.cloud.mask
+                            text: "由蒙版确定"
+                            color: Theme.muted
+                            font.pixelSize: Theme.metaSize
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        enabled: !pane.cloud.mask
+                        NumberField {
+                            objectName: "canvasWidth"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 38
+                            value: pane.cloud.width
+                            Accessible.name: "画布宽度"
+                            onValueModified: pane.api.setCloud("width", Math.round(value))
+                        }
+                        Label {
+                            text: "×"
+                            color: Theme.muted
+                        }
+                        NumberField {
+                            objectName: "canvasHeight"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 38
+                            value: pane.cloud.height
+                            Accessible.name: "画布高度"
+                            onValueModified: pane.api.setCloud("height", Math.round(value))
+                        }
+                        Label {
+                            text: "px"
+                            color: Theme.muted
+                            font.pixelSize: Theme.metaSize
+                        }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    spacing: 4
+                    FieldLabel {
+                        text: "最多词数"
+                    }
+                    NumberField {
+                        Layout.fillWidth: true
+                        to: 10000
+                        value: pane.cloud.words
+                        Accessible.name: "最多词数"
+                        onValueModified: pane.api.setCloud("words", Math.round(value))
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    spacing: 4
+                    FieldLabel {
+                        text: "导出倍率"
+                    }
+                    NumberField {
+                        Layout.fillWidth: true
+                        to: 8
+                        decimals: 2
+                        stepSize: 0.5
+                        value: pane.cloud.scale
+                        Accessible.name: "导出倍率"
+                        onValueModified: pane.api.setCloud("scale", value)
+                    }
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.bottomMargin: 8
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: pane.cloud.hint
+                elide: Text.ElideRight
+                font.pixelSize: Theme.metaSize
+                color: Theme.muted
+            }
+            ActionButton {
+                objectName: "generateCloud"
+                primary: true
+                enabled: !pane.work.busy && pane.cloud.ready
+                text: pane.work.job === "generate" ? "正在生成…" : pane.cloud.image ? "重新生成" : "生成词云"
+                onClicked: pane.api.generate()
+            }
+            ActionButton {
+                objectName: "exportCloud"
+                enabled: !pane.work.busy && pane.cloud.exportable
+                text: "导出 PNG…"
+                onClicked: pane.exportCloud()
+            }
+        }
+    }
+
+    FileDialog {
+        id: fontFile
+        objectName: "fontFile"
+        title: "选择字体"
+        nameFilters: ["字体 (*.ttf *.otf *.ttc)"]
+        onAccepted: pane.api.chooseFont(selectedFile)
+    }
+    FileDialog {
+        id: maskFile
+        objectName: "maskFile"
+        title: "选择蒙版"
+        nameFilters: ["图片 (*.png *.jpg *.jpeg *.bmp *.webp)"]
+        onAccepted: pane.api.chooseMask(selectedFile)
+    }
+    FileDialog {
+        id: saveFile
+        objectName: "cloudSaveFile"
+        title: "导出词云"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["PNG 图片 (*.png)"]
+        defaultSuffix: "png"
+        onAccepted: pane.api.exportPng(selectedFile, false)
+    }
+}
