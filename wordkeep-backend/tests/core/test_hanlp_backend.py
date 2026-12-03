@@ -118,6 +118,34 @@ assert any(t.text == "New York" for t in mixed[2].tokens)
 long_text = ("行路晓月独自" * 180)[:1024]
 long = analyzer._annotator.annotate([long_text], frozenset())[0]
 assert "".join(t.text for t in long.tokens) == long_text
+# Exercise the tagging limit with a group of sentences and a single long sentence.
+lengths = (400, 396, 392, 388, 384, 380, 376, 372, 2500)
+tagging_inputs = [("行路晓月独自" * 420)[:length] for length in lengths]
+tagged = analyzer._annotator.annotate(tagging_inputs, frozenset())
+assert [
+    "".join(token.text for token in annotation.tokens) for annotation in tagged
+] == tagging_inputs
+
+annotator = analyzer._annotator
+tag_batch = annotator._tag_batch
+chunk_sizes = []
+
+def observe_tagging(chunks):
+    chunk_sizes.extend(len(chunk) for chunk in chunks)
+    return tag_batch(chunks)
+
+annotator._tag_batch = observe_tagging
+limit = annotator._tag_window_size
+pattern = "马化腾在深圳参加会议，李明今天从上海坐高铁到北京，下午去清华大学看展览，"
+for size in (5000, 8000):
+    text = (pattern * 230)[:size]
+    chunk_sizes.clear()
+    annotation, = annotator.annotate([text], frozenset())
+    assert "".join(token.text for token in annotation.tokens) == text
+    words = len(annotation.tokens)
+    assert words > 512
+    assert (words > 4096) == (size == 8000)
+    assert chunk_sizes == [min(limit, words - i) for i in range(0, words, limit)]
 from importlib.metadata import distribution
 editable = json.loads(distribution("wordkeep-backend").read_text("direct_url.json"))
 assert editable["dir_info"]["editable"] is True

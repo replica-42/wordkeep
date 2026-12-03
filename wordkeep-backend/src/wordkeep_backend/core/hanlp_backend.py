@@ -15,6 +15,7 @@ from wordkeep_backend.core.config import AnalysisConfig
 MODEL_DIRECTORY = "executorch"
 WINDOW_SIZE = 512
 MODEL_BATCH_SIZE = 8
+TAG_WINDOW_SIZE = 4096
 REQUIRED_RESOURCES = (
     "encode.pte",
     "tag.pte",
@@ -143,6 +144,10 @@ class HanLPAnnotator:
         runtime = Runtime.get()
         self._encode = runtime.load_program(model / "encode.pte").load_method("forward")
         self._tag = runtime.load_program(model / "tag.pte").load_method("forward")
+        # Respect the loaded artifact's bounds, including older exports.
+        self._tag_batch_size, self._tag_window_size, _ = (
+            self._tag.metadata.input_tensor_meta(0).sizes()
+        )
         self._tokenizer = Tokenizer.from_file(str(model / "tokenizer.json"))
         unk = self._tokenizer.token_to_id("[UNK]")
         pad = self._tokenizer.token_to_id("[PAD]")
@@ -269,16 +274,16 @@ class HanLPAnnotator:
                     np.stack([hidden[a + 1 : b + 1].mean(axis=0) for a, b in spans])
                 )
 
-            # The relative-attention graph is bounded to this many words.
+            # Keep sentences whole whenever they fit and split only at the graph limit.
             chunks = [
-                features[start : start + WINDOW_SIZE]
+                features[start : start + self._tag_window_size]
                 for features in word_features
-                for start in range(0, len(features), WINDOW_SIZE)
+                for start in range(0, len(features), self._tag_window_size)
             ]
             tagged_pos: list[list[str]] = []
             tagged_ner: list[list[str]] = []
-            for start in range(0, len(chunks), MODEL_BATCH_SIZE):
-                pos, ner = self._tag_batch(chunks[start : start + MODEL_BATCH_SIZE])
+            for start in range(0, len(chunks), self._tag_batch_size):
+                pos, ner = self._tag_batch(chunks[start : start + self._tag_batch_size])
                 tagged_pos.extend(pos)
                 tagged_ner.extend(ner)
             pos_tags = iter(tag for chunk in tagged_pos for tag in chunk)

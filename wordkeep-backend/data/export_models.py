@@ -10,7 +10,11 @@ from pathlib import Path
 import torch
 from torch import Tensor, nn
 
-from wordkeep_backend.core.hanlp_backend import MODEL_BATCH_SIZE, WINDOW_SIZE
+from wordkeep_backend.core.hanlp_backend import (
+    MODEL_BATCH_SIZE,
+    TAG_WINDOW_SIZE,
+    WINDOW_SIZE,
+)
 
 CHECKPOINT = "mtl/close_tok_pos_ner_srl_dep_sdp_con_electra_small_20220626_175100"
 CHARACTERS = "utils/char_table_20210602_202632.json"
@@ -52,6 +56,9 @@ def export(source: Path, destination: Path) -> None:
     )
     from executorch.exir import to_edge_transform_and_lower
     from hanlp.layers.transformers.pt_imports import AutoTokenizer_
+    from hanlp.layers.transformers.relative_transformer import (
+        RelativeSinusoidalPositionalEmbedding,
+    )
 
     torch.set_num_threads(2)
     component = hanlp.load(str(source / CHECKPOINT), devices=-1, verbose=False)
@@ -59,8 +66,8 @@ def export(source: Path, destination: Path) -> None:
     examples = torch.tensor([[101, 2769, 3221, 102], [101, 1962, 102, 0]])
     batch = torch.export.Dim("batch", min=1, max=MODEL_BATCH_SIZE)
     sequence = torch.export.Dim("sequence", min=2, max=WINDOW_SIZE)
-    words = torch.export.Dim("words", min=1, max=WINDOW_SIZE)
-    tag_shape = {0: batch, 1: words}
+    words = torch.export.Dim("words", min=1, max=TAG_WINDOW_SIZE)
+    tag_shape = {1: words}
     destination.mkdir(parents=True, exist_ok=True)
     with torch.no_grad():
         encoder = Encoder(model).eval()
@@ -71,9 +78,23 @@ def export(source: Path, destination: Path) -> None:
             program, partitioner=[XnnpackPartitioner()]
         ).to_executorch()
         (destination / "encode.pte").write_bytes(pte.buffer)
-        features = encoder(examples)[0][:, 1:3].contiguous()
-        mask = torch.tensor([[True, True], [True, False]])
+        features = encoder(examples[:1])[0][:, 1:3].contiguous()
+        mask = torch.ones(features.shape[:2], dtype=torch.bool)
         tagger = Tagger(model).eval()
+        # Reserve positions for the entire range before tracing; HanLP normally
+        # grows these buffers lazily. Keep the center just beyond the longest input.
+        for embedding in tagger.modules():
+            if (
+                isinstance(embedding, RelativeSinusoidalPositionalEmbedding)
+                and embedding.origin_shift <= TAG_WINDOW_SIZE
+            ):
+                weights = embedding.get_embedding(
+                    2 * (TAG_WINDOW_SIZE + 1),
+                    embedding.embedding_dim,
+                    embedding.padding_idx,
+                )
+                embedding.weights = weights
+                embedding.origin_shift = weights.size(0) // 2
         program = torch.export.export(
             tagger, (features, mask), dynamic_shapes=(tag_shape, tag_shape)
         )
