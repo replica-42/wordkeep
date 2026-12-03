@@ -5,10 +5,13 @@ import inspect
 import logging
 import math
 from collections.abc import Callable
+from concurrent.futures import CancelledError
 from pathlib import Path
+from threading import Event
 
 from wordkeep_backend.core import (
     AnalysisConfig,
+    AnalysisRunner,
     Post,
     TextAnalyzer,
     WordCloudConfig,
@@ -55,6 +58,9 @@ class RpcDispatcher:
 
     def __init__(self) -> None:
         self._resource_root: Path | None = None
+        self._config: AnalysisConfig | None = None
+        self._runner = AnalysisRunner()
+        self._cancelled = Event()
         self._analyzer: TextAnalyzer | None = None
         self._methods: dict[str, Callable[..., object]] = {
             "initialize": self._initialize,
@@ -63,6 +69,12 @@ class RpcDispatcher:
             "fonts.list": self._fonts,
             "colormaps.list": self._colormaps,
         }
+
+    def stop_analysis(self) -> None:
+        self._cancelled.set()
+
+    def close(self) -> None:
+        self._runner.clear_cache()
 
     def handle(
         self, message: object
@@ -105,6 +117,8 @@ class RpcDispatcher:
             response = {"jsonrpc": "2.0", "id": request_id, "result": result}
         except RpcError as error:
             response = error_response(request_id, error.code, str(error), error.data)
+        except CancelledError:
+            response = error_response(request_id, -32000, "Operation cancelled")
         except (ValueError, OverflowError) as error:
             response = error_response(request_id, -32602, "Invalid params", str(error))
         except (OSError, RuntimeError) as error:
@@ -132,14 +146,14 @@ class RpcDispatcher:
             _object(analysis, "analysis"), base_dir=root
         )
         if self._analyzer is not None:
-            if root != self._resource_root or config != self._analyzer.config:
+            if root != self._resource_root or config != self._config:
                 raise RpcError(
                     -32002,
                     "Already initialized; restart the worker to change configuration",
                 )
         else:
-            analyzer = TextAnalyzer(config)
-            self._analyzer = analyzer
+            self._analyzer = self._runner.prepare(config, self._cancelled)
+            self._config = config
             self._resource_root = root
         return {"initialized": True}
 

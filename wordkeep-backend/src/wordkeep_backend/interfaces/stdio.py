@@ -19,21 +19,26 @@ def serve(
 ) -> None:
     """Process complete lines sequentially and flush each response until stdin EOF."""
     dispatcher = dispatcher or RpcDispatcher()
-    response: dict[str, object] | list[dict[str, object]] | None
-    for line in source:
-        if not line.strip():
-            continue
-        try:
-            request = json.loads(line.decode("utf-8"), parse_constant=_reject_constant)
-        except ValueError:
-            response = error_response(None, -32700, "Parse error")
-        else:
-            with redirect_stdout(sys.stderr):
-                response = dispatcher.handle(request)
-        if response is not None:
-            encoded = json.dumps(response, separators=(",", ":"), allow_nan=False)
-            destination.write(encoded.encode("utf-8") + b"\n")
-            destination.flush()
+    try:
+        for line in source:
+            if not line.strip():
+                continue
+            response: dict[str, object] | list[dict[str, object]] | None
+            try:
+                request = json.loads(
+                    line.decode("utf-8"), parse_constant=_reject_constant
+                )
+            except ValueError:
+                response = error_response(None, -32700, "Parse error")
+            else:
+                with redirect_stdout(sys.stderr):
+                    response = dispatcher.handle(request)
+            if response is not None:
+                encoded = json.dumps(response, separators=(",", ":"), allow_nan=False)
+                destination.write(encoded.encode("utf-8") + b"\n")
+                destination.flush()
+    finally:
+        dispatcher.close()
 
 
 def main() -> None:

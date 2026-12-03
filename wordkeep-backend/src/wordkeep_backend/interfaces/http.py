@@ -132,16 +132,25 @@ async def serve(token: str, ready_path: Path) -> None:
             temporary.chmod(0o600)
             temporary.replace(ready_path)
             while not task.done():
+                if server.should_exit:
+                    application.dispatcher.stop_analysis()
+                    break
                 if time.monotonic() - application.last_seen > LEASE_SECONDS:
                     logger.warning("Desktop connection expired; stopping worker")
                     logging.shutdown()
                     # Release the model on lease expiry, including active inference.
                     os._exit(0)
-                await asyncio.sleep(1)
+                await asyncio.wait({task}, timeout=0.1)
             await task
         finally:
-            ready_path.unlink(missing_ok=True)
+            application.dispatcher.stop_analysis()
             server.should_exit = True
+            try:
+                if not task.done():
+                    await task
+            finally:
+                await asyncio.to_thread(application.dispatcher.close)
+                ready_path.unlink(missing_ok=True)
 
 
 def main() -> None:

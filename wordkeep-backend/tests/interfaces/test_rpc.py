@@ -51,7 +51,9 @@ def test_initialization_reuses_analyzer_and_serializes_analysis_results(
                 2,
             )
 
-    monkeypatch.setattr(rpc, "TextAnalyzer", Analyzer)
+    monkeypatch.setattr(
+        rpc.AnalysisRunner, "prepare", lambda self, config, cancelled: Analyzer(config)
+    )
     init = request("initialize", rpc_initialization)
     assert dispatcher.handle(init)["result"] == {"initialized": True}
     assert dispatcher.handle(init)["result"] == {"initialized": True}

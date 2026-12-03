@@ -74,6 +74,11 @@ uv run --no-project --managed-python packaging/build.py clean --all
 `TextAnalyzer(config).analyze(posts)` 接收具有唯一 ID 和正文的 `Post` 序列。
 调用方负责日期筛选。分析器按需加载模型，可顺序复用，每次分析独立计数。
 
+桌面客户端通过共享的 `AnalysisRunner` 并行标注多批句子。Qt 直接调用，
+Electron 通过 JSON-RPC 使用同一分析入口。进程池默认按可用逻辑核心数的三分之二
+向下取整，范围为 1 到 16；分析结果仍按输入顺序汇总。Python 直接调用时可复用同一个
+`AnalysisRunner`，结束后调用 `clear_cache()` 释放模型和子进程。
+
 `AnalysisConfig` 对应 JSON 配置中的 `analysis`：
 
 | 字段 | 用途 |

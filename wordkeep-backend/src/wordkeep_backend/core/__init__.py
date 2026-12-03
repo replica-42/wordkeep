@@ -14,11 +14,13 @@ from wordkeep_backend.core.config import (
     load_config,
     load_wordcloud_config,
 )
+from wordkeep_backend.core.inference import AnalysisRunner
 from wordkeep_backend.core.wordlists import load_word_list
 
 __all__ = [
     "AnalysisConfig",
     "AnalysisResult",
+    "AnalysisRunner",
     "Post",
     "SystemFont",
     "Term",

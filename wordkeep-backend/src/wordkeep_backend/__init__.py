@@ -3,6 +3,7 @@
 from wordkeep_backend.core import (
     AnalysisConfig,
     AnalysisResult,
+    AnalysisRunner,
     Post,
     SystemFont,
     Term,
@@ -20,6 +21,7 @@ from wordkeep_backend.core import (
 __all__ = [
     "AnalysisConfig",
     "AnalysisResult",
+    "AnalysisRunner",
     "Post",
     "SystemFont",
     "Term",
