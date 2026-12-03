@@ -7,8 +7,11 @@ ApplicationWindow {
     id: root
     required property var controller
     readonly property var work: controller.state
+    readonly property bool macDesktop: controller.macDesktop
+    property int zoomLevel: 0
+    readonly property real zoomFactor: Math.max(0.25, Math.min(5, Math.pow(1.2, zoomLevel)))
     visible: true
-    title: "拾言 · Wordkeep"
+    title: controller.windowTitle
     minimumWidth: 900
     minimumHeight: 660
     width: 1440
@@ -41,9 +44,11 @@ ApplicationWindow {
     }
 
     StackLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 12
-        anchors.rightMargin: 12
+        x: 12 * root.zoomFactor
+        width: root.width / root.zoomFactor - 24
+        height: root.height / root.zoomFactor
+        scale: root.zoomFactor
+        transformOrigin: Item.TopLeft
         currentIndex: root.work.settings ? 1 : 0
 
         ColumnLayout {
@@ -150,7 +155,7 @@ ApplicationWindow {
                             AnnualPane {
                                 id: annual
                                 api: root.controller
-                                windowWidth: root.width
+                                windowWidth: root.width / root.zoomFactor
                                 openShare: () => shareCard.showCard()
                             }
                         }
@@ -198,6 +203,7 @@ ApplicationWindow {
         objectName: "shareCard"
         parent: Overlay.overlay
         api: root.controller
+        scale: root.zoomFactor
     }
 
     FileDialog {
@@ -241,6 +247,41 @@ ApplicationWindow {
     Shortcut {
         sequences: [StandardKey.Close]
         onActivated: root.close()
+    }
+    Shortcut {
+        sequence: StandardKey.Quit
+        enabled: root.macDesktop
+        onActivated: Qt.quit()
+    }
+    Shortcut {
+        sequence: "Ctrl+M"
+        enabled: root.macDesktop
+        onActivated: root.showMinimized()
+    }
+    Shortcut {
+        sequence: "Ctrl+Meta+F"
+        enabled: root.macDesktop
+        onActivated: {
+            if (root.visibility === Window.FullScreen)
+                root.showNormal();
+            else
+                root.showFullScreen();
+        }
+    }
+    Shortcut {
+        sequences: ["Ctrl+=", "Ctrl++"]
+        enabled: root.macDesktop
+        onActivated: root.zoomLevel = Math.min(9, root.zoomLevel + 1)
+    }
+    Shortcut {
+        sequence: "Ctrl+-"
+        enabled: root.macDesktop
+        onActivated: root.zoomLevel = Math.max(-8, root.zoomLevel - 1)
+    }
+    Shortcut {
+        sequence: "Ctrl+0"
+        enabled: root.macDesktop
+        onActivated: root.zoomLevel = 0
     }
     Shortcut {
         sequence: "Escape"

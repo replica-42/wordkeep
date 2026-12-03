@@ -15,17 +15,19 @@ def main() -> int:
 
         windll.shell32.SetCurrentProcessExplicitAppUserModelID("com.replica42.wordkeep")
 
-    from PySide6.QtCore import QEvent, QStandardPaths, QTimer, QUrl
+    from PySide6.QtCore import QStandardPaths, QUrl
     from PySide6.QtGui import QGuiApplication, QIcon
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle
 
-    from .controller import Workbench
+    from .desktop import Desktop, MacInstance
     from .settings import Preferences
 
     app = QGuiApplication(sys.argv)
     app.setApplicationName("Wordkeep")
-    app.setApplicationDisplayName("拾言 · Wordkeep")
+    app.setApplicationDisplayName(
+        "拾言 Wordkeep" if sys.platform == "darwin" else "拾言 · Wordkeep"
+    )
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("assets") / "wordkeep.png")))
     QQuickStyle.setStyle("Fusion")
     qml = Path(__file__).with_name("qml")
@@ -37,11 +39,20 @@ def main() -> int:
         profile = Path(QStandardPaths.writableLocation(location)) / "Wordkeep"
     else:
         profile = data
-    engine = QQmlApplicationEngine()
+    desktop = None
     try:
         preferences = Preferences(profile, data.with_name("Wordkeep Qt"))
         level = preferences.log_level()
+        desktop = Desktop(app, preferences, qml)
+        if desktop.macos:
+            instance = MacInstance(desktop)
+            if not instance.start():
+                return 0
     except (OSError, ValueError) as error:
+        if desktop is not None:
+            desktop.quitting = True
+        app.setQuitOnLastWindowClosed(True)
+        engine = QQmlApplicationEngine()
         engine.setInitialProperties({"message": str(error)})
         engine.load(QUrl.fromLocalFile(str(qml / "StartupError.qml")))
         if engine.rootObjects():
@@ -61,18 +72,12 @@ def main() -> int:
         )
     except (OSError, ValueError) as error:
         logging.warning("Cannot initialize log: %s", error)
-    controller = Workbench(preferences)
-    engine.addImageProvider("wordkeep", controller.images)
-    engine.setInitialProperties({"controller": controller})
-    engine.load(QUrl.fromLocalFile(str(qml / "Main.qml")))
-    if not engine.rootObjects():
+    if not desktop.open_window():
         return 1
-    QTimer.singleShot(0, controller.load_resources)
-    status = app.exec()
-    controller.shutdown()
-    engine.deleteLater()
-    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    return status
+    try:
+        return app.exec()
+    finally:
+        desktop.close_window()
 
 
 if __name__ == "__main__":

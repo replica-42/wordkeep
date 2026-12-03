@@ -1,19 +1,23 @@
 """Exercise the Qt Quick entry point and its Python bridge without model files."""
 
 import os
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
-from unittest import TestCase
+from unittest import TestCase, skipUnless
+from unittest.mock import patch
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
 
 import wordkeep_qt
 from wordkeep_qt.controller import Workbench
+from wordkeep_qt.desktop import Desktop
 from wordkeep_qt.settings import Preferences
 
 
@@ -26,8 +30,8 @@ class QmlTest(TestCase):
         QQuickStyle.setStyle("Fusion")
 
     @contextmanager
-    def open_window(self, preferences: Preferences):
-        workbench = Workbench(preferences)
+    def open_window(self, preferences: Preferences, *, can_uninstall: bool = False):
+        workbench = Workbench(preferences, can_uninstall=can_uninstall)
         engine = QQmlApplicationEngine()
         engine.addImageProvider("wordkeep", workbench.images)
         engine.setInitialProperties({"controller": workbench})
@@ -107,3 +111,127 @@ class QmlTest(TestCase):
                 self.assertAlmostEqual(
                     preferences.split_layout("workspace")["ratio"], 0.53, places=2
                 )
+
+    def test_uninstall_requires_confirmation(self) -> None:
+        def click(window, name: str) -> None:
+            button = window.findChild(QObject, name)
+            expression = QQmlExpression(
+                QQmlEngine.contextForObject(button), button, "clicked()"
+            )
+            expression.evaluate()
+            self.assertFalse(expression.hasError())
+            self.app.processEvents()
+
+        with TemporaryDirectory() as directory:
+            preferences = Preferences(Path(directory))
+            with self.open_window(preferences, can_uninstall=True) as (
+                workbench,
+                window,
+            ):
+                requested = []
+                workbench.settings.uninstallRequested.connect(
+                    lambda: requested.append(True)
+                )
+                workbench.openSettings(3, "")
+                click(window, "uninstallApplication")
+                dialog = window.findChild(QObject, "confirmUninstall")
+                self.assertTrue(dialog.property("visible"))
+                click(window, "cancelUninstall")
+                self.assertFalse(dialog.property("visible"))
+                self.assertEqual(requested, [])
+                click(window, "uninstallApplication")
+                click(window, "acceptUninstall")
+                self.assertEqual(requested, [True])
+
+    @skipUnless(sys.platform == "darwin", "macOS lifecycle")
+    def test_mac_title_zoom_dock_reopen_and_explicit_quit(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            preferences = Preferences(root / "profile")
+            qml = Path(wordkeep_qt.__file__).with_name("qml")
+            desktop = Desktop(self.app, preferences, qml)
+            failures = []
+
+            def check() -> None:
+                try:
+                    window, workbench = desktop.window, desktop.controller
+                    self.assertEqual(window.title(), "拾言 Wordkeep")
+                    post_file = root / "posts.jsonl"
+                    post_file.write_text(
+                        '{"id":"1","created_at":"2020-01-01","text":"上海图书馆"}\n',
+                        encoding="utf-8",
+                    )
+                    workbench.openPosts(QUrl.fromLocalFile(str(post_file)))
+                    deadline = monotonic() + 3
+                    while workbench.job and monotonic() < deadline:
+                        QTest.qWait(20)
+                    self.assertEqual(window.title(), "posts.jsonl — 拾言 Wordkeep")
+                    self.assertEqual(window.filePath(), str(post_file))
+                    workbench.openSettings(0, "")
+                    self.assertEqual(window.title(), "设置 — 拾言 Wordkeep")
+                    self.assertEqual(window.filePath(), "")
+                    workbench.settings.navigate(-1)
+                    self.assertEqual(window.filePath(), str(post_file))
+
+                    width = window.width()
+                    QTest.keyClick(
+                        window, Qt.Key.Key_Equal, Qt.KeyboardModifier.ControlModifier
+                    )
+                    self.assertAlmostEqual(window.property("zoomFactor"), 1.2)
+                    self.assertEqual(window.width(), width)
+                    QTest.keyClick(
+                        window, Qt.Key.Key_Minus, Qt.KeyboardModifier.ControlModifier
+                    )
+                    self.assertAlmostEqual(window.property("zoomFactor"), 1.0)
+                    QTest.keyClick(
+                        window, Qt.Key.Key_Equal, Qt.KeyboardModifier.ControlModifier
+                    )
+                    QTest.keyClick(
+                        window, Qt.Key.Key_0, Qt.KeyboardModifier.ControlModifier
+                    )
+                    self.assertAlmostEqual(window.property("zoomFactor"), 1.0)
+
+                    workbench.openSettings(3, "")
+                    workbench.settings.edit("level", "INFO")
+                    self.app.quit()
+                    QTest.qWait(20)
+                    self.assertTrue(workbench.settings.state["pending"])
+                    self.assertTrue(window.isVisible())
+                    workbench.settings.keepEditing()
+                    self.assertFalse(desktop.quitting)
+                    workbench.settings.undo()
+
+                    self.assertTrue(window.close())
+                    QTest.qWait(20)
+                    self.assertIsNone(desktop.window)
+                    self.app.applicationStateChanged.emit(
+                        Qt.ApplicationState.ApplicationActive
+                    )
+                    self.assertNotEqual(desktop.window, window)
+                    self.assertTrue(desktop.window.isVisible())
+                    self.assertEqual(desktop.window.title(), "拾言 Wordkeep")
+                except Exception as error:
+                    failures.append(error)
+                    self.app.exit(1)
+                else:
+                    self.app.quit()
+
+            timeout = QTimer()
+            timeout.setSingleShot(True)
+            timeout.timeout.connect(lambda: self.app.exit(2))
+            try:
+                with patch.object(Workbench, "load_resources", lambda _: None):
+                    self.assertTrue(desktop.open_window())
+                    QTimer.singleShot(0, check)
+                    timeout.start(8000)
+                    status = self.app.exec()
+                    if failures:
+                        raise failures[0]
+                    self.assertEqual(status, 0)
+                    self.assertTrue(desktop.quitting)
+            finally:
+                timeout.stop()
+                desktop.close_window()
+                desktop.deleteLater()
+                self.app.sendPostedEvents(desktop, QEvent.Type.DeferredDelete)
+                self.app.setQuitOnLastWindowClosed(True)

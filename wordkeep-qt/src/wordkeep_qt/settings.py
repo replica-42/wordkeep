@@ -26,7 +26,14 @@ MAX_SAFE_INTEGER = 2**53 - 1
 
 def resource_root() -> Path:
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent / "resources/wordkeep-backend"
+        executable_dir = Path(sys.executable).resolve().parent
+        if (
+            sys.platform == "darwin"
+            and executable_dir.name == "MacOS"
+            and executable_dir.parent.name == "Contents"
+        ):
+            return executable_dir.parent / "Resources/wordkeep-backend"
+        return executable_dir / "resources/wordkeep-backend"
     return Path(__file__).resolve().parents[3] / "wordkeep-backend"
 
 
@@ -197,10 +204,15 @@ class SettingsSession(QObject):
     cacheClear = Signal()
     closed = Signal()
     quitRequested = Signal()
+    closeCancelled = Signal()
+    uninstallRequested = Signal()
 
-    def __init__(self, preferences: Preferences, parent: QObject) -> None:
+    def __init__(
+        self, preferences: Preferences, parent: QObject, *, can_uninstall: bool = False
+    ) -> None:
         super().__init__(parent)
         self.preferences = preferences
+        self.can_uninstall = can_uninstall
         self.section = 0
         self.pending: int | None = None
         self.saved: dict = {}
@@ -220,6 +232,7 @@ class SettingsSession(QObject):
             dirty=self.draft != self.saved,
             count=len({line.strip() for line in text.splitlines() if line.strip()}),
             profile=str(self.preferences.profile),
+            canUninstall=self.can_uninstall,
             path=str(self.path) if self.path else "",
             levels=[dict(label=label, value=value) for label, value in LOG_LEVELS],
             notice=self.notice,
@@ -237,8 +250,8 @@ class SettingsSession(QObject):
                 )
 
     def _load(self, section: int) -> None:
+        self.keepEditing()
         self.section = section
-        self.pending = None
         self.notice = self.error = ""
         self.path = None
         self.saved = {}
@@ -291,7 +304,12 @@ class SettingsSession(QObject):
 
     @Slot()
     def keepEditing(self) -> None:
+        cancelled_close = self.pending == -2
+        if self.pending is None:
+            return
         self.pending = None
+        if cancelled_close:
+            self.closeCancelled.emit()
         self.changed.emit()
 
     @Slot()
@@ -362,3 +380,13 @@ class SettingsSession(QObject):
         ):
             self.error = "无法打开应用数据目录。"
             self.changed.emit()
+
+    @Slot()
+    def uninstall(self) -> None:
+        if self.can_uninstall and self.section == 3 and self.draft == self.saved:
+            self.uninstallRequested.emit()
+
+    def uninstall_failed(self, error: str) -> None:
+        self.notice = ""
+        self.error = error
+        self.changed.emit()

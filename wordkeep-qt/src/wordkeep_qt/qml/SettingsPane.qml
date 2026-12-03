@@ -323,6 +323,14 @@ ColumnLayout {
                         icon.source: "../assets/folder-open.svg"
                         onClicked: pane.session.openProfile()
                     }
+                    ActionButton {
+                        objectName: "uninstallApplication"
+                        Layout.topMargin: 12
+                        visible: pane.settings.canUninstall
+                        enabled: !pane.settings.dirty
+                        text: "卸载应用…"
+                        onClicked: confirmUninstall.open()
+                    }
                     Item {
                         Layout.fillHeight: true
                     }
@@ -354,6 +362,35 @@ ColumnLayout {
                     text: pane.settings.section === 0 || pane.settings.section === 3 ? "保存设置" : "保存词表"
                     onClicked: pane.session.save()
                 }
+            }
+        }
+    }
+    Dialog {
+        id: confirmUninstall
+        objectName: "confirmUninstall"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: 360
+        title: "卸载拾言 Wordkeep"
+        onAccepted: pane.session.uninstall()
+
+        contentItem: Label {
+            wrapMode: Text.Wrap
+            text: "卸载拾言 Wordkeep 并删除本机数据？\n\n应用、设置、个人词典、停用词、日志和缓存将被移除。导入的博文、自选文件和导出图片会保留。"
+        }
+        footer: DialogButtonBox {
+            ActionButton {
+                objectName: "cancelUninstall"
+                text: "取消"
+                focus: true
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            ActionButton {
+                objectName: "acceptUninstall"
+                text: "卸载"
+                DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
+                onClicked: confirmUninstall.accept()
             }
         }
     }

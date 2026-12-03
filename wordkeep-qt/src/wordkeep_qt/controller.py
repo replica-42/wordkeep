@@ -4,6 +4,7 @@ from collections.abc import Callable
 from concurrent.futures import CancelledError
 from datetime import date
 from pathlib import Path
+from sys import platform
 from threading import Event
 
 from PySide6.QtCore import (
@@ -73,10 +74,12 @@ class Workbench(QObject):
     closeReady = Signal()
     resetSplits = Signal()
 
-    def __init__(self, preferences: Preferences) -> None:
+    def __init__(
+        self, preferences: Preferences, *, can_uninstall: bool = False
+    ) -> None:
         super().__init__()
         self.preferences = preferences
-        self._settings = SettingsSession(preferences, self)
+        self._settings = SettingsSession(preferences, self, can_uninstall=can_uninstall)
         self._settings.closed.connect(self._leave_settings)
         self._settings.quitRequested.connect(self._quit_after_settings)
         self._settings.analysisSaved.connect(self._settings_saved)
@@ -92,6 +95,7 @@ class Workbench(QObject):
         self.closing = False
         self.in_settings = False
         self.status = self.error = self.filename = self.file_hint = ""
+        self.document_path = ""
         self.start = self.end = ""
         self.bounds: tuple[date, date] | None = None
         self.posts: tuple[BlogPost, ...] = ()
@@ -128,6 +132,21 @@ class Workbench(QObject):
     @Property(str, constant=True)
     def readingFamily(self) -> str:
         return self._reading_family
+
+    @Property(bool, constant=True)
+    def macDesktop(self) -> bool:
+        return platform == "darwin"
+
+    @Property(str, notify=changed)
+    def windowTitle(self) -> str:
+        if not self.macDesktop:
+            return "拾言 · Wordkeep"
+        context = "设置" if self.in_settings else self.filename
+        return f"{context} — 拾言 Wordkeep" if context else "拾言 Wordkeep"
+
+    @property
+    def represented_file(self) -> str:
+        return "" if self.in_settings else self.document_path
 
     def _fresh(self) -> bool:
         return self.details.analysis is not None and self.analysis_bounds == self.bounds
@@ -348,6 +367,7 @@ class Workbench(QObject):
 
         def loaded(data: tuple[tuple[BlogPost, ...], int]) -> None:
             self.posts, size = data
+            self.document_path = str(path)
             self.filename, self.file_hint = path.name, f"{path} · {size:,} 字节"
             first, last = min(p.day for p in self.posts), max(p.day for p in self.posts)
             self.start, self.end = str(first), str(last)

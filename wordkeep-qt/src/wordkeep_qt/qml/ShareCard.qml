@@ -11,8 +11,8 @@ Dialog {
     focus: true
     padding: 16
     anchors.centerIn: parent
-    width: Math.min(450, parent ? parent.width - 32 : 450)
-    height: Math.min(implicitHeight, parent ? parent.height - 32 : implicitHeight)
+    width: Math.min(450, parent ? (parent.width - 32) / scale : 450)
+    height: Math.min(implicitHeight, parent ? (parent.height - 32) / scale : implicitHeight)
     closePolicy: Popup.CloseOnEscape
     Overlay.modal: Rectangle {
         color: "#60152b21"

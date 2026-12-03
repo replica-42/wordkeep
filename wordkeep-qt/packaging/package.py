@@ -17,7 +17,7 @@ DIST = QT / "dist"
 APP = DIST / "wordkeep-app"
 
 
-def freeze() -> None:
+def freeze(version: str) -> None:
     shared = run_path(str(ROOT / "wordkeep-backend/packaging/build.py"))
     shared["install_runtime"](Path(sys.executable))
     subprocess.run(
@@ -37,6 +37,7 @@ def freeze() -> None:
         env={
             **os.environ,
             "PYINSTALLER_CONFIG_DIR": str(QT / "build/pyinstaller-cache"),
+            "WORDKEEP_QT_BUNDLE_VERSION": version,
         },
     )
     shared["prepare_models"](APP / "resources/wordkeep-backend")
@@ -52,6 +53,18 @@ def freeze() -> None:
         ROOT / "packaging/Remix-Icon-NOTICE.txt",
         APP / "licenses/Remix-Icon-NOTICE.txt",
     )
+    if sys.platform == "darwin":
+        bundle = DIST / "wordkeep-app.app"
+        resources = bundle / "Contents/Resources"
+        shutil.copytree(
+            APP / "resources/wordkeep-backend", resources / "wordkeep-backend"
+        )
+        shutil.copytree(APP / "licenses", resources / "licenses")
+        identity = os.environ.get("WORDKEEP_CODESIGN_IDENTITY")
+        signing = ["/usr/bin/codesign", "--force", "--sign", identity or "-"]
+        if identity:
+            signing += ["--timestamp", "--options", "runtime"]
+        subprocess.run([*signing, str(bundle)], check=True)
 
 
 def main() -> None:
@@ -70,7 +83,7 @@ def main() -> None:
             parser.error("Build the Windows installer on Windows x64.")
         if not (ROOT / "node_modules/electron-builder/cli.js").is_file():
             parser.error("Run npm ci at the repository root before packaging.")
-    freeze()
+    freeze(args.version)
     if args.command == "dist":
         subprocess.run(
             [

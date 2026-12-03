@@ -27,6 +27,19 @@ uv run --no-project --managed-python packaging/build.py prepare
 
 准备完成后回到本目录，运行 `uv run --no-sync wordkeep-qt`。
 
+## macOS 应用包
+
+在 macOS 26.0 或更新版本的 Apple Silicon Mac 上，从本目录构建 `dist/wordkeep-app.app`。
+
+```sh
+uv sync --locked --group packaging
+uv run --no-sync python packaging/package.py freeze
+```
+
+关闭窗口后应用继续驻留，点击 Dock 图标会打开新的工作区，⌘Q 退出应用。标题栏显示导入的博文文件。
+⌘+、⌘− 和 ⌘0 调整或恢复工作区和设置页的缩放。已打包的应用在「设置 → 应用维护」提供卸载入口。
+确认卸载后，应用会被移到废纸篓，并在退出后清理共享的 Wordkeep 用户数据。
+
 ## Windows 安装包
 
 在 Windows x64 的仓库根目录运行 `npm ci`，然后进入 `wordkeep-qt`。
