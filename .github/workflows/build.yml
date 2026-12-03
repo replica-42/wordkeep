@@ -23,11 +23,12 @@ jobs:
             target: win
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '26.13.1'
-      - uses: astral-sh/setup-uv@v6
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: '0.13.8'
       - name: Install release tools
@@ -56,7 +57,7 @@ jobs:
           APPLE_ID: ${{ matrix.target == 'mac' && secrets.APPLE_ID || '' }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.target == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ matrix.target == 'mac' && secrets.APPLE_TEAM_ID || '' }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wordkeep-app-${{ matrix.target }}
           path: |
@@ -67,11 +68,12 @@ jobs:
     if: ${{ !inputs.macos_qt_release_tag }}
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '26.13.1'
-      - uses: astral-sh/setup-uv@v6
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: '0.13.8'
       - name: Install release tools
@@ -96,7 +98,7 @@ jobs:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: uv run --no-sync python packaging/package.py dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wordkeep-qt-win
           path: wordkeep-qt/dist/installer/wordkeep-qt-*-win-x64.exe
@@ -104,7 +106,7 @@ jobs:
   build-qt-macos:
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Confirm the macOS app matches the published tag
         if: inputs.macos_qt_release_tag
         env:
@@ -116,10 +118,11 @@ jobs:
           git diff --exit-code FETCH_HEAD HEAD -- wordkeep-qt/src wordkeep-qt/pyproject.toml wordkeep-qt/uv.lock \
             wordkeep-qt/packaging/entry.py wordkeep-qt/packaging/wordkeep.spec wordkeep-app/resources \
             wordkeep-backend ':(exclude)wordkeep-backend/tests'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '26.13.1'
-      - uses: astral-sh/setup-uv@v6
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: '0.13.8'
       - name: Install release tools
@@ -143,7 +146,7 @@ jobs:
           else
             node wordkeep-qt/packaging/dist.cjs
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wordkeep-qt-mac
           path: wordkeep-qt/dist/installer/wordkeep-qt-*-mac-arm64.dmg
@@ -159,18 +162,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: github.event_name == 'push'
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: wordkeep-*-*
           path: release
           merge-multiple: true
       - name: Publish installers
         if: github.event_name == 'push'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           body_path: release-notes/${{ github.ref_name }}.md
