@@ -40,7 +40,7 @@ def test_release_copies_only_inference_resources(builder, monkeypatch):
     exported.mkdir()
     for name in (*REQUIRED_RESOURCES, "export-manifest.json", "model.pt"):
         (exported / name).write_bytes(b"test resource")
-    (builder.ROOT / "data/model-manifest.json").write_text("[]")
+    (builder.ROOT / "data/model-manifest.json").write_text("[]", encoding="utf-8")
     monkeypatch.setattr(builder, "prepare_inference_models", lambda: exported)
     builder.prepare_models()
     bundled = builder.RESOURCES / "data/hanlp/executorch"
@@ -64,7 +64,9 @@ def test_build_extracts_only_pinned_files_and_verifies_contents(builder):
             "files": {"mtl/model/weights.pt": checksum(data)},
         }
     ]
-    (builder.ROOT / "data/model-manifest.json").write_text(json.dumps(manifest))
+    (builder.ROOT / "data/model-manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
     destination = builder.ROOT / "data/hanlp"
     builder.prepare_source_models(destination)
     model = destination / "mtl/model/weights.pt"
@@ -87,7 +89,9 @@ def test_invalid_extracted_model_aborts_build(builder):
             "files": {"mtl/model.pt": checksum(b"expected content")},
         }
     ]
-    (builder.ROOT / "data/model-manifest.json").write_text(json.dumps(manifest))
+    (builder.ROOT / "data/model-manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
     with pytest.raises(ValueError, match="model file checksum failed"):
         builder.prepare_source_models(builder.ROOT / "data/hanlp")
 
@@ -100,7 +104,9 @@ def test_resource_cannot_escape_staging_directory(builder):
 def test_wordcloud_copyright_and_full_license_are_collected(builder, monkeypatch):
     dist = importlib.metadata.distribution("wordcloud")
     (builder.ROOT / "packaging/licenses").mkdir(parents=True)
-    (builder.ROOT / "packaging/THIRD_PARTY_NOTICES.md").write_text("Notices")
+    (builder.ROOT / "packaging/THIRD_PARTY_NOTICES.md").write_text(
+        "Notices", encoding="utf-8"
+    )
     monkeypatch.setattr(builder, "bundled_distributions", lambda _: [dist])
     monkeypatch.setattr(builder.sys, "base_prefix", str(builder.ROOT / "python"))
     monkeypatch.setattr(
@@ -110,7 +116,7 @@ def test_wordcloud_copyright_and_full_license_are_collected(builder, monkeypatch
     builder.collect_licenses()
 
     target = builder.RESOURCES / "licenses"
-    packages = json.loads((target / "packages.json").read_text())
+    packages = json.loads((target / "packages.json").read_text(encoding="utf-8"))
     assert len(packages) == 1
     package = packages[0]
     assert package["name"] == "wordcloud"
@@ -119,7 +125,9 @@ def test_wordcloud_copyright_and_full_license_are_collected(builder, monkeypatch
     source = next(file for file in dist.files if file.name == "LICENSE")
     copied = target / package["license_files"][0]
     assert copied.read_bytes() == Path(dist.locate_file(source)).read_bytes()
-    assert "Copyright (c) 2012 Andreas Christian Mueller" in copied.read_text()
+    assert "Copyright (c) 2012 Andreas Christian Mueller" in copied.read_text(
+        encoding="utf-8"
+    )
 
 
 @pytest.mark.parametrize("succeed", [False, True])
@@ -127,14 +135,14 @@ def test_release_replaces_previous_resources_only_after_success(
     builder, monkeypatch, succeed
 ):
     previous = builder.RESOURCES / "previous.txt"
-    previous.write_text("working release")
+    previous.write_text("working release", encoding="utf-8")
     monkeypatch.setattr(builder.sys, "platform", "darwin")
     monkeypatch.setattr(builder.platform, "machine", lambda: "arm64")
 
     def build_resources(architecture):
         assert architecture == "arm64"
-        (builder.RESOURCES / "new.txt").write_text("new release")
-        (builder.RESOURCES / "build-manifest.json").write_text("{}")
+        (builder.RESOURCES / "new.txt").write_text("new release", encoding="utf-8")
+        (builder.RESOURCES / "build-manifest.json").write_text("{}", encoding="utf-8")
         if not succeed:
             raise RuntimeError("interrupted backend build")
 
@@ -142,11 +150,13 @@ def test_release_replaces_previous_resources_only_after_success(
     if succeed:
         builder.publish("arm64", "signature")
         assert not previous.exists()
-        assert (builder.RESOURCES / "new.txt").read_text() == "new release"
+        assert (builder.RESOURCES / "new.txt").read_text(
+            encoding="utf-8"
+        ) == "new release"
     else:
         with pytest.raises(RuntimeError, match="interrupted"):
             builder.publish("arm64", "signature")
-        assert previous.read_text() == "working release"
+        assert previous.read_text(encoding="utf-8") == "working release"
         assert not (builder.RESOURCES / "new.txt").exists()
     assert builder.RESOURCES == builder.DIST / "wordkeep-backend"
 
@@ -154,7 +164,7 @@ def test_release_replaces_previous_resources_only_after_success(
 def test_release_recovers_previous_directory_after_interrupted_publish(
     builder, monkeypatch
 ):
-    (builder.RESOURCES / "previous.txt").write_text("working release")
+    (builder.RESOURCES / "previous.txt").write_text("working release", encoding="utf-8")
     builder.RESOURCES.rename(builder.DIST / "wordkeep-backend.previous")
     monkeypatch.setattr(builder.sys, "platform", "darwin")
     monkeypatch.setattr(builder.platform, "machine", lambda: "arm64")
@@ -165,7 +175,9 @@ def test_release_recovers_previous_directory_after_interrupted_publish(
     monkeypatch.setattr(builder, "build_resources", fail)
     with pytest.raises(RuntimeError, match="failed"):
         builder.publish("arm64", "signature")
-    assert (builder.RESOURCES / "previous.txt").read_text() == "working release"
+    assert (builder.RESOURCES / "previous.txt").read_text(
+        encoding="utf-8"
+    ) == "working release"
 
 
 def test_license_selection_uses_frozen_files_not_development_environment(

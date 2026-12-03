@@ -7,9 +7,9 @@ from wordkeep_backend import load_config, load_word_list
 
 def test_word_files_accept_bom_but_abort_on_invalid_lines(tmp_path):
     path = tmp_path / "dict.txt"
-    path.write_text("\ufeff喜欢\n\n猫\n")
+    path.write_text("\ufeff喜欢\n\n猫\n", encoding="utf-8")
     assert load_word_list(path) == {"喜欢", "猫"}
-    path.write_text("喜欢\n坏\x00词\n猫\n")
+    path.write_text("喜欢\n坏\x00词\n猫\n", encoding="utf-8")
     with pytest.raises(ValueError, match="entry 2"):
         load_word_list(path)
     path.write_bytes(b"\xff")

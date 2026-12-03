@@ -177,7 +177,9 @@ runpy.run_module("wordkeep_backend.interfaces.stdio", run_name="__main__")
             "initialize",
             {
                 "resource_root": str(app_config_path.parent),
-                "analysis": json.loads(app_config_path.read_text())["analysis"],
+                "analysis": json.loads(app_config_path.read_text(encoding="utf-8"))[
+                    "analysis"
+                ],
             },
         )
         assert initialized["result"] == {"initialized": True}

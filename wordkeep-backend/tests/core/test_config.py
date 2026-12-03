@@ -40,7 +40,7 @@ def test_json_and_received_mapping_resolve_against_the_resource_root(
     monkeypatch.chdir(elsewhere)
     from_file = load_config(path)
     from_message = AnalysisConfig.from_mapping(
-        json.loads(path.read_text())["analysis"], base_dir=bundle
+        json.loads(path.read_text(encoding="utf-8"))["analysis"], base_dir=bundle
     )
     assert from_file == from_message
     assert from_file.dictionary_path == bundle / "data/dict.txt"
@@ -111,7 +111,7 @@ def test_unknown_settings_and_implicit_working_directory_are_rejected(
 )
 def test_invalid_config_files_fail_without_fallback(tmp_path, content):
     path = tmp_path / "config.json"
-    path.write_text(content)
+    path.write_text(content, encoding="utf-8")
     with pytest.raises(ValueError):
         load_config(path)
 
@@ -121,7 +121,7 @@ def test_missing_word_files_fail_without_using_a_bundled_default(tmp_path):
     with pytest.raises(FileNotFoundError, match="dict.txt"):
         TextAnalyzer(config)
     config.dictionary_path.parent.mkdir(parents=True)
-    config.dictionary_path.write_text("")
+    config.dictionary_path.write_text("", encoding="utf-8")
     with pytest.raises(FileNotFoundError, match="stopwords.txt"):
         TextAnalyzer(config)
 
@@ -129,8 +129,8 @@ def test_missing_word_files_fail_without_using_a_bundled_default(tmp_path):
 def test_empty_word_files_are_valid_and_do_not_load_the_model(tmp_path):
     config = AnalysisConfig.from_mapping(settings(), base_dir=tmp_path)
     config.dictionary_path.parent.mkdir(parents=True)
-    config.dictionary_path.write_text("")
-    config.stopwords_path.write_text("")
+    config.dictionary_path.write_text("", encoding="utf-8")
+    config.stopwords_path.write_text("", encoding="utf-8")
     analyzer = TextAnalyzer(config)
     assert analyzer.dictionary == analyzer.stopwords == frozenset()
     assert analyzer.analyze([]).frequencies == {}
@@ -253,7 +253,7 @@ def test_invalid_font_and_implicit_base_directory_are_rejected(tmp_path, cloud_o
 )
 def test_invalid_rendering_config_file_fails(tmp_path, content):
     path = tmp_path / "config.json"
-    path.write_text(content)
+    path.write_text(content, encoding="utf-8")
     with pytest.raises(ValueError):
         load_wordcloud_config(path)
 

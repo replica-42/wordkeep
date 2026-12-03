@@ -219,6 +219,7 @@ def test_installed_editable_package_renders_outside_the_project_without_hanlp(
     environment = os.environ.copy()
     environment.pop("PYTHONPATH", None)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    environment["PYTHONIOENCODING"] = "utf-8"
     script = """
 import json
 import sys
@@ -245,7 +246,7 @@ print(json.dumps([result.width, result.height, result.rendered_words]))
         cwd=tmp_path,
         env=environment,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
         timeout=30,
     )

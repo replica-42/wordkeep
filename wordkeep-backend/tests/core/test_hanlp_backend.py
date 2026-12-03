@@ -49,7 +49,7 @@ def test_relocated_readonly_resources_use_installed_package_offline(
         source_config.hanlp_home / MODEL_DIRECTORY,
         bundle / "data/hanlp" / MODEL_DIRECTORY,
     )
-    payload = json.loads((bundle / "config.json").read_text())
+    payload = json.loads((bundle / "config.json").read_text(encoding="utf-8"))
     payload["analysis"]["hanlp_home"] = "data/hanlp"
     (bundle / "config.json").write_text(json.dumps(payload), encoding="utf-8")
     config = load_config(bundle / "config.json")
@@ -72,6 +72,7 @@ def test_relocated_readonly_resources_use_installed_package_offline(
         HF_HUB_OFFLINE="1",
         TRANSFORMERS_OFFLINE="1",
         PYTHONDONTWRITEBYTECODE="1",
+        PYTHONIOENCODING="utf-8",
     )
     script = """
 import json
@@ -90,7 +91,7 @@ from wordkeep_backend import AnalysisConfig, Post, TextAnalyzer, load_config
 assert "executorch.runtime" not in sys.modules
 config_path = Path(sys.argv[1])
 config = load_config(config_path)
-received = json.loads(config_path.read_text())["analysis"]
+received = json.loads(config_path.read_text(encoding="utf-8"))["analysis"]
 assert AnalysisConfig.from_mapping(received, base_dir=config_path.parent) == config
 analyzer = TextAnalyzer(config)
 texts = [
@@ -157,7 +158,7 @@ print(json.dumps(result.frequencies, ensure_ascii=False))
             cwd=tmp_path,
             env=environment,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             check=True,
             timeout=120,
         )

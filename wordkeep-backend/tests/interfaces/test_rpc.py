@@ -101,7 +101,7 @@ def test_initialization_failure_leaves_worker_available(dispatcher, rpc_initiali
         dispatcher.handle(request("analysis.analyze", {"posts": []}))["error"]["code"]
         == -32001
     )
-    (root / "dict.txt").write_text("")
+    (root / "dict.txt").write_text("", encoding="utf-8")
     assert dispatcher.handle(request("initialize", rpc_initialization))["result"][
         "initialized"
     ]
