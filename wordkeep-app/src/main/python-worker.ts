@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { LogLevel } from '../shared/api';
+import type { AnalysisProgress, LogLevel } from '../shared/api';
 import { DEFAULT_LOG_LEVEL } from '../shared/defaults';
 
 export interface WorkerOptions {
@@ -150,6 +150,27 @@ export class PythonWorker {
     if (!response.ok || !((await response.json()) as { ready?: boolean }).ready)
       throw new Error('后端未就绪。');
   }
+
+  async analysisProgress(): Promise<AnalysisProgress | null> {
+    const run = this.run;
+    if (!run) return null;
+    try {
+      const url = await run.ready;
+      const response = await fetch(`${url}/analysis/progress`, {
+        headers: { Authorization: `Bearer ${run.token}` },
+        signal: AbortSignal.any([run.abort.signal, AbortSignal.timeout(1000)]),
+      });
+      if (!response.ok) return null;
+      const body = (await response.json()) as {
+        progress: AnalysisProgress | null;
+      };
+      return this.run === run ? body.progress : null;
+    } catch {
+      // Progress is advisory. The analysis request reports its own errors.
+      return null;
+    }
+  }
+
   async request<T>(method: string, params?: unknown): Promise<T> {
     const run = this.start();
     try {

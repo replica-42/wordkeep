@@ -5,6 +5,7 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from time import monotonic, sleep
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
@@ -14,6 +15,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
+from wordkeep_backend import AnalysisResult
 
 import wordkeep_qt
 from wordkeep_qt.controller import Workbench
@@ -65,6 +67,35 @@ class QmlTest(TestCase):
                     sleep(0.01)
                 self.assertIsNone(workbench.job)
                 self.assertEqual(workbench.postPage["rows"][0]["text"], "上海图书馆")
+
+                finish = Event()
+
+                def analyze(_config, posts, _cancelled, *, on_progress):
+                    on_progress(32, 80)
+                    self.assertTrue(finish.wait(5))
+                    return AnalysisResult((), len(posts), 80)
+
+                with patch.object(workbench.backend, "analyze", analyze):
+                    progress = window.findChild(QObject, "workProgress")
+                    workbench.analyze()
+                    try:
+                        deadline = monotonic() + 5
+                        while (
+                            progress.property("indeterminate")
+                            and monotonic() < deadline
+                        ):
+                            self.app.processEvents()
+                            sleep(0.01)
+                        self.assertAlmostEqual(progress.property("value"), 0.4)
+                        self.assertIn("32 / 80 句 · 40%", workbench.state["status"])
+                    finally:
+                        finish.set()
+                    deadline = monotonic() + 5
+                    while workbench.job and monotonic() < deadline:
+                        self.app.processEvents()
+                        sleep(0.01)
+                    self.assertIsNone(workbench.job)
+                    self.assertFalse(progress.property("visible"))
 
                 workbench.openSettings(1, "上海图书馆")
                 self.assertEqual(workbench.settings.state["count"], 1)

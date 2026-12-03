@@ -2,8 +2,8 @@
 
 独立的 PySide6 Qt Quick 桌面客户端，沿用拾言的双栏工作台、浅灰绿配色和年度回顾排版。
 客户端使用 `PySide6-Essentials`，直接导入 `wordkeep_backend`，
-在后台运行分析和词云生成。词频和年度关键词通过共享后端的 `AnalysisRunner`
-复用同一个 ExecuTorch 进程池。分析批量指每个模型实例接收的句数。
+在后台运行分析和词云生成。词频和年度关键词都通过共享后端的 `AnalysisRunner`
+并行分析，任务完成后释放 ExecuTorch 子进程。分析批量指每个模型实例接收的句数。
 
 ## 启动
 

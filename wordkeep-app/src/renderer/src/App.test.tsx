@@ -106,6 +106,7 @@ const api = {
     }),
   ),
   analyze: vi.fn(() => success(result)),
+  analysisProgress: vi.fn<DesktopAPI['analysisProgress']>(() => success(null)),
   analyzeYear: vi.fn((_year: string) =>
     success({
       terms: [
@@ -379,7 +380,7 @@ it('搜索和原文选择可用；保存词表后旧分析失效', async () => {
     ).disabled,
   ).toBe(true);
 });
-it('取消后丢弃迟到的分析结果，允许重试', async () => {
+it('显示已分词句数，取消后丢弃迟到的分析结果并允许重试', async () => {
   let resolve: ((value: Reply<AnalysisResult>) => void) | undefined;
   api.analyze.mockImplementationOnce(
     () =>
@@ -387,6 +388,10 @@ it('取消后丢弃迟到的分析结果，允许重试', async () => {
         resolve = done;
       }),
   );
+  api.analysisProgress.mockResolvedValueOnce({
+    ok: true,
+    value: { completed: 32, total: 80 },
+  });
   const user = userEvent.setup();
   render(<App />);
   await waitFor(() =>
@@ -397,12 +402,18 @@ it('取消后丢弃迟到的分析结果，允许重试', async () => {
   );
   await user.click(screen.getByRole('button', { name: '导入博文…' }));
   await user.click(await screen.findByRole('button', { name: '分析词频' }));
+  const progress = await screen.findByRole('progressbar', {
+    name: '正在分词 · 已处理 32 / 80 句 · 40%',
+  });
+  expect(progress.getAttribute('value')).toBe('32');
+  expect(progress.getAttribute('max')).toBe('80');
   expect(screen.getByRole('button', { name: '取消' })).toBeTruthy();
   fireEvent.keyDown(window, { key: 'Escape' });
   await act(async () => {
     resolve?.({ ok: true, value: result });
   });
   expect(screen.queryByRole('heading', { name: '海边' })).toBeNull();
+  expect(screen.queryByRole('progressbar')).toBeNull();
   await user.click(screen.getByRole('button', { name: '分析词频' }));
   await screen.findByRole('heading', { name: '海边' });
 });

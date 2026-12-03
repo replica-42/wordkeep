@@ -6,6 +6,7 @@ const api: DesktopAPI = {
   openPosts: () => ipcRenderer.invoke('posts:open'),
   analyze: (range) => ipcRenderer.invoke('posts:analyze', range),
   analyzeYear: (year) => ipcRenderer.invoke('review:analyze', year),
+  analysisProgress: () => ipcRenderer.invoke('analysis:progress'),
   saveAnnualCard: (year, png) => ipcRenderer.invoke('review:save', year, png),
   generate: (settings, mask) =>
     ipcRenderer.invoke('cloud:generate', settings, mask),

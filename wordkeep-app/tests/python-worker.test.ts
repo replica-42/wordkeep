@@ -15,6 +15,7 @@ beforeEach(async () => {
 const server=http.createServer(async(req,res)=>{
  if(req.headers.authorization!=='Bearer '+process.env.WORDKEEP_WORKER_TOKEN){res.writeHead(401);res.end();return;}
  if(req.url==='/health'){res.end(JSON.stringify({ready:true}));return;}
+ if(req.url==='/analysis/progress'){res.end(JSON.stringify({progress:{completed:32,total:80}}));return;}
  let body='';for await(const chunk of req)body+=chunk;
  const m=JSON.parse(body);if(m.method==='hang')return;
  if(m.method==='exit'){process.exit(7);return;}
@@ -44,6 +45,15 @@ it('通过 HTTP 读取分块中文响应，并匹配并发请求', async () => {
       worker.request('echo', { word: '海边' }),
     ]),
   ).toEqual([{ word: '喜欢' }, { word: '海边' }]);
+});
+it('读取当前分词进度，无任务或停止后保持空闲', async () => {
+  expect(await worker.analysisProgress()).toBeNull();
+  const pending = worker.request('hang');
+  const rejection = expect(pending).rejects.toThrow('已取消');
+  expect(await worker.analysisProgress()).toEqual({ completed: 32, total: 80 });
+  worker.stop();
+  await rejection;
+  expect(await worker.analysisProgress()).toBeNull();
 });
 it('业务错误保留具体信息，后续请求仍然可用', async () => {
   await expect(worker.request('error')).rejects.toThrow('具体错误');

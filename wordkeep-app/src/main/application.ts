@@ -252,6 +252,10 @@ export class Application {
     });
   }
 
+  analysisProgress() {
+    return this.worker.analysisProgress();
+  }
+
   async analyzeYear(year: string): Promise<AnnualAnalysis> {
     const document = this.document;
     if (!document) throw new Error('请先导入博文。');

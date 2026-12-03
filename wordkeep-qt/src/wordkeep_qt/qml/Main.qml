@@ -171,9 +171,11 @@ ApplicationWindow {
                 Layout.preferredHeight: 43
                 spacing: 8
                 ProgressBar {
+                    objectName: "workProgress"
                     Layout.preferredWidth: 80
                     visible: root.work.busy
-                    indeterminate: true
+                    indeterminate: root.work.analysisProgress < 0
+                    value: Math.max(0, root.work.analysisProgress)
                     Accessible.name: root.work.status
                 }
                 Label {

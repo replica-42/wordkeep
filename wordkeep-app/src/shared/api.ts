@@ -29,6 +29,10 @@ export interface AnalysisResult {
   post_count: number;
   sentence_count: number;
 }
+export interface AnalysisProgress {
+  completed: number;
+  total: number;
+}
 export interface FontOption {
   name: string;
   path: string;
@@ -90,6 +94,7 @@ export interface DesktopAPI {
   openPosts(): Promise<Reply<BlogDocument | null>>;
   analyze(range: DateRange): Promise<Reply<AnalysisResult>>;
   analyzeYear(year: string): Promise<Reply<AnnualAnalysis>>;
+  analysisProgress(): Promise<Reply<AnalysisProgress | null>>;
   saveAnnualCard(year: string, png: string): Promise<Reply<string | null>>;
   generate(
     settings: CloudSettings,

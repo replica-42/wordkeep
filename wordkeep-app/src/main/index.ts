@@ -150,6 +150,7 @@ function registerInterface(): void {
   });
   handle('posts:analyze', (range: DateRange) => application.analyze(range));
   handle('review:analyze', (year: string) => application.analyzeYear(year));
+  handle('analysis:progress', () => application.analysisProgress());
   handle('review:save', (year: string, png: string) => {
     if (
       typeof year !== 'string' ||

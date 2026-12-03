@@ -32,6 +32,7 @@ from wordkeep_backend import (
     list_system_fonts,
     load_word_list,
 )
+from wordkeep_backend.core.analysis import AnalysisProgressCallback
 
 from .annual import (
     Selection,
@@ -92,6 +93,7 @@ class Workbench(QObject):
         self.resources: Job | None = None
         self.completed: Callable | None = None
         self.job_kind = ""
+        self.analysis_progress = -1.0
         self.closing = False
         self.in_settings = False
         self.status = self.error = self.filename = self.file_hint = ""
@@ -166,6 +168,7 @@ class Workbench(QObject):
         return dict(
             busy=busy,
             job=self.job_kind,
+            analysisProgress=self.analysis_progress,
             settings=self.in_settings,
             status=self.status,
             error=self.error,
@@ -286,7 +289,7 @@ class Workbench(QObject):
 
     @Slot()
     def load_resources(self) -> None:
-        self.resources = Job(lambda _: (list_system_fonts(), list_colormaps()))
+        self.resources = Job(lambda *_: (list_system_fonts(), list_colormaps()))
         self.resources.signals.finished.connect(self._resources_loaded)
         self.pool.start(self.resources)
 
@@ -314,7 +317,7 @@ class Workbench(QObject):
         self,
         kind: str,
         status: str,
-        action: Callable[[Event], T],
+        action: Callable[[Event, AnalysisProgressCallback], T],
         done: Callable[[T], None],
     ) -> None:
         if self.job or self.closing:
@@ -322,11 +325,26 @@ class Workbench(QObject):
         self.error = ""
         self.job_kind, self.status, self.completed = kind, status, done
         self.job = Job(action)
+        self.job.signals.progress.connect(
+            self._analysis_progress, Qt.ConnectionType.QueuedConnection
+        )
         self.job.signals.finished.connect(
             self._finish, Qt.ConnectionType.QueuedConnection
         )
         self.changed.emit()
         self.pool.start(self.job)
+
+    @Slot(int, int)
+    def _analysis_progress(self, completed: int, total: int) -> None:
+        if self.job is None or self.job.cancelled.is_set():
+            return
+        self.analysis_progress = completed / total
+        if completed == total:
+            self.status = "分词完成，正在整理结果…"
+        else:
+            percent = completed * 100 // total
+            self.status = f"正在分词 · 已处理 {completed:,} / {total:,} 句 · {percent}%"
+        self.changed.emit()
 
     @Slot(object, object)
     def _finish(self, result: object, error: Exception | None) -> None:
@@ -335,6 +353,7 @@ class Workbench(QObject):
         done = self.completed
         self.job = self.completed = None
         self.job_kind = ""
+        self.analysis_progress = -1.0
         if self.closing:
             self._complete_close()
             return
@@ -356,6 +375,7 @@ class Workbench(QObject):
     def cancel(self) -> None:
         if self.job is not None:
             self.job.cancelled.set()
+            self.analysis_progress = -1.0
             self.status = "正在取消，等待当前操作结束…"
             self.changed.emit()
 
@@ -388,7 +408,7 @@ class Workbench(QObject):
         self._start(
             "import",
             "正在读取博文…",
-            lambda _: (read_posts(path), path.stat().st_size),
+            lambda *_: (read_posts(path), path.stat().st_size),
             loaded,
         )
 
@@ -559,8 +579,10 @@ class Workbench(QObject):
 
         self._start(
             "annual" if annual else "analyze",
-            "正在整理年度关键词…" if annual else "正在分析博文，首次分析需要加载模型…",
-            lambda cancelled: self.backend.analyze(config, entries, cancelled),
+            "正在整理年度关键词…" if annual else "正在准备分词…",
+            lambda cancelled, on_progress: self.backend.analyze(
+                config, entries, cancelled, on_progress=on_progress
+            ),
             done,
         )
 
@@ -627,7 +649,7 @@ class Workbench(QObject):
         mask = self.options.mask
         frequencies = result.frequencies
 
-        def render(_: Event) -> WordCloudResult:
+        def render(_: Event, _on_progress: AnalysisProgressCallback) -> WordCloudResult:
             return generate_wordcloud(
                 frequencies, config, mask=mask.read_bytes() if mask else None
             )

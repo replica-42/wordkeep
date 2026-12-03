@@ -12,6 +12,7 @@ import {
   useState,
 } from 'react';
 import type {
+  AnalysisProgress,
   AnalysisResult,
   AnnualAnalysis,
   BlogDocument,
@@ -84,6 +85,8 @@ function Workbench() {
   } | null>(null);
   const [mask, setMask] = useState<MaskImage | null>(null);
   const [busy, setBusy] = useState<Busy | null>(null);
+  const [analysisProgress, setAnalysisProgress] =
+    useState<AnalysisProgress | null>(null);
   const busyRef = useRef(false);
   const operation = useRef(0);
   const [error, setError] = useState('');
@@ -166,6 +169,7 @@ function Workbench() {
       const id = ++operation.current;
       busyRef.current = true;
       setBusy({ kind, label });
+      setAnalysisProgress(null);
       setError('');
       setNotice('');
       try {
@@ -187,6 +191,26 @@ function Workbench() {
     [],
   );
 
+  useEffect(() => {
+    if (busy?.kind !== 'analyze' && busy?.kind !== 'annual') return;
+    const id = operation.current;
+    let timer: number | undefined;
+    let active = true;
+    async function poll() {
+      const progress = await unwrap(window.wordkeep.analysisProgress()).catch(
+        () => null,
+      );
+      if (!active || operation.current !== id) return;
+      if (progress) setAnalysisProgress(progress);
+      timer = window.setTimeout(() => void poll(), 200);
+    }
+    void poll();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [busy]);
+
   const openDocument = useCallback(async () => {
     const result = await run('import', '正在读取博文…', () =>
       unwrap(window.wordkeep.openPosts()),
@@ -207,10 +231,8 @@ function Workbench() {
   }, [run]);
 
   async function analyze() {
-    const result = await run(
-      'analyze',
-      '正在分析博文，首次分析需要加载模型…',
-      () => unwrap(window.wordkeep.analyze(range)),
+    const result = await run('analyze', '正在准备分词…', () =>
+      unwrap(window.wordkeep.analyze(range)),
     );
     if (result) {
       setAnalysis({ value: result, signature });
@@ -404,7 +426,14 @@ function Workbench() {
         ),
       );
   }, [inSettings]);
+  const progress = busy && analysisProgress;
+  const progressLabel = progress
+    ? progress.completed === progress.total
+      ? '分词完成，正在整理结果…'
+      : `正在分词 · 已处理 ${progress.completed.toLocaleString()} / ${progress.total.toLocaleString()} 句 · ${Math.floor((progress.completed * 100) / progress.total)}%`
+    : null;
   const status =
+    progressLabel ??
     busy?.label ??
     (preparing
       ? '正在准备应用资源…'
@@ -746,7 +775,13 @@ function Workbench() {
         </main>
         <footer className="status-bar">
           <div className="status-content" role="status" aria-live="polite">
-            {(busy || preparing) && <progress aria-label={status} />}
+            {(busy || preparing) && (
+              <progress
+                aria-label={status}
+                max={progress?.total}
+                value={progress?.completed}
+              />
+            )}
             <span>{status}</span>
           </div>
           {canCancel && (
