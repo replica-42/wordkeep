@@ -88,9 +88,11 @@ def main() -> None:
         subprocess.run(
             [
                 "node",
-                "node_modules/electron-builder/cli.js",
+                str(ROOT / "node_modules/electron-builder/cli.js"),
+                "--projectDir",
+                str(ROOT),
                 "--config",
-                "packaging/electron-builder.yml",
+                str(ROOT / "packaging/electron-builder.yml"),
                 f"--config.electronVersion={metadata['devDependencies']['electron']}",
                 f"--config.extraMetadata.version={args.version}",
                 "--config.artifactName=wordkeep-qt-${version}-${os}-${arch}.${ext}",
@@ -104,7 +106,7 @@ def main() -> None:
                 "--publish",
                 "never",
             ],
-            cwd=ROOT,
+            cwd=ROOT / "wordkeep-app",
             check=True,
         )
 
