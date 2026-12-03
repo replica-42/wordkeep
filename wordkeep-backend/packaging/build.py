@@ -23,6 +23,34 @@ DIST = ROOT / "dist"
 RESOURCES = DIST / "wordkeep-backend"
 EXECUTORCH_VERSION = "1.6.0"
 EXECUTORCH_INDEX = "https://download.pytorch.org/whl/cpu"
+EXECUTORCH_IMPORTS = (
+    "executorch.extension.pybindings._C",
+    "executorch.extension.pybindings.data_loader",
+)
+
+
+def executorch_binaries() -> list[tuple[str, str]]:
+    runtime = importlib.metadata.distribution("executorch")
+    libraries = [
+        "executorch",
+        "executorch_kernels_optimized",
+        "executorch_backend_xnnpack",
+        "executorch_threadpool",
+        "executorch_etdump",
+    ]
+    if os.name == "nt":
+        libraries += ["executorch_backend_openvino"]
+        prefix, suffix = "", ".dll"
+    else:
+        libraries += ["executorch_backend_coreml", "executorch_backend_mlx"]
+        prefix, suffix = "lib", ".dylib"
+    return [
+        (
+            str(runtime.locate_file(f"executorch/lib/{prefix}{name}{suffix}")),
+            "executorch/lib",
+        )
+        for name in libraries
+    ]
 
 
 def digest(path: Path) -> str:
@@ -106,22 +134,25 @@ def prepare_inference_models() -> Path:
     return target
 
 
-def prepare_models() -> None:
+def prepare_models(resources: Path | None = None) -> None:
     from wordkeep_backend.core.hanlp_backend import REQUIRED_RESOURCES
 
+    resources = RESOURCES if resources is None else resources
     exported = prepare_inference_models()
-    target = RESOURCES / "data/hanlp" / exported.name
+    target = resources / "data/hanlp" / exported.name
     target.mkdir(parents=True)
     for name in REQUIRED_RESOURCES:
         shutil.copyfile(exported / name, target / name)
     shutil.copyfile(
-        ROOT / "data/model-manifest.json", RESOURCES / "data/model-manifest.json"
+        ROOT / "data/model-manifest.json", resources / "data/model-manifest.json"
     )
 
 
-def bundled_distributions() -> list[importlib.metadata.Distribution]:
+def bundled_distributions(
+    resources: Path | None = None,
+) -> list[importlib.metadata.Distribution]:
     """Select owners of files actually shipped by PyInstaller, plus its bootloader."""
-    bundle = RESOURCES / "_internal"
+    bundle = (RESOURCES if resources is None else resources) / "_internal"
     if not bundle.is_dir():
         raise RuntimeError("Build the backend before collecting its licenses")
     shipped = {
@@ -146,8 +177,10 @@ def bundled_distributions() -> list[importlib.metadata.Distribution]:
     return [dist for dist in importlib.metadata.distributions() if included(dist)]
 
 
-def collect_licenses() -> None:
-    target = RESOURCES / "licenses"
+def collect_licenses(
+    resources: Path | None = None, extra_licenses: dict[str, list[str]] | None = None
+) -> None:
+    target = (RESOURCES if resources is None else resources) / "licenses"
     shutil.copytree(ROOT / "packaging/licenses", target)
     shutil.copyfile(
         ROOT / "packaging/THIRD_PARTY_NOTICES.md", target / "THIRD_PARTY_NOTICES.md"
@@ -155,13 +188,13 @@ def collect_licenses() -> None:
     shutil.copyfile(ROOT / "LICENSE", target / "Wordkeep-LICENSE.txt")
     packages = []
     for dist in sorted(
-        bundled_distributions(),
+        bundled_distributions(resources),
         key=lambda item: item.metadata["Name"].lower(),
     ):
         name = dist.metadata["Name"]
-        if name == "wordkeep-backend":
+        if name in ("wordkeep-backend", "wordkeep-qt"):
             continue
-        license_paths = []
+        license_paths = list((extra_licenses or {}).get(name.lower(), ()))
         for file in dist.files or []:
             if not file.name.lower().startswith(
                 ("license", "licence", "copying", "notice", "copyright")

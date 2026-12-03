@@ -101,7 +101,7 @@ def test_wordcloud_copyright_and_full_license_are_collected(builder, monkeypatch
     dist = importlib.metadata.distribution("wordcloud")
     (builder.ROOT / "packaging/licenses").mkdir(parents=True)
     (builder.ROOT / "packaging/THIRD_PARTY_NOTICES.md").write_text("Notices")
-    monkeypatch.setattr(builder, "bundled_distributions", lambda: [dist])
+    monkeypatch.setattr(builder, "bundled_distributions", lambda _: [dist])
     monkeypatch.setattr(builder.sys, "base_prefix", str(builder.ROOT / "python"))
     monkeypatch.setattr(
         builder.sysconfig, "get_path", lambda name: str(builder.ROOT / "python/lib")

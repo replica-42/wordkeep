@@ -1,29 +1,12 @@
 # PyInstaller configuration: installed files are already expanded.
 import os
-from importlib.metadata import distribution
 from pathlib import Path
+from runpy import run_path
 
 root = Path(SPECPATH).parent
-runtime = distribution('executorch')
-libraries = [
-    'executorch', 'executorch_kernels_optimized', 'executorch_backend_xnnpack',
-    'executorch_threadpool', 'executorch_etdump',
-]
-if os.name == 'nt':
-    libraries += ['executorch_backend_openvino']
-    suffix = '.dll'
-    prefix = ''
-else:
-    libraries += ['executorch_backend_coreml', 'executorch_backend_mlx']
-    suffix = '.dylib'
-    prefix = 'lib'
-runtime_libraries = [
-    (str(runtime.locate_file(f'executorch/lib/{prefix}{name}{suffix}')), 'executorch/lib')
-    for name in libraries
-]
+shared = run_path(str(root / 'packaging/build.py'))
 hidden = [
-    'executorch.extension.pybindings._C',
-    'executorch.extension.pybindings.data_loader',
+    *shared['EXECUTORCH_IMPORTS'],
     'uvicorn.loops.asyncio',
     'uvicorn.protocols.http.h11_impl',
     'uvicorn.lifespan.off',
@@ -31,7 +14,7 @@ hidden = [
 a = Analysis(
     [str(root / 'packaging' / 'backend_entry.py')],
     pathex=[],
-    binaries=runtime_libraries,
+    binaries=shared['executorch_binaries'](),
     datas=[],
     hiddenimports=hidden,
     hookspath=[],
