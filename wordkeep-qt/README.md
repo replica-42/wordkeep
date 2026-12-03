@@ -27,14 +27,18 @@ uv run --no-project --managed-python packaging/build.py prepare
 
 准备完成后回到本目录，运行 `uv run --no-sync wordkeep-qt`。
 
-## macOS 应用包
+## macOS 安装包
 
-在 macOS 26.0 或更新版本的 Apple Silicon Mac 上，从本目录构建 `dist/wordkeep-app.app`。
+在 macOS 26.0 或更新版本的 Apple Silicon Mac 上，先在仓库根目录运行 `npm ci`，再进入本目录。
 
 ```sh
 uv sync --locked --group packaging
-uv run --no-sync python packaging/package.py freeze
+node packaging/dist.cjs
 ```
+
+产物为 `dist/installer/wordkeep-qt-<版本>-mac-arm64.dmg`，打开后将应用拖入「应用程序」即可安装。
+签名和公证沿用 Electron 打包的证书与 Apple 凭据。仅需生成 `.app` 时，可以运行
+`uv run --no-sync python packaging/package.py freeze`。
 
 关闭窗口后应用继续驻留，点击 Dock 图标会打开新的工作区，⌘Q 退出应用。标题栏显示导入的博文文件。
 ⌘+、⌘− 和 ⌘0 调整或恢复工作区和设置页的缩放。已打包的应用在「设置 → 应用维护」提供卸载入口。
@@ -54,7 +58,7 @@ PyInstaller 将 Qt、QML、Python 后端和 ExecuTorch 打成一个应用目录�
 NSIS 将应用目录制成 `dist/installer/wordkeep-qt-<版本>-win-x64.exe`。
 安装器继续使用 `com.replica42.wordkeep` 和 `wordkeep-app.exe`，升级时沿用原来的安装目录。
 配置 `WIN_CSC_LINK` 和 `WIN_CSC_KEY_PASSWORD` 后，electron-builder 会签署安装器。
-GitHub Actions 的 **Build installers** 会同时构建 Windows 的 Electron 和 Qt 安装包。
+GitHub Actions 的 **Build installers** 为 Windows 和 macOS 分别构建 Electron 和 Qt 安装包。
 
 Qt 与 Electron 共用 `%APPDATA%\Wordkeep\config.json` 和 `wordlists\` 内的个人词典、停用词。
 应用继承分析批量、最少出现次数、日志级别、外部词表文件和分栏比例。
