@@ -10,10 +10,6 @@ ColumnLayout {
     readonly property var work: api.state
     spacing: 0
 
-    function save() {
-        terms.save();
-    }
-
     RowLayout {
         Layout.preferredHeight: Theme.toolbarHeight
         Layout.fillWidth: true
@@ -141,7 +137,6 @@ ColumnLayout {
         currentIndex: panel.work.detailIndex
         Item {
             TermList {
-                id: terms
                 anchors.fill: parent
                 visible: panel.work.analyzed
                 api: panel.api

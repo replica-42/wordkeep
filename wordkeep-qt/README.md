@@ -26,13 +26,17 @@ uv run --no-project --managed-python packaging/build.py prepare
 ```
 
 准备完成后回到本目录，运行 `uv run --no-sync wordkeep-qt`。
-可以在分析设置中指定其他模型资源目录。
+
+Qt 与 Electron 共用 `%APPDATA%\Wordkeep\config.json` 和 `wordlists\` 内的个人词典、停用词。
+应用继承分析批量、最少出现次数、日志级别、外部词表文件和分栏比例。
+Qt 在同一目录的 `settings.ini` 保存窗口尺寸，也会在首次显示相应面板时转换旧 Qt 的分栏状态。
+已发布的旧 Electron 版把分栏保存在 Chromium 中，需先运行一次新版 Electron 将比例写入共享配置。
+模型始终来自安装包，旧配置中的 `hanlp_home` 仅保留给旧版读取。
 
 ## 界面结构
 
 - `src/wordkeep_qt/qml/` 包含工作台、词云、年度回顾、设置、分享卡和文件对话框。共用的颜色、字号和尺寸定义在 `Theme.qml`。
 - `controller.py` 向 QML 暴露工作台状态和操作。分页和筛选、词云参数、年度统计、个人词典与设置分别在对应的 Python 模块处理。
-- 客户端继续使用相同的应用数据目录、分析设置和词表。Qt Quick 分栏使用自己的布局状态。
 
 发行时从 `wordkeep_qt/qml/Main.qml` 加载界面，QML 文件和素材随 Python wheel 一起分发。
 
@@ -46,6 +50,4 @@ uv run --no-project --managed-python packaging/build.py prepare
 - 年度回顾展示本年的日历热力图、发博时钟和关键词。选择图表数据或关键词原文时会联动左栏，也可以预览及导出分享卡。
 - 在工作区内切换分析设置、个人词典、停用词及应用维护。设置支持修改日志级别、重置面板布局和打开应用数据目录。
 
-应用在系统的 `Wordkeep Qt` 应用数据目录保存窗口布局、分析设置和词表。
-原型已在 macOS arm64 验证。Windows 界面与桌面发行包尚未验证。
 工具栏使用现有项目中的 Remix Icon 图标。分享卡和应用图标使用 Wordkeep 原有素材。

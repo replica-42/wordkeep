@@ -57,17 +57,21 @@ export interface AnnualAnalysis {
   terms: Term[];
 }
 export interface AnalysisSettings {
-  hanlp_home: string;
   stopwords_path: string;
   dictionary_path: string;
   batch_size: number;
+  min_occurrences: number;
 }
 export const LOG_LEVELS = ['ERROR', 'WARNING', 'INFO', 'DEBUG'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 export interface RuntimeSettings {
   log_level: LogLevel;
 }
-export type ResourceSetting = Exclude<keyof AnalysisSettings, 'batch_size'>;
+export type ResourceSetting = 'dictionary_path' | 'stopwords_path';
+export const PANE_NAMES = ['workspace', 'review', 'cloud'] as const;
+export type PaneName = (typeof PANE_NAMES)[number];
+export type PaneLayout = Partial<Record<PaneName, number | null>>;
+export type PaneChange = { name: PaneName; ratio: number | null } | null;
 export interface SavedSettings {
   analysis: AnalysisSettings;
   wordLists: WordLists;
@@ -105,6 +109,8 @@ export interface DesktopAPI {
   clearCache(): Promise<Reply<null>>;
   uninstall(): Promise<Reply<null>>;
   chooseResource(setting: ResourceSetting): Promise<Reply<string | null>>;
+  readPaneLayout(legacy: PaneLayout): Promise<Reply<PaneLayout>>;
+  savePaneLayout(change: PaneChange): Promise<Reply<null>>;
   readWordList(kind: WordListKind): Promise<Reply<string>>;
   saveWordList(kind: WordListKind, text: string): Promise<Reply<WordLists>>;
   cancel(): Promise<Reply<null>>;

@@ -64,10 +64,10 @@ const result: AnalysisResult = {
 const success = <T,>(value: T): Promise<Reply<T>> =>
   Promise.resolve({ ok: true, value });
 const preferences: AnalysisSettings = {
-  hanlp_home: '/resources/hanlp',
   dictionary_path: '/user/dict.txt',
   stopwords_path: '/user/stopwords.txt',
   batch_size: 32,
+  min_occurrences: 2,
 };
 const api = {
   bootstrap: vi.fn(() =>
@@ -146,6 +146,8 @@ const api = {
   clearCache: vi.fn(() => success(null)),
   uninstall: vi.fn(() => success(null)),
   chooseResource: vi.fn((): Promise<Reply<string | null>> => success(null)),
+  readPaneLayout: vi.fn((legacy) => success(legacy)),
+  savePaneLayout: vi.fn(() => success(null)),
   readWordList: vi.fn((kind: 'stopwords' | 'dictionary') =>
     success(kind === 'stopwords' ? '真的\n' : '初音未来\n'),
   ),
@@ -505,16 +507,23 @@ it('设置不重复排版选项；取消选择不修改路径，合法配置保�
   const user = await openSettings();
   expect(screen.queryByRole('combobox', { name: '配色' })).toBeNull();
   expect(screen.queryByRole('combobox', { name: '字体' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: '选择目录…' }));
+  const [chooseDictionary] = screen.getAllByRole('button', {
+    name: '选择文件…',
+  });
+  if (!chooseDictionary) throw new Error('个人词典文件选择按钮未加载。');
+  await user.click(chooseDictionary);
   expect(
     (screen.getByRole('button', { name: '保存设置' }) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
-  api.chooseResource.mockResolvedValueOnce({ ok: true, value: '/new/hanlp' });
-  await user.click(screen.getByRole('button', { name: '选择目录…' }));
+  api.chooseResource.mockResolvedValueOnce({
+    ok: true,
+    value: '/new/dict.txt',
+  });
+  await user.click(chooseDictionary);
   expect(
-    (screen.getByLabelText('模型资源目录') as HTMLInputElement).value,
-  ).toBe('/new/hanlp');
+    (screen.getByLabelText('个人词典文件') as HTMLInputElement).value,
+  ).toBe('/new/dict.txt');
   const batch = screen.getByLabelText('分析批量');
   await user.clear(batch);
   await user.type(batch, '0');
@@ -523,13 +532,17 @@ it('设置不重复排版选项；取消选择不修改路径，合法配置保�
       .disabled,
   ).toBe(true);
   await user.clear(batch);
-  await user.type(batch, '16');
+  await user.type(batch, '1024');
+  const minimum = screen.getByLabelText('最少出现次数');
+  await user.clear(minimum);
+  await user.type(minimum, '7');
   await user.click(screen.getByRole('button', { name: '保存设置' }));
   await screen.findByText('设置已保存。下次分析将使用新设置。');
   expect(api.saveSettings).toHaveBeenCalledWith({
     ...preferences,
-    hanlp_home: '/new/hanlp',
-    batch_size: 16,
+    dictionary_path: '/new/dict.txt',
+    batch_size: 1024,
+    min_occurrences: 7,
   });
   await user.click(screen.getByRole('button', { name: '返回工作区' }));
   expect(screen.getByRole('heading', { name: '海边' })).toBeTruthy();
@@ -576,7 +589,7 @@ it('资源初始化失败仍可进入设置修正路径', async () => {
   render(<App />);
   await screen.findByText('资源不存在');
   await user.click(screen.getByRole('button', { name: '设置' }));
-  await screen.findByLabelText('模型资源目录');
+  await screen.findByLabelText('个人词典文件');
   expect(screen.getByLabelText('停用词文件')).toBeTruthy();
 });
 

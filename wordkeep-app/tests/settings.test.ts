@@ -55,12 +55,9 @@ it('拒绝无效批量、缺失资源、控制字符和错误编码，保留之�
       '整数',
     );
   }
-  await expect(
-    store.save({ ...analysis, hanlp_home: join(root, 'missing') }),
-  ).rejects.toThrow();
-  await expect(
-    store.save({ ...analysis, hanlp_home: analysis.dictionary_path }),
-  ).rejects.toThrow('目录');
+  await expect(store.save({ ...analysis, min_occurrences: 0 })).rejects.toThrow(
+    '最少出现次数',
+  );
   const invalid = join(root, 'invalid.txt');
   await writeFile(invalid, '错误\t内容');
   await expect(
@@ -95,7 +92,6 @@ it('默认创建空词表，不使用资源中的个人词表；保存后移动�
   const moved = join(root, 'moved');
   await mkdir(join(moved, 'data', 'hanlp'), { recursive: true });
   const next = await new SettingsStore(moved, profile).load();
-  expect(next.analysis.hanlp_home).toBe(join(moved, 'data', 'hanlp'));
   expect(next.analysis.dictionary_path).toBe(initial.analysis.dictionary_path);
 });
 it('日志级别独立保存，更新分析配置时不会丢失', async () => {
@@ -108,4 +104,45 @@ it('日志级别独立保存，更新分析配置时不会丢失', async () => {
   await expect(
     store.saveRuntime({ log_level: 'invalid' as 'WARNING' }),
   ).rejects.toThrow('日志级别');
+});
+
+it('读取 Qt 分栏和分析设置，保存分析批量时保留其他配置', async () => {
+  const { analysis } = await store.load();
+  await writeFile(
+    store.path,
+    JSON.stringify({
+      analysis: {
+        ...analysis,
+        hanlp_home: '/missing/model',
+        min_occurrences: 7,
+      },
+      layout: { workspace: 0.55 },
+    }),
+  );
+  const existing = (await store.load()).analysis;
+  expect(existing.min_occurrences).toBe(7);
+  expect(existing).not.toHaveProperty('hanlp_home');
+  expect(await store.loadLayout({ workspace: 0.4, cloud: 0.7 })).toEqual({
+    workspace: 0.55,
+    cloud: 0.7,
+  });
+  await Promise.all([
+    store.save({ ...existing, batch_size: 1024 }),
+    store.saveLayout({ name: 'review', ratio: 0.6 }),
+    store.saveRuntime({ log_level: 'INFO' }),
+  ]);
+  const saved = JSON.parse(await readFile(store.path, 'utf8'));
+  expect(saved.analysis).toMatchObject({
+    batch_size: 1024,
+    min_occurrences: 7,
+    hanlp_home: '/missing/model',
+  });
+  expect(saved.runtime.log_level).toBe('INFO');
+  expect(saved.layout).toEqual({ workspace: 0.55, cloud: 0.7, review: 0.6 });
+  await store.saveLayout(null);
+  expect(await store.loadLayout({ workspace: 0.4 })).toEqual({
+    workspace: null,
+    cloud: null,
+    review: null,
+  });
 });

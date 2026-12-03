@@ -37,7 +37,7 @@ import {
 import { PostsView } from './PostsView';
 import { ReviewView } from './ReviewView';
 import { type SettingsSection, SettingsView } from './SettingsView';
-import { SplitPane } from './SplitPane';
+import { PaneLayoutProvider, SplitPane } from './SplitPane';
 
 type TaskKind =
   | 'import'
@@ -52,6 +52,14 @@ interface Busy {
   label: string;
 }
 export function App() {
+  return (
+    <PaneLayoutProvider>
+      <Workbench />
+    </PaneLayoutProvider>
+  );
+}
+
+function Workbench() {
   const [options, setOptions] = useState<Bootstrap | null>(null);
   const [settings, setSettings] = useState<CloudSettings | null>(null);
   const [preparing, setPreparing] = useState(true);

@@ -1,14 +1,16 @@
-"""Wordkeep's in-window settings, backed by a separate Qt profile."""
+"""Read and write the desktop profile shared with the Electron release."""
 
+import json
 import logging
+import sys
+from collections.abc import Callable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from PySide6.QtCore import Property, QObject, QSettings, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QLockFile, QObject, QSettings, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 from wordkeep_backend import AnalysisConfig, load_word_list
 
-DEFAULT_MODEL = Path(__file__).resolve().parents[3] / "wordkeep-backend/data/hanlp"
 SECTIONS = ("分析设置", "个人词典", "停用词", "应用维护")
 LOG_LEVELS = (
     ("错误", "ERROR"),
@@ -16,66 +18,164 @@ LOG_LEVELS = (
     ("信息", "INFO"),
     ("调试", "DEBUG"),
 )
+WORD_LISTS = {"dictionary": "dict.txt", "stopwords": "stopwords.txt"}
+MODEL_PATH = "data/hanlp"
+PANE_NAMES = ("workspace", "review", "cloud")
+MAX_SAFE_INTEGER = 2**53 - 1
+
+
+def resource_root() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "resources/wordkeep-backend"
+    return Path(__file__).resolve().parents[3] / "wordkeep-backend"
 
 
 class Preferences:
-    def __init__(self, profile: Path) -> None:
+    def __init__(self, profile: Path, legacy_profile: Path | None = None) -> None:
         self.profile = profile.resolve()
         self.profile.mkdir(parents=True, exist_ok=True)
+        self.config_path = self.profile / "config.json"
+        self.resources = resource_root()
         self.settings = QSettings(
             str(self.profile / "settings.ini"), QSettings.Format.IniFormat
         )
-        self.dictionary = self.profile / "dict.txt"
-        self.stopwords = self.profile / "stopwords.txt"
+        self.legacy_profile = legacy_profile
+        words = self.profile / "wordlists"
+        words.mkdir(exist_ok=True)
+        self.dictionary = words / WORD_LISTS["dictionary"]
+        self.stopwords = words / WORD_LISTS["stopwords"]
         for path in (self.dictionary, self.stopwords):
-            if not path.exists():
-                path.touch()
+            try:
+                path.touch(exist_ok=False)
+            except FileExistsError:
+                pass
+
+    def _config(self) -> dict:
+        try:
+            value = json.loads(self.config_path.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
+            return {}
+        if not isinstance(value, dict) or any(
+            not isinstance(value.get(key, {}), dict)
+            for key in ("analysis", "runtime", "layout")
+        ):
+            raise ValueError(f"应用配置格式无效：{self.config_path}")
+        return value
+
+    def _update(self, section: str, values: dict) -> None:
+        lock = QLockFile(str(self.config_path.with_suffix(".lock")))
+        if not lock.tryLock(1000):
+            raise OSError(f"无法锁定应用配置：{self.config_path}")
+        try:
+            config = self._config()
+            config.setdefault(section, {}).update(values)
+            if section == "analysis":
+                # Keep the original schema readable by an earlier desktop release.
+                config[section].setdefault("hanlp_home", MODEL_PATH)
+            text = json.dumps(config, ensure_ascii=False, indent=2)
+            atomic_write(self.config_path, text + "\n")
+        finally:
+            lock.unlock()
+
+    def _word_path(self, kind: str, value: str) -> Path:
+        if not isinstance(value, str):
+            raise ValueError("词表路径必须是字符串。")
+        if not value.strip():
+            return self.profile / "wordlists" / WORD_LISTS[kind]
+        return (self.resources / Path(value).expanduser()).resolve()
 
     def word_path(self, kind: str) -> Path:
-        default = self.dictionary if kind == "dictionary" else self.stopwords
-        value = self.settings.value(f"analysis/{kind}", "", str)
-        return Path(value).expanduser().resolve() if value else default
+        return self._word_path(kind, self.analysis_values()[kind])
+
+    def analysis_values(self) -> dict:
+        analysis = self._config().get("analysis", {})
+        return dict(
+            dictionary=analysis.get("dictionary_path", ""),
+            stopwords=analysis.get("stopwords_path", ""),
+            batch=analysis.get("batch_size", 32),
+            minimum=analysis.get("min_occurrences", 2),
+        )
 
     def analysis(self) -> AnalysisConfig:
-        model = self.settings.value("analysis/model", "", str)
+        values = self.analysis_values()
         return AnalysisConfig(
-            hanlp_home=Path(model).expanduser().resolve() if model else DEFAULT_MODEL,
-            dictionary_path=self.word_path("dictionary"),
-            stopwords_path=self.word_path("stopwords"),
-            batch_size=self.settings.value("analysis/batch", 32, int),
+            hanlp_home=self.resources / MODEL_PATH,
+            dictionary_path=self._word_path("dictionary", values["dictionary"]),
+            stopwords_path=self._word_path("stopwords", values["stopwords"]),
+            batch_size=values["batch"],
             min_word_length=2,
-            min_occurrences=self.settings.value("analysis/minimum", 2, int),
+            min_occurrences=values["minimum"],
             max_examples=3,
         )
 
     def set_analysis(
         self,
-        model: Path | None,
         batch: int,
         minimum: int,
         *,
-        dictionary: str | None = None,
-        stopwords: str | None = None,
+        dictionary: str,
+        stopwords: str,
     ) -> None:
-        self.settings.setValue("analysis/model", str(model) if model else "")
-        self.settings.setValue("analysis/batch", batch)
-        self.settings.setValue("analysis/minimum", minimum)
-        if dictionary is not None:
-            self.settings.setValue("analysis/dictionary", dictionary)
-        if stopwords is not None:
-            self.settings.setValue("analysis/stopwords", stopwords)
-        self.sync()
-
-    def sync(self) -> None:
-        self.settings.sync()
-        if self.settings.status() != QSettings.Status.NoError:
-            raise OSError("无法写入 Wordkeep Qt 设置。")
+        if (
+            type(batch) is not int
+            or not 1 <= batch <= MAX_SAFE_INTEGER
+            or type(minimum) is not int
+            or not 1 <= minimum <= MAX_SAFE_INTEGER
+        ):
+            raise ValueError("分析批量和最少出现次数必须是正整数。")
+        dict_path = self._word_path("dictionary", dictionary)
+        stop_path = self._word_path("stopwords", stopwords)
+        if dict_path == stop_path:
+            raise ValueError("个人词典和停用词不能使用同一个文件。")
+        load_word_list(dict_path)
+        load_word_list(stop_path)
+        self._update(
+            "analysis",
+            dict(
+                batch_size=batch,
+                min_occurrences=minimum,
+                dictionary_path="" if dict_path == self.dictionary else str(dict_path),
+                stopwords_path="" if stop_path == self.stopwords else str(stop_path),
+            ),
+        )
 
     def log_level(self) -> str:
-        return self.settings.value("runtime/log_level", "WARNING", str)
+        level = self._config().get("runtime", {}).get("log_level", "WARNING")
+        if level not in tuple(value for _, value in LOG_LEVELS):
+            raise ValueError("日志级别无效。")
+        return level
+
+    def set_log_level(self, level: str) -> None:
+        self._update("runtime", {"log_level": level})
+
+    def split_layout(self, name: str) -> dict:
+        layout = self._config().get("layout", {})
+        if name in layout:
+            ratio = layout[name]
+            if type(ratio) in (int, float) and 0 < ratio < 1:
+                return {"ratio": ratio}
+            return {}
+        key = f"quick/splits/{name}"
+        legacy = self.settings.value(key)
+        if legacy is None and self.legacy_profile is not None:
+            previous_settings = QSettings(
+                str(self.legacy_profile / "settings.ini"), QSettings.Format.IniFormat
+            )
+            legacy = previous_settings.value(key)
+        return {"legacy": legacy} if legacy is not None else {}
+
+    def set_split(self, name: str, ratio: float | None) -> None:
+        if name not in PANE_NAMES or (ratio is not None and not 0 < ratio < 1):
+            raise ValueError("分栏比例无效。")
+        self._update("layout", {name: ratio})
+
+    def reset_splits(self) -> None:
+        self._update("layout", dict.fromkeys(PANE_NAMES))
 
 
-def save_word_list(path: Path, text: str) -> None:
+def atomic_write(
+    path: Path, text: str, validate: Callable[[Path], object] | None = None
+) -> None:
     stream = NamedTemporaryFile(
         mode="w", encoding="utf-8", dir=path.parent, delete=False
     )
@@ -83,7 +183,8 @@ def save_word_list(path: Path, text: str) -> None:
     try:
         with stream:
             stream.write(text)
-        load_word_list(pending)
+        if validate is not None:
+            validate(pending)
         pending.replace(path)
     finally:
         pending.unlink(missing_ok=True)
@@ -140,18 +241,10 @@ class SettingsSession(QObject):
         self.pending = None
         self.notice = self.error = ""
         self.path = None
-        settings = self.preferences.settings
         self.saved = {}
         try:
             if section == 0:
-                config = self.preferences.analysis()
-                self.saved = dict(
-                    model=settings.value("analysis/model", "", str),
-                    dictionary=settings.value("analysis/dictionary", "", str),
-                    stopwords=settings.value("analysis/stopwords", "", str),
-                    batch=config.batch_size,
-                    minimum=config.min_occurrences,
-                )
+                self.saved = self.preferences.analysis_values()
             elif section == 3:
                 self.saved = dict(level=self.preferences.log_level())
             else:
@@ -216,30 +309,20 @@ class SettingsSession(QObject):
             return
         try:
             if self.section == 0:
-                model = self.draft["model"].strip()
-                path = Path(model).expanduser().resolve() if model else DEFAULT_MODEL
-                if not (path / "executorch/encode.pte").is_file():
-                    raise ValueError("模型目录缺少 executorch/encode.pte，请检查路径。")
-                dictionary = self.draft["dictionary"].strip()
-                stopwords = self.draft["stopwords"].strip()
-                for resource in filter(None, (dictionary, stopwords)):
-                    load_word_list(Path(resource).expanduser())
                 self.preferences.set_analysis(
-                    path if model else None,
                     self.draft["batch"],
                     self.draft["minimum"],
-                    dictionary=dictionary,
-                    stopwords=stopwords,
+                    dictionary=self.draft["dictionary"].strip(),
+                    stopwords=self.draft["stopwords"].strip(),
                 )
                 notice = "设置已保存。下次分析将使用新设置。"
             elif self.section == 3:
                 level = self.draft["level"]
-                self.preferences.settings.setValue("runtime/log_level", level)
-                self.preferences.sync()
+                self.preferences.set_log_level(level)
                 logging.getLogger().setLevel(level)
                 notice = "日志级别已保存并生效。"
             elif self.path is not None:
-                save_word_list(self.path, self.draft["text"])
+                atomic_write(self.path, self.draft["text"], load_word_list)
                 notice = "词表已保存。重新分析后应用到词频结果。"
             else:
                 return
@@ -255,8 +338,15 @@ class SettingsSession(QObject):
 
     @Slot()
     def resetLayout(self) -> None:
-        self.layoutReset.emit()
-        self.notice = "已恢复默认面板布局。"
+        try:
+            self.preferences.reset_splits()
+        except (OSError, ValueError) as error:
+            self.notice = ""
+            self.error = str(error)
+        else:
+            self.layoutReset.emit()
+            self.error = ""
+            self.notice = "已恢复默认面板布局。"
         self.changed.emit()
 
     @Slot()

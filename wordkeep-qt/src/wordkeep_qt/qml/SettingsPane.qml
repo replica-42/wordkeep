@@ -125,11 +125,6 @@ ColumnLayout {
                         Repeater {
                             model: [
                                 {
-                                    key: "model",
-                                    name: "模型资源目录",
-                                    hint: "留空使用默认模型。"
-                                },
-                                {
                                     key: "dictionary",
                                     name: "个人词典文件",
                                     hint: "留空使用默认词表。"
@@ -160,14 +155,10 @@ ColumnLayout {
                                         onAccepted: pane.session.save()
                                     }
                                     ActionButton {
-                                        text: field.modelData.key === "model" ? "选择目录…" : "选择文件…"
+                                        text: "选择文件…"
                                         onClicked: {
-                                            if (field.modelData.key === "model") {
-                                                modelFolder.open();
-                                            } else {
-                                                listFile.key = field.modelData.key;
-                                                listFile.open();
-                                            }
+                                            listFile.key = field.modelData.key;
+                                            listFile.open();
                                         }
                                     }
                                 }
@@ -185,7 +176,7 @@ ColumnLayout {
                             NumberField {
                                 objectName: "analysisBatch"
                                 Layout.preferredWidth: 120
-                                to: 512
+                                to: Number.MAX_SAFE_INTEGER
                                 value: pane.settings.draft.batch ?? 32
                                 Accessible.name: "分析批量"
                                 onValueModified: pane.session.edit("batch", Math.round(value))
@@ -208,7 +199,7 @@ ColumnLayout {
                         RowLayout {
                             NumberField {
                                 Layout.preferredWidth: 120
-                                to: 100000
+                                to: Number.MAX_SAFE_INTEGER
                                 value: pane.settings.draft.minimum ?? 2
                                 Accessible.name: "最少出现次数"
                                 onValueModified: pane.session.edit("minimum", Math.round(value))
@@ -365,11 +356,6 @@ ColumnLayout {
                 }
             }
         }
-    }
-    FolderDialog {
-        id: modelFolder
-        title: "选择模型资源目录"
-        onAccepted: pane.session.choosePath("model", selectedFolder)
     }
     FileDialog {
         id: listFile

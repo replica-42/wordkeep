@@ -1,15 +1,16 @@
 import type { AnalysisSettings, CloudSettings, LogLevel } from './api';
 
 export const DEFAULT_ANALYSIS_SETTINGS = {
-  hanlp_home: 'data/hanlp',
   dictionary_path: '',
   stopwords_path: '',
   batch_size: 32,
+  min_occurrences: 2,
 } satisfies AnalysisSettings;
+
+export const BUNDLED_MODEL_PATH = 'data/hanlp';
 
 export const ANALYSIS_POLICY = {
   min_word_length: 2,
-  min_occurrences: 2,
   max_examples: 3,
 } as const;
 

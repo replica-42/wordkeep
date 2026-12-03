@@ -15,6 +15,8 @@ import type {
   CloudSettings,
   DateRange,
   MaskImage,
+  PaneChange,
+  PaneLayout,
   Reply,
   ResourceSetting,
   RuntimeSettings,
@@ -216,14 +218,6 @@ function registerInterface(): void {
     application.saveSettings(settings),
   );
   handle('settings:choose-resource', async (setting: ResourceSetting) => {
-    if (!window) return null;
-    if (setting === 'hanlp_home') {
-      const result = await dialog.showOpenDialog(window, {
-        title: '选择 HanLP 资源目录',
-        properties: ['openDirectory'],
-      });
-      return result.canceled ? null : (result.filePaths[0] ?? null);
-    }
     if (setting !== 'stopwords_path' && setting !== 'dictionary_path')
       throw new Error('未知资源类型。');
     return chooseFile(
@@ -231,6 +225,12 @@ function registerInterface(): void {
       ['txt'],
     );
   });
+  handle('layout:read', (legacy: PaneLayout) =>
+    application.readPaneLayout(legacy),
+  );
+  handle('layout:save', (change: PaneChange) =>
+    application.savePaneLayout(change),
+  );
   handle('words:read', (kind: WordListKind) => application.readWordList(kind));
   handle('words:save', (kind: WordListKind, text: string) =>
     application.saveWordList(kind, text),

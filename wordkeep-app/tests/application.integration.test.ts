@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -33,6 +33,12 @@ it('年度回顾按实际博文范围复用分析，并保留工作台导出', a
       return replies[method] as T;
     });
   try {
+    await writeFile(
+      join(profile, 'config.json'),
+      JSON.stringify({
+        analysis: { hanlp_home: '/missing/model', min_occurrences: 7 },
+      }),
+    );
     const options = await application.bootstrap();
     expect(options.settings).toEqual({
       font_path: '',
@@ -47,7 +53,8 @@ it('年度回顾按实际博文范围复用分析，并保留工作台导出', a
       analysis: expect.objectContaining({
         batch_size: 32,
         min_word_length: 2,
-        min_occurrences: 2,
+        min_occurrences: 7,
+        hanlp_home: join(root, 'data', 'hanlp'),
         max_examples: 3,
       }),
     });
@@ -175,16 +182,9 @@ it.runIf(process.env.WORDKEEP_INTEGRATION === '1')(
       const updated = await application.analyze(range);
       expect(updated.frequencies).not.toHaveProperty('海边');
       const dictionary = join(profile, 'selected-dict.txt');
-      const models = join(profile, 'selected models');
       await writeFile(dictionary, '海边\n');
-      await symlink(
-        beforeSettings.hanlp_home,
-        models,
-        process.platform === 'win32' ? 'junction' : 'dir',
-      );
       await application.saveSettings({
         ...beforeSettings,
-        hanlp_home: models,
         dictionary_path: dictionary,
         batch_size: 1,
       });

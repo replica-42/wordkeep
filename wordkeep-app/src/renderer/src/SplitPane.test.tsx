@@ -7,11 +7,25 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { resetPaneLayout, SplitPane } from './SplitPane';
+import type { PaneChange, PaneLayout } from '../../shared/api';
+import { PaneLayoutProvider, SplitPane, usePaneLayout } from './SplitPane';
 
 let measure: (width: number, height: number) => void;
+let savedLayout: PaneLayout;
 beforeEach(() => {
   localStorage.clear();
+  savedLayout = {};
+  vi.stubGlobal('wordkeep', {
+    readPaneLayout: async (legacy: PaneLayout) => {
+      savedLayout = { ...legacy, ...savedLayout };
+      return { ok: true, value: savedLayout };
+    },
+    savePaneLayout: async (change: PaneChange) => {
+      if (change === null) savedLayout = {};
+      else savedLayout = { ...savedLayout, [change.name]: change.ratio };
+      return { ok: true, value: null };
+    },
+  });
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -32,29 +46,42 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
-function pane(direction: 'columns' | 'rows' = 'columns') {
+function ResetButton() {
+  const { save } = usePaneLayout();
   return (
-    <SplitPane
-      name="workspace"
-      direction={direction}
-      label="测试分隔线"
-      defaultRatio={0.43}
-      minimumFirst={300}
-      minimumSecond={360}
-      first={<p>明细</p>}
-      second={<p>预览</p>}
-    />
+    <button type="button" onClick={() => void save(null)}>
+      重置
+    </button>
   );
 }
-it('方向键调整并持久化，Home/End 遵守最小尺寸，重载恢复位置', () => {
+function pane(direction: 'columns' | 'rows' = 'columns') {
+  return (
+    <PaneLayoutProvider>
+      <ResetButton />
+      <SplitPane
+        name="workspace"
+        direction={direction}
+        label="测试分隔线"
+        defaultRatio={0.43}
+        minimumFirst={300}
+        minimumSecond={360}
+        first={<p>明细</p>}
+        second={<p>预览</p>}
+      />
+    </PaneLayoutProvider>
+  );
+}
+it('方向键调整并持久化，Home/End 遵守最小尺寸，重载恢复位置', async () => {
   const view = render(pane());
   const handle = screen.getByRole('separator');
   fireEvent.keyDown(handle, { key: 'ArrowRight', shiftKey: true });
-  const saved = Number(localStorage.getItem('wordkeep.pane.workspace'));
+  const saved = savedLayout.workspace ?? 0;
   expect(saved).toBeGreaterThan(0.43);
   view.unmount();
   render(pane());
+  await act(async () => {});
   expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe(
     String(Math.round(saved * 100)),
   );
@@ -71,7 +98,7 @@ it('方向键调整并持久化，Home/End 遵守最小尺寸，重载恢复位�
     '48',
   );
 });
-it('双击与布局重置恢复默认值，存储损坏时仍可操作', () => {
+it('双击与布局重置恢复默认值，存储损坏时仍可操作', async () => {
   localStorage.setItem('wordkeep.pane.workspace', 'bad-data');
   render(pane());
   const handle = screen.getByRole('separator');
@@ -79,13 +106,15 @@ it('双击与布局重置恢复默认值，存储损坏时仍可操作', () => {
   fireEvent.keyDown(handle, { key: 'End' });
   fireEvent.doubleClick(handle);
   expect(handle.getAttribute('aria-valuenow')).toBe('43');
+  await act(async () => {});
   expect(localStorage.getItem('wordkeep.pane.workspace')).toBeNull();
   fireEvent.keyDown(handle, { key: 'End' });
-  act(() => resetPaneLayout());
+  fireEvent.click(screen.getByRole('button', { name: '重置' }));
   expect(handle.getAttribute('aria-valuenow')).toBe('43');
 });
-it('拖动捕获指针，释放后保存比例并恢复光标', () => {
+it('拖动捕获指针，释放后保存比例并恢复光标', async () => {
   render(pane());
+  await act(async () => {});
   const handle = screen.getByRole('separator');
   handle.setPointerCapture = vi.fn();
   handle.hasPointerCapture = vi.fn(() => true);
@@ -96,7 +125,5 @@ it('拖动捕获指针，释放后保存比例并恢复光标', () => {
   expect(document.body.classList.contains('resizing-columns')).toBe(true);
   fireEvent.pointerUp(handle, { pointerId: 1 });
   expect(document.body.classList.contains('resizing-columns')).toBe(false);
-  expect(
-    Number(localStorage.getItem('wordkeep.pane.workspace')),
-  ).toBeGreaterThan(0.5);
+  expect(savedLayout.workspace).toBeGreaterThan(0.5);
 });

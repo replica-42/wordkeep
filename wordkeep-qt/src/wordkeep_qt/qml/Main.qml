@@ -29,12 +29,8 @@ ApplicationWindow {
     }
     onClosing: event => {
         event.accepted = controller.requestClose();
-        if (event.accepted) {
-            workspace.save();
-            details.save();
-            cloud.save();
+        if (event.accepted)
             controller.saveGeometry(width, height);
-        }
     }
 
     Connections {
@@ -96,7 +92,6 @@ ApplicationWindow {
                     SplitView.minimumWidth: 300
                     SplitView.preferredWidth: workspace.width * 0.43
                     DetailsPane {
-                        id: details
                         anchors.fill: parent
                         anchors.rightMargin: 8
                         api: root.controller

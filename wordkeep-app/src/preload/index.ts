@@ -21,6 +21,8 @@ const api: DesktopAPI = {
   uninstall: () => ipcRenderer.invoke('app:uninstall'),
   chooseResource: (setting) =>
     ipcRenderer.invoke('settings:choose-resource', setting),
+  readPaneLayout: (legacy) => ipcRenderer.invoke('layout:read', legacy),
+  savePaneLayout: (change) => ipcRenderer.invoke('layout:save', change),
   readWordList: (kind) => ipcRenderer.invoke('words:read', kind),
   saveWordList: (kind, text) => ipcRenderer.invoke('words:save', kind, text),
   cancel: () => ipcRenderer.invoke('app:cancel'),

@@ -10,6 +10,11 @@ from pathlib import Path
 def main() -> int:
     freeze_support()
 
+    if sys.platform == "win32":
+        from ctypes import windll
+
+        windll.shell32.SetCurrentProcessExplicitAppUserModelID("com.replica42.wordkeep")
+
     from PySide6.QtCore import QEvent, QStandardPaths, QTimer, QUrl
     from PySide6.QtGui import QGuiApplication, QIcon
     from PySide6.QtQml import QQmlApplicationEngine
@@ -19,18 +24,24 @@ def main() -> int:
     from .settings import Preferences
 
     app = QGuiApplication(sys.argv)
-    app.setApplicationName("Wordkeep Qt")
+    app.setApplicationName("Wordkeep")
     app.setApplicationDisplayName("拾言 · Wordkeep")
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("assets") / "wordkeep.png")))
     QQuickStyle.setStyle("Fusion")
     qml = Path(__file__).with_name("qml")
-    engine = QQmlApplicationEngine()
-    profile = Path(
+    data = Path(
         QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
     )
+    if sys.platform.startswith("linux"):
+        location = QStandardPaths.StandardLocation.GenericConfigLocation
+        profile = Path(QStandardPaths.writableLocation(location)) / "Wordkeep"
+    else:
+        profile = data
+    engine = QQmlApplicationEngine()
     try:
-        preferences = Preferences(profile)
-    except OSError as error:
+        preferences = Preferences(profile, data.with_name("Wordkeep Qt"))
+        level = preferences.log_level()
+    except (OSError, ValueError) as error:
         engine.setInitialProperties({"message": str(error)})
         engine.load(QUrl.fromLocalFile(str(qml / "StartupError.qml")))
         if engine.rootObjects():
@@ -45,7 +56,7 @@ def main() -> int:
         )
         logging.basicConfig(
             handlers=[handler],
-            level=preferences.log_level(),
+            level=level,
             format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         )
     except (OSError, ValueError) as error:

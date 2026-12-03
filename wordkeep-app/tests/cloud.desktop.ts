@@ -12,7 +12,12 @@ let profile: string;
 const errors: string[] = [];
 const screenshots = resolve('../doc/ui-qa/native-panels');
 
-let savedRatios: Record<string, string | null> = {};
+type Layout = Record<string, number | null>;
+let savedRatios: Layout = {};
+async function readLayout(): Promise<Layout> {
+  return JSON.parse(await readFile(join(profile, 'config.json'), 'utf8'))
+    .layout;
+}
 async function openSettings() {
   await page.getByRole('button', { name: '设置', exact: true }).click();
 }
@@ -364,14 +369,8 @@ it('三处分隔线支持拖动、键盘和边界限制，并记录布局', asyn
   await dragDivider('左右栏分隔线', 35, 0);
   await dragDivider('词频与原文分隔线', 0, -30);
   await dragDivider('预览与配置分隔线', 0, -25);
-  savedRatios = await page.evaluate(() =>
-    Object.fromEntries(
-      ['workspace', 'review', 'cloud'].map((name) => [
-        name,
-        localStorage.getItem(`wordkeep.pane.${name}`),
-      ]),
-    ),
-  );
+  await expect.poll(async () => Object.keys(await readLayout()).length).toBe(3);
+  savedRatios = await readLayout();
   expect(Object.values(savedRatios).every(Boolean)).toBe(true);
   expect(
     await desktop.evaluate(({ BrowserWindow }) =>
@@ -538,16 +537,7 @@ it('退出并重新启动后恢复设置及用户选择的词典', async () => {
   page = await desktop.firstWindow();
   page.on('pageerror', (error) => errors.push(error.message));
   await openSettings();
-  expect(
-    await page.evaluate(() =>
-      Object.fromEntries(
-        ['workspace', 'review', 'cloud'].map((name) => [
-          name,
-          localStorage.getItem(`wordkeep.pane.${name}`),
-        ]),
-      ),
-    ),
-  ).toEqual(savedRatios);
+  expect(await readLayout()).toEqual(savedRatios);
   const batch = page.getByLabel('分析批量', { exact: true });
   await batch.waitFor();
   expect(await batch.inputValue()).toBe('8');
@@ -567,12 +557,10 @@ it('退出并重新启动后恢复设置及用户选择的词典', async () => {
         .getAttribute('aria-valuenow'),
     )
     .toBe('43');
-  expect(
-    await page.evaluate(() =>
-      ['workspace', 'review', 'cloud'].every(
-        (name) => localStorage.getItem(`wordkeep.pane.${name}`) === null,
-      ),
-    ),
-  ).toBe(true);
+  await expect.poll(readLayout).toEqual({
+    workspace: null,
+    review: null,
+    cloud: null,
+  });
   expect(errors).toEqual([]);
 });

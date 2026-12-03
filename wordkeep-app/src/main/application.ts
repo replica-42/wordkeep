@@ -12,6 +12,8 @@ import type {
   DateRange,
   FontOption,
   MaskImage,
+  PaneChange,
+  PaneLayout,
   RuntimeSettings,
   SavedSettings,
   WordListKind,
@@ -19,6 +21,7 @@ import type {
 } from '../shared/api';
 import {
   ANALYSIS_POLICY,
+  BUNDLED_MODEL_PATH,
   CLOUD_STYLE,
   DEFAULT_CLOUD_SETTINGS,
 } from '../shared/defaults';
@@ -84,6 +87,14 @@ export class Application {
   async readSettings(): Promise<AnalysisSettings> {
     await this.prepare();
     return { ...this.analysisConfig };
+  }
+
+  readPaneLayout(legacy: PaneLayout): Promise<PaneLayout> {
+    return this.preferences.loadLayout(legacy);
+  }
+
+  savePaneLayout(change: PaneChange): Promise<null> {
+    return this.preferences.saveLayout(change);
   }
 
   async readRuntimeSettings(): Promise<RuntimeSettings> {
@@ -157,7 +168,11 @@ export class Application {
       this.initialized = this.worker
         .request('initialize', {
           resource_root: this.resourceRoot,
-          analysis: { ...this.analysisConfig, ...ANALYSIS_POLICY },
+          analysis: {
+            ...this.analysisConfig,
+            ...ANALYSIS_POLICY,
+            hanlp_home: join(this.resourceRoot, BUNDLED_MODEL_PATH),
+          },
         })
         .catch((error) => {
           this.initialized = null;

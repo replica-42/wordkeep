@@ -722,20 +722,26 @@ class Workbench(QObject):
         self.cloudChanged.emit()
 
     def _reset_splits(self) -> None:
-        self.preferences.settings.remove("quick/splits")
         self.resetSplits.emit()
 
     def _clear_cache(self) -> None:
         self.backend.clear_cache()
         QPixmapCache.clear()
 
-    @Slot(str, result="QVariant")
-    def loadSplit(self, name: str):
-        return self.preferences.settings.value(f"quick/splits/{name}")
+    @Slot(str, result="QVariantMap")
+    def loadSplit(self, name: str) -> dict:
+        try:
+            return self.preferences.split_layout(name)
+        except (OSError, ValueError) as error:
+            self._error(str(error))
+            return {}
 
     @Slot(str, "QVariant")
-    def saveSplit(self, name: str, state: object) -> None:
-        self.preferences.settings.setValue(f"quick/splits/{name}", state)
+    def saveSplit(self, name: str, ratio: float | None) -> None:
+        try:
+            self.preferences.set_split(name, ratio)
+        except (OSError, ValueError) as error:
+            self._error(str(error))
 
     @Slot(result="QVariantMap")
     def loadGeometry(self) -> dict:

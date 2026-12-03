@@ -13,7 +13,7 @@ import {
   DEFAULT_LOG_LEVEL,
 } from '../../shared/defaults';
 import { unwrap, wordSet } from './model';
-import { resetPaneLayout } from './SplitPane';
+import { usePaneLayout } from './SplitPane';
 
 export type SettingsSection = 'analysis' | 'runtime' | WordListKind;
 const sections: { id: SettingsSection; label: string }[] = [
@@ -23,11 +23,6 @@ const sections: { id: SettingsSection; label: string }[] = [
   { id: 'runtime', label: '应用维护' },
 ];
 const paths: { key: ResourceSetting; label: string; hint: string }[] = [
-  {
-    key: 'hanlp_home',
-    label: '模型资源目录',
-    hint: '留空使用默认模型。',
-  },
   {
     key: 'dictionary_path',
     label: '个人词典文件',
@@ -208,7 +203,9 @@ function AnalysisForm({
   const [notice, setNotice] = useState('');
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
-  const valid = Number.isSafeInteger(draft.batch_size) && draft.batch_size >= 1;
+  const valid = [draft.batch_size, draft.min_occurrences].every(
+    (value) => Number.isSafeInteger(value) && value >= 1,
+  );
   function change(value: AnalysisSettings) {
     setDraft(value);
     setError('');
@@ -266,7 +263,7 @@ function AnalysisForm({
                   aria-describedby={`${key}-hint`}
                 />
                 <button type="button" onClick={() => void choose(key)}>
-                  选择{key === 'hanlp_home' ? '目录' : '文件'}…
+                  选择文件…
                 </button>
               </div>
               <p id={`${key}-hint`}>{hint}</p>
@@ -291,6 +288,29 @@ function AnalysisForm({
             <p id="batch-hint">
               默认 {DEFAULT_ANALYSIS_SETTINGS.batch_size}，内存不足时可调小。
             </p>
+          </div>
+          <div className="setting-field">
+            <label htmlFor="minimum-occurrences">最少出现次数</label>
+            <div className="batch-control">
+              <input
+                id="minimum-occurrences"
+                type="number"
+                min="1"
+                step="1"
+                value={
+                  Number.isNaN(draft.min_occurrences)
+                    ? ''
+                    : draft.min_occurrences
+                }
+                onChange={(event) =>
+                  change({
+                    ...draft,
+                    min_occurrences: event.target.valueAsNumber,
+                  })
+                }
+              />
+              <span>次</span>
+            </div>
           </div>
         </fieldset>
       </div>
@@ -478,6 +498,7 @@ function RuntimeForm({
   onDirty: (value: boolean) => void;
   onBusy: (value: boolean) => void;
 }) {
+  const { save: saveLayout } = usePaneLayout();
   const [saved, setSaved] = useState<RuntimeSettings | null>(null);
   const [canUninstall, setCanUninstall] = useState(false);
   const [level, setLevel] = useState<LogLevel>(DEFAULT_LOG_LEVEL);
@@ -572,11 +593,12 @@ function RuntimeForm({
           <button
             type="button"
             disabled={busy}
-            onClick={() => {
-              resetPaneLayout();
-              setError('');
-              setNotice('已恢复默认面板布局。');
-            }}
+            onClick={() =>
+              void run(async () => {
+                await saveLayout(null);
+                setNotice('已恢复默认面板布局。');
+              })
+            }
           >
             重置面板布局
           </button>
