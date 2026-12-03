@@ -75,8 +75,9 @@ Windows 使用 `WIN_CSC_LINK`、`WIN_CSC_KEY_PASSWORD` 提供 PFX/P12 证书和�
 
 ## GitHub Actions
 
-推送版本 tag 后，工作流自动构建 macOS arm64 和 Windows x64 安装包。
-两个平台都成功后，安装包上传到该 tag 对应的 GitHub Release。工作流读取
+推送版本 tag 后，工作流构建 macOS arm64 Electron、Windows x64 Electron 和 Windows x64 Qt 安装包。
+Windows 两个安装包会进行一次 Electron 到 Qt 的原地升级检查。
+构建和检查通过后，安装包上传到该 tag 对应的 GitHub Release。工作流读取
 `release-notes/<tag>.md`，将手写说明放在 GitHub 自动生成的说明前面。没有对应文件时，
 新建的 Release 只显示自动说明。
 
@@ -91,7 +92,8 @@ git push origin v0.2.0
 
 手动构建可在 Actions → Build installers → Run workflow 中启动，
 或执行 `gh workflow run build.yml`。手动构建的产物保存在该次运行的 Artifacts；
-推送版本 tag 触发的构建同时保留 Artifacts：`wordkeep-app-mac` 和 `wordkeep-app-win`。
+推送版本 tag 触发的构建也会保留 `wordkeep-app-mac`、`wordkeep-app-win` 和 `wordkeep-qt-win` 三个 Artifacts。
+两个 Windows 安装包的下载文件名分别以 `wordkeep-app-` 和 `wordkeep-qt-` 开头，安装身份和目标程序名一致。
 
 Release 发布使用工作流内置的 `GITHUB_TOKEN`。需要签名时，在仓库的
 Settings → Secrets and variables → Actions 添加上述同名签名变量。

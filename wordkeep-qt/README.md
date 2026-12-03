@@ -41,6 +41,7 @@ PyInstaller 将 Qt、QML、Python 后端和 ExecuTorch 打成一个应用目录�
 NSIS 将应用目录制成 `dist/installer/wordkeep-qt-<版本>-win-x64.exe`。
 安装器继续使用 `com.replica42.wordkeep` 和 `wordkeep-app.exe`，升级时沿用原来的安装目录。
 配置 `WIN_CSC_LINK` 和 `WIN_CSC_KEY_PASSWORD` 后，electron-builder 会签署安装器。
+GitHub Actions 的 **Build installers** 会同时构建 Windows 的 Electron 和 Qt 安装包。
 
 Qt 与 Electron 共用 `%APPDATA%\Wordkeep\config.json` 和 `wordlists\` 内的个人词典、停用词。
 应用继承分析批量、最少出现次数、日志级别、外部词表文件和分栏比例。
