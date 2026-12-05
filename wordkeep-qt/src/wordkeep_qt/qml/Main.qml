@@ -151,6 +151,7 @@ ApplicationWindow {
                             CloudPane {
                                 id: cloud
                                 api: root.controller
+                                onCreateTextMask: textMask.showMask()
                             }
                             AnnualPane {
                                 id: annual
@@ -208,6 +209,14 @@ ApplicationWindow {
         scale: root.zoomFactor
     }
 
+    TextMaskDialog {
+        id: textMask
+        objectName: "textMaskDialog"
+        parent: Overlay.overlay
+        api: root.controller
+        scale: root.zoomFactor
+    }
+
     FileDialog {
         id: postsFile
         objectName: "postsFile"
@@ -218,12 +227,12 @@ ApplicationWindow {
 
     Shortcut {
         sequences: [StandardKey.Open]
-        enabled: !root.work.settings && !root.work.busy && !shareCard.opened
+        enabled: !root.work.settings && !root.work.busy && !shareCard.opened && !textMask.opened
         onActivated: postsFile.open()
     }
     Shortcut {
         sequence: "Ctrl+,"
-        enabled: !root.work.busy && !shareCard.opened
+        enabled: !root.work.busy && !shareCard.opened && !textMask.opened
         onActivated: {
             if (root.work.settings)
                 root.controller.settings.navigate(-1);
@@ -233,17 +242,17 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+Return"
-        enabled: root.work.canAnalyze && !root.work.settings && !shareCard.opened
+        enabled: root.work.canAnalyze && !root.work.settings && !shareCard.opened && !textMask.opened
         onActivated: root.controller.analyze()
     }
     Shortcut {
         sequence: "Ctrl+Shift+Return"
-        enabled: !root.work.busy && !root.work.settings && !shareCard.opened && root.controller.cloud.ready
+        enabled: !root.work.busy && !root.work.settings && !shareCard.opened && !textMask.opened && root.controller.cloud.ready
         onActivated: root.controller.generate()
     }
     Shortcut {
         sequence: "Ctrl+Shift+S"
-        enabled: !root.work.settings && !shareCard.opened && root.controller.cloud.exportable
+        enabled: !root.work.settings && !shareCard.opened && !textMask.opened && root.controller.cloud.exportable
         onActivated: cloud.exportCloud()
     }
     Shortcut {

@@ -25,8 +25,10 @@ from wordkeep_backend import (
     AnalysisResult,
     AnalysisRunner,
     Term,
+    TextMaskResult,
     WordCloudConfig,
     WordCloudResult,
+    generate_text_mask,
     generate_wordcloud,
     list_colormaps,
     list_system_fonts,
@@ -42,7 +44,7 @@ from .annual import (
     reading_family,
     render_card,
 )
-from .cloud import CloudOptions
+from .cloud import CloudOptions, MaskImage
 from .posts import BlogPost, read_posts
 from .review import sources
 from .settings import Preferences, SettingsSession
@@ -71,6 +73,7 @@ class Workbench(QObject):
     calendarChanged = Signal()
     annualChanged = Signal()
     cloudChanged = Signal()
+    textMaskChanged = Signal()
     shareChanged = Signal()
     closeReady = Signal()
     resetSplits = Signal()
@@ -118,8 +121,12 @@ class Workbench(QObject):
         self.options = CloudOptions()
         self.images = Images()
         self.output: WordCloudResult | None = None
-        self.output_spec: tuple[WordCloudConfig, Path | None] | None = None
+        self.output_spec: tuple[WordCloudConfig, MaskImage | None] | None = None
         self.image_version = 0
+        self._mask_version = 0
+        self._text_mask: TextMaskResult | None = None
+        self._text_mask_version = 0
+        self._text_mask_error = ""
         self.share_version = 0
         self.share_term: Term | None = None
         self.share_url = ""
@@ -245,6 +252,14 @@ class Workbench(QObject):
     @Property("QVariantMap", notify=cloudChanged)
     def cloud(self) -> dict:
         options, output = self.options, self.output
+        mask = options.mask
+        mask_image = ""
+        if mask is not None:
+            mask_image = (
+                QUrl.fromLocalFile(str(mask.source)).toString()
+                if isinstance(mask.source, Path)
+                else f"image://wordkeep/mask/{self._mask_version}"
+            )
         width, height = options.canvas()
         target_width = int(width * options.scale)
         target_height = int(height * options.scale)
@@ -261,7 +276,8 @@ class Workbench(QObject):
             colormap=options.colormap,
             words=options.words,
             scale=options.scale,
-            mask=options.mask.name if options.mask else "",
+            mask=mask.name if mask else "",
+            maskImage=mask_image,
             target=f"输出 {target_width} × {target_height} px",
             image=f"image://wordkeep/cloud/{self.image_version}" if output else "",
             imageWidth=output.width if output else 0,
@@ -629,12 +645,94 @@ class Workbench(QObject):
             except ValueError as error:
                 self._error(str(error))
             else:
+                self._mask_version += 1
+                self.images.frames.pop("mask", None)
                 self.cloudChanged.emit()
 
     @Slot()
     def removeMask(self) -> None:
         self.options.mask = None
+        self._mask_version += 1
+        self.images.frames.pop("mask", None)
         self.cloudChanged.emit()
+
+    @Property("QVariantMap", notify=textMaskChanged)
+    def textMask(self) -> dict:
+        mask = self._text_mask
+        return dict(
+            image=f"image://wordkeep/text-mask/{self._text_mask_version}"
+            if mask
+            else "",
+            fontSize=mask.font_size if mask else 0,
+            maxFontSize=mask.max_font_size if mask else 0,
+            error=self._text_mask_error,
+        )
+
+    @Slot()
+    def clearTextMaskPreview(self) -> None:
+        if self._text_mask is not None or self._text_mask_error:
+            self._text_mask = None
+            self._text_mask_error = ""
+            self.images.frames.pop("text-mask", None)
+            self.textMaskChanged.emit()
+
+    @Slot(result="QVariantMap")
+    def textMaskDefaults(self) -> dict:
+        width, height = self.options.canvas()
+        return dict(
+            text="",
+            font_path=self.options.font,
+            width=width,
+            height=height,
+            font_size=None,
+        )
+
+    @Slot(str, str, int, int, int)
+    def previewTextMask(
+        self, text: str, font_path: str, width: int, height: int, font_size: int
+    ) -> None:
+        if self.job or self.closing:
+            return
+        self.clearTextMaskPreview()
+
+        def render(
+            _: Event, _progress: AnalysisProgressCallback
+        ) -> TextMaskResult | str:
+            try:
+                return generate_text_mask(
+                    text, Path(font_path), width, height, font_size=font_size or None
+                )
+            except (OSError, ValueError) as error:
+                return str(error)
+
+        def done(result: TextMaskResult | str) -> None:
+            if isinstance(result, str):
+                self._text_mask_error = result
+                self._post_status()
+            else:
+                self._text_mask = result
+                self._text_mask_version += 1
+                self.images.frames["text-mask"] = QImage.fromData(result.png, "PNG")
+                self.status = "文字蒙版已预览"
+            self.textMaskChanged.emit()
+
+        self._start("text-mask", "正在生成文字蒙版预览…", render, done)
+
+    @Slot(result=bool)
+    def applyTextMask(self) -> bool:
+        preview = self._text_mask
+        if preview is None or self.job or self.closing:
+            return False
+        self.options.mask = MaskImage(
+            "文字蒙版", preview.width, preview.height, preview.png
+        )
+        self._mask_version += 1
+        self.images.frames["mask"] = self.images.frames["text-mask"]
+        self.clearTextMaskPreview()
+        self.status = "文字蒙版已应用"
+        self.cloudChanged.emit()
+        self.changed.emit()
+        return True
 
     @Slot()
     def generate(self) -> None:

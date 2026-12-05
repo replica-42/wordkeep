@@ -132,6 +132,16 @@ it.runIf(process.env.WORDKEEP_INTEGRATION === '1')(
         /PingFang|Songti|NotoSansCJK|SourceHan/i.test(item.path),
       );
       expect(font).toBeDefined();
+      const mask = await application.previewTextMask({
+        text: '拾言',
+        font_path: font?.path ?? '',
+        width: 640,
+        height: 360,
+      });
+      expect(mask.font_size).toBe(mask.max_font_size);
+      expect(Buffer.from(mask.png_base64, 'base64').subarray(0, 8)).toEqual(
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      );
       const path = join(profile, 'posts.jsonl');
       await writeFile(
         path,
@@ -154,11 +164,17 @@ it.runIf(process.env.WORDKEEP_INTEGRATION === '1')(
         {
           ...options.settings,
           font_path: font?.path ?? '',
-          width: 640,
-          height: 360,
+          width: 320,
+          height: 180,
           scale: 1.5,
         },
-        null,
+        {
+          name: '文字蒙版',
+          base64: mask.png_base64,
+          mimeType: 'image/png',
+          width: mask.width,
+          height: mask.height,
+        },
       );
       expect([image.width, image.height]).toEqual([960, 540]);
       expect(application.exportImage().data.subarray(0, 8)).toEqual(

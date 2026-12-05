@@ -3,6 +3,7 @@
 import os
 import sys
 from contextlib import contextmanager
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -15,7 +16,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
-from wordkeep_backend import AnalysisResult
+from wordkeep_backend import AnalysisResult, WordCloudResult
 
 import wordkeep_qt
 from wordkeep_qt.controller import Workbench
@@ -109,6 +110,87 @@ class QmlTest(TestCase):
                         encoding="utf-8"
                     ).strip(),
                     "上海图书馆",
+                )
+
+    def test_text_mask_preview_applies_png_from_memory(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile = Path(directory)
+            with self.open_window(Preferences(profile)) as (workbench, window):
+                matplotlib = find_spec("matplotlib")
+                font = (
+                    Path(matplotlib.origin).parent
+                    / "mpl-data/fonts/ttf/DejaVuSans-Bold.ttf"
+                )
+                workbench.options.add_font("DejaVu Sans Bold", font)
+                workbench.cloudChanged.emit()
+
+                def click(name: str) -> None:
+                    button = window.findChild(QObject, name)
+                    self.assertTrue(button.property("enabled"))
+                    action = QQmlExpression(
+                        QQmlEngine.contextForObject(button), button, "clicked()"
+                    )
+                    action.evaluate()
+                    self.assertFalse(action.hasError())
+                    self.app.processEvents()
+
+                click("createTextMask")
+                window.findChild(QObject, "textMaskText").setProperty(
+                    "text", "WORDKEEP"
+                )
+                window.findChild(QObject, "textMaskWidth").setProperty("text", "420")
+                window.findChild(QObject, "textMaskHeight").setProperty("text", "380")
+                window.findChild(QObject, "textMaskSize").setProperty("text", "32")
+                click("renderTextMask")
+                deadline = monotonic() + 5
+                while workbench.job and monotonic() < deadline:
+                    self.app.processEvents()
+                    sleep(0.01)
+                self.assertIsNone(workbench.job)
+                self.assertFalse(workbench.textMask["error"])
+                self.assertEqual(workbench.textMask["fontSize"], 32)
+                self.assertGreater(workbench.textMask["maxFontSize"], 32)
+                self.assertEqual(workbench.images.frames["text-mask"].width(), 420)
+                self.assertEqual(workbench.images.frames["text-mask"].height(), 380)
+                item = window.findChild(QObject, "textMaskImage")
+                ready = QQmlExpression(
+                    QQmlEngine.contextForObject(item), item, "status === Image.Ready"
+                )
+                self.assertTrue(ready.evaluate()[0])
+                self.assertIsNone(workbench.options.mask)
+                click("applyTextMask")
+                self.assertEqual(workbench.options.canvas(), (420, 380))
+                png = workbench.options.mask.read_bytes()
+                self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+                canvas = window.findChild(QObject, "cloudPreview")
+                self.assertTrue(
+                    canvas.property("source")
+                    .toString()
+                    .startswith("image://wordkeep/mask/")
+                )
+                canvas_ready = QQmlExpression(
+                    QQmlEngine.contextForObject(canvas),
+                    canvas,
+                    "status === Image.Ready",
+                )
+                self.assertTrue(canvas_ready.evaluate()[0])
+                self.assertNotIn("text-mask", workbench.images.frames)
+                self.assertFalse(tuple(profile.rglob("*.png")))
+                workbench.removeMask()
+                self.assertTrue(canvas.property("source").isEmpty())
+                self.assertNotIn("mask", workbench.images.frames)
+
+                file = profile / "导入 蒙版.png"
+                file.write_bytes(png)
+                workbench.chooseMask(QUrl.fromLocalFile(str(file)))
+                self.app.processEvents()
+                self.assertEqual(canvas.property("source").toLocalFile(), str(file))
+                self.assertTrue(canvas_ready.evaluate()[0])
+                workbench._set_output(WordCloudResult(png, 420, 380, ("WORDKEEP",)))
+                self.assertTrue(
+                    canvas.property("source")
+                    .toString()
+                    .startswith("image://wordkeep/cloud/")
                 )
 
     def test_shared_layout_and_legacy_qt_layout(self) -> None:

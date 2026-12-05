@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, extname, join, resolve } from 'node:path';
 import {
   app,
   BrowserWindow,
@@ -20,6 +20,7 @@ import type {
   Reply,
   ResourceSetting,
   RuntimeSettings,
+  TextMaskSettings,
   WordListKind,
 } from '../shared/api';
 import { APP_NAME, PROFILE_NAME } from '../shared/brand';
@@ -102,6 +103,30 @@ async function chooseFile(
   return result.canceled ? null : (result.filePaths[0] ?? null);
 }
 
+const maskMimeTypes: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+};
+
+async function readMask(path: string): Promise<MaskImage> {
+  const bytes = await readFile(path);
+  const image = nativeImage.createFromBuffer(bytes);
+  if (image.isEmpty())
+    throw new Error(
+      '无法读取这张蒙版图片，请选择有效的 PNG、JPEG、WebP 或 BMP 图片。',
+    );
+  return {
+    name: basename(path),
+    base64: bytes.toString('base64'),
+    mimeType:
+      maskMimeTypes[extname(path).slice(1).toLowerCase()] ?? 'image/png',
+    ...image.getSize(),
+  };
+}
+
 async function savePng(
   title: string,
   name: string,
@@ -151,6 +176,9 @@ function registerInterface(): void {
   handle('posts:analyze', (range: DateRange) => application.analyze(range));
   handle('review:analyze', (year: string) => application.analyzeYear(year));
   handle('analysis:progress', () => application.analysisProgress());
+  handle('mask:text-preview', (settings: TextMaskSettings) =>
+    application.previewTextMask(settings),
+  );
   handle('review:save', (year: string, png: string) => {
     if (
       typeof year !== 'string' ||
@@ -171,25 +199,9 @@ function registerInterface(): void {
     return path ? application.registerFont(path) : null;
   });
   handle('mask:choose', async (): Promise<MaskImage | null> => {
-    const path = await chooseFile('选择蒙版图片', [
-      'png',
-      'jpg',
-      'jpeg',
-      'webp',
-      'bmp',
-    ]);
+    const path = await chooseFile('选择蒙版图片', Object.keys(maskMimeTypes));
     if (!path) return null;
-    const bytes = await readFile(path);
-    const image = nativeImage.createFromBuffer(bytes);
-    if (image.isEmpty())
-      throw new Error(
-        '无法读取这张蒙版图片，请选择有效的 PNG、JPEG、WebP 或 BMP 图片。',
-      );
-    return {
-      name: basename(path),
-      base64: bytes.toString('base64'),
-      ...image.getSize(),
-    };
+    return readMask(path);
   });
   handle('cloud:save', () => {
     if (!window) return null;

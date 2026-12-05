@@ -7,6 +7,10 @@ PaneSplit {
     id: pane
     readonly property var work: api.state
     readonly property var cloud: api.cloud
+    readonly property string previewSource: cloud.image || cloud.maskImage
+    readonly property int previewWidth: cloud.image ? cloud.imageWidth : cloud.maskImage ? cloud.width : 0
+    readonly property int previewHeight: cloud.image ? cloud.imageHeight : cloud.maskImage ? cloud.height : 0
+    signal createTextMask()
     layoutName: "cloud"
     orientation: Qt.Vertical
     secondSize: 240
@@ -62,18 +66,19 @@ PaneSplit {
                 Image {
                     id: preview
                     objectName: "cloudPreview"
-                    width: zoom.currentIndex === 0 ? stage.width : pane.cloud.imageWidth * (zoom.currentIndex === 1 ? 1 : 0.5)
-                    height: zoom.currentIndex === 0 ? stage.height : pane.cloud.imageHeight * (zoom.currentIndex === 1 ? 1 : 0.5)
-                    source: pane.cloud.image
+                    width: zoom.currentIndex === 0 ? stage.width : pane.previewWidth * (zoom.currentIndex === 1 ? 1 : 0.5)
+                    height: zoom.currentIndex === 0 ? stage.height : pane.previewHeight * (zoom.currentIndex === 1 ? 1 : 0.5)
+                    source: pane.previewSource
+                    visible: !!pane.previewSource
                     cache: false
                     fillMode: Image.PreserveAspectFit
                     opacity: pane.cloud.stale ? 0.7 : 1
-                    Accessible.name: "根据博文词频生成的词云"
+                    Accessible.name: pane.cloud.image ? "根据博文词频生成的词云" : "词云蒙版预览"
                 }
             }
             Label {
                 anchors.centerIn: parent
-                visible: !pane.cloud.image && pane.work.job !== "generate"
+                visible: !pane.previewSource && pane.work.job !== "generate"
                 text: "暂无词云"
                 color: Theme.muted
                 font.pixelSize: Theme.metaSize
@@ -82,15 +87,15 @@ PaneSplit {
         RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: 6
-            visible: !!pane.cloud.image
+            visible: !!pane.previewSource
             Label {
                 Layout.fillWidth: true
-                text: (pane.cloud.stale ? "预览待更新 · " : "") + pane.cloud.wordCount + " 个词"
+                text: pane.cloud.image ? (pane.cloud.stale ? "预览待更新 · " : "") + pane.cloud.wordCount + " 个词" : "蒙版预览"
                 font.pixelSize: Theme.metaSize
                 color: Theme.muted
             }
             Label {
-                text: pane.cloud.imageWidth + " × " + pane.cloud.imageHeight + " px"
+                text: pane.previewWidth + " × " + pane.previewHeight + " px"
                 font.pixelSize: Theme.metaSize
                 color: Theme.muted
             }
@@ -214,6 +219,11 @@ PaneSplit {
                                 verticalAlignment: Text.AlignVCenter
                             }
                             onClicked: maskFile.open()
+                        }
+                        ActionButton {
+                            objectName: "createTextMask"
+                            text: "文字蒙版…"
+                            onClicked: pane.createTextMask()
                         }
                         ActionButton {
                             visible: !!pane.cloud.mask

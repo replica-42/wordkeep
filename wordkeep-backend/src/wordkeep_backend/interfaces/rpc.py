@@ -15,6 +15,7 @@ from wordkeep_backend.core import (
     Post,
     TextAnalyzer,
     WordCloudConfig,
+    generate_text_mask,
     generate_wordcloud,
     list_colormaps,
     list_system_fonts,
@@ -67,6 +68,7 @@ class RpcDispatcher:
             "initialize": self._initialize,
             "analysis.analyze": self._analyze,
             "wordcloud.generate": self._generate,
+            "wordcloud.text_mask": self._text_mask,
             "fonts.list": self._fonts,
             "colormaps.list": self._colormaps,
         }
@@ -227,6 +229,31 @@ class RpcDispatcher:
             "width": result.width,
             "height": result.height,
             "rendered_words": list(result.rendered_words),
+        }
+
+    def _text_mask(
+        self,
+        text: object,
+        font_path: object,
+        width: object,
+        height: object,
+        font_size: object = None,
+    ) -> dict[str, object]:
+        if not isinstance(text, str) or not isinstance(font_path, str):
+            raise ValueError("蒙版文字和字体路径必须是字符串。")
+        if type(width) is not int or type(height) is not int:
+            raise ValueError("蒙版宽高必须是整数。")
+        if font_size is not None and type(font_size) is not int:
+            raise ValueError("字号必须是整数。")
+        mask = generate_text_mask(
+            text, Path(font_path), width, height, font_size=font_size
+        )
+        return {
+            "png_base64": base64.b64encode(mask.png).decode("ascii"),
+            "width": mask.width,
+            "height": mask.height,
+            "font_size": mask.font_size,
+            "max_font_size": mask.max_font_size,
         }
 
     def _fonts(self) -> list[dict[str, str]]:

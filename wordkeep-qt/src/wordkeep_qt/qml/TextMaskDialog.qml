@@ -1,0 +1,196 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+Dialog {
+    id: dialog
+    required property var api
+    readonly property var preview: api.textMask
+    readonly property bool busy: api.state.busy
+    modal: true
+    focus: true
+    padding: 16
+    anchors.centerIn: parent
+    width: Math.min(480, parent ? (parent.width - 32) / scale : 480)
+    height: Math.min(implicitHeight, parent ? (parent.height - 32) / scale : implicitHeight)
+    closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape
+    Overlay.modal: Rectangle {
+        color: "#60152b21"
+    }
+    background: Rectangle {
+        color: Theme.surface
+        border.color: Theme.line
+        radius: 4
+    }
+
+    function showMask() {
+        const defaults = api.textMaskDefaults();
+        api.clearTextMaskPreview();
+        textInput.text = defaults.text;
+        widthInput.text = String(defaults.width);
+        heightInput.text = String(defaults.height);
+        sizeInput.text = "";
+        const index = fontInput.indexOfValue(defaults.font_path);
+        fontInput.currentIndex = index >= 0 ? index : (fontInput.count > 0 ? 0 : -1);
+        open();
+        textInput.forceActiveFocus();
+    }
+    onClosed: api.clearTextMaskPreview()
+
+    Connections {
+        target: dialog.api
+        function onTextMaskChanged() {
+            if (dialog.preview.image && sizeInput.text !== "")
+                sizeInput.text = String(dialog.preview.fontSize);
+        }
+    }
+
+    contentItem: ColumnLayout {
+        spacing: 8
+        Label {
+            text: "文字蒙版"
+            font.pixelSize: Theme.sectionSize
+            font.bold: true
+            color: Theme.green
+        }
+        FieldLabel {
+            text: "文字"
+        }
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 62
+            TextArea {
+                id: textInput
+                objectName: "textMaskText"
+                enabled: !dialog.busy
+                Accessible.name: "文字"
+                wrapMode: TextEdit.Wrap
+                color: Theme.ink
+                font.pixelSize: Theme.textSize
+                onTextChanged: dialog.api.clearTextMaskPreview()
+                background: Rectangle {
+                    color: Theme.paper
+                    border.color: textInput.activeFocus ? Theme.green : Theme.border
+                    radius: 4
+                }
+            }
+        }
+        FieldLabel {
+            text: "蒙版字体"
+        }
+        ComboField {
+            id: fontInput
+            objectName: "textMaskFont"
+            Layout.fillWidth: true
+            enabled: !dialog.busy
+            Accessible.name: "蒙版字体"
+            model: dialog.api.cloud.fonts
+            textRole: "name"
+            valueRole: "path"
+            onActivated: dialog.api.clearTextMaskPreview()
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            enabled: !dialog.busy
+            ColumnLayout {
+                Layout.fillWidth: true
+                FieldLabel { text: "宽度（px）" }
+                InputField {
+                    id: widthInput
+                    objectName: "textMaskWidth"
+                    Layout.fillWidth: true
+                    Accessible.name: "宽度（px）"
+                    inputMethodHints: Qt.ImhDigitsOnly
+                    validator: IntValidator { bottom: 1; top: 65535 }
+                    onTextEdited: dialog.api.clearTextMaskPreview()
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                FieldLabel { text: "高度（px）" }
+                InputField {
+                    id: heightInput
+                    objectName: "textMaskHeight"
+                    Layout.fillWidth: true
+                    Accessible.name: "高度（px）"
+                    inputMethodHints: Qt.ImhDigitsOnly
+                    validator: IntValidator { bottom: 1; top: 65535 }
+                    onTextEdited: dialog.api.clearTextMaskPreview()
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                FieldLabel { text: "字号（px）" }
+                InputField {
+                    id: sizeInput
+                    objectName: "textMaskSize"
+                    Layout.fillWidth: true
+                    Accessible.name: "字号（px）"
+                    placeholderText: "自动贴合"
+                    inputMethodHints: Qt.ImhDigitsOnly
+                    validator: IntValidator { bottom: 1; top: 65535 }
+                    onTextEdited: dialog.api.clearTextMaskPreview()
+                }
+            }
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredHeight: 200
+            Layout.minimumHeight: 1
+            visible: !!dialog.preview.image
+            color: Theme.hover
+            border.color: Theme.line
+            Image {
+                objectName: "textMaskImage"
+                anchors.fill: parent
+                anchors.margins: 4
+                fillMode: Image.PreserveAspectFit
+                cache: false
+                source: dialog.preview.image
+                Accessible.name: "文字蒙版预览"
+            }
+        }
+        Label {
+            visible: !!dialog.preview.image
+            text: "字号 " + dialog.preview.fontSize + " px · 最大 " + dialog.preview.maxFontSize + " px"
+            color: Theme.muted
+            font.pixelSize: Theme.metaSize
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: !!dialog.preview.error
+            text: dialog.preview.error
+            wrapMode: Text.Wrap
+            color: Theme.error
+        }
+        RowLayout {
+            Layout.alignment: Qt.AlignRight
+            ActionButton {
+                text: "取消"
+                enabled: !dialog.busy
+                onClicked: dialog.close()
+            }
+            ActionButton {
+                objectName: "renderTextMask"
+                text: dialog.busy ? "正在预览…" : "预览"
+                enabled: !dialog.busy && !!textInput.text.trim() && !!fontInput.currentValue
+                         && widthInput.acceptableInput && heightInput.acceptableInput
+                         && (sizeInput.text === "" || sizeInput.acceptableInput)
+                onClicked: dialog.api.previewTextMask(textInput.text, fontInput.currentValue,
+                                                       Number(widthInput.text), Number(heightInput.text),
+                                                       Number(sizeInput.text))
+            }
+            ActionButton {
+                objectName: "applyTextMask"
+                primary: true
+                text: "应用蒙版"
+                enabled: !dialog.busy && !!dialog.preview.image
+                onClicked: {
+                    if (dialog.api.applyTextMask())
+                        dialog.close();
+                }
+            }
+        }
+    }
+}

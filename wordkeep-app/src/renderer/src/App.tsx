@@ -727,6 +727,10 @@ function Workbench() {
                       onSettings={changeSettings}
                       onFont={() => void chooseFont()}
                       onMask={() => void chooseMask()}
+                      onApplyMask={(value) => {
+                        setMask(value);
+                        setNotice('');
+                      }}
                       onRemoveMask={() => {
                         setMask(null);
                         setNotice('');

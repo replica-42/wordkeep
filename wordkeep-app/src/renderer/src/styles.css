@@ -720,6 +720,53 @@ fieldset {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.text-mask-dialog {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+.text-mask-dialog::backdrop {
+  background: var(--scrim);
+}
+.text-mask-dialog h2 {
+  margin: 0 0 var(--space-2);
+}
+.text-mask-fields {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.text-mask-dimensions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.text-mask-preview {
+  display: grid;
+  place-items: center;
+  margin-top: var(--space-2);
+  padding: var(--space-1);
+  background: var(--hover);
+  border: 1px solid var(--line);
+}
+.text-mask-image {
+  display: block;
+  max-width: 100%;
+  max-height: min(28vh, 250px);
+}
+.text-mask-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
 .generate-action {
   display: flex;
   align-items: center;

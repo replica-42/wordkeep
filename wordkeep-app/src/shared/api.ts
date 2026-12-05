@@ -48,8 +48,23 @@ export interface CloudSettings {
 export interface MaskImage {
   name: string;
   base64: string;
+  mimeType: string;
   width: number;
   height: number;
+}
+export interface TextMaskSettings {
+  text: string;
+  font_path: string;
+  width: number;
+  height: number;
+  font_size?: number | null;
+}
+export interface TextMaskPreview {
+  png_base64: string;
+  width: number;
+  height: number;
+  font_size: number;
+  max_font_size: number;
 }
 export interface CloudImage {
   png_base64: string;
@@ -102,6 +117,7 @@ export interface DesktopAPI {
   ): Promise<Reply<CloudImage>>;
   chooseFont(): Promise<Reply<FontOption | null>>;
   chooseMask(): Promise<Reply<MaskImage | null>>;
+  previewTextMask(settings: TextMaskSettings): Promise<Reply<TextMaskPreview>>;
   saveImage(): Promise<Reply<string | null>>;
   readSettings(): Promise<Reply<AnalysisSettings>>;
   saveSettings(settings: AnalysisSettings): Promise<Reply<SavedSettings>>;

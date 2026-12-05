@@ -12,12 +12,13 @@ from types import MappingProxyType
 
 import numpy as np
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 from wordcloud import WordCloud
 from wordcloud.wordcloud import FONT_PATH
 
 from wordkeep_backend import (
     WordCloudConfig,
+    generate_text_mask,
     generate_wordcloud,
     list_colormaps,
     list_system_fonts,
@@ -125,6 +126,44 @@ def test_mask_bytes_set_dimensions_and_exclude_white_or_transparent_pixels(
         assert np.all(pixels[:40] == 255)
         assert np.all(pixels[320:] == 255)
         assert np.any(pixels[40:320, 200:680] != 255)
+
+
+@pytest.mark.parametrize("width,height", [(600, 800), (1000, 240)])
+def test_text_mask_maximum_size_is_centered_and_fits(config, width, height):
+    result = generate_text_mask("WORDKEEP", config.font_path, width, height)
+    with Image.open(BytesIO(result.png)) as image:
+        assert image.size == (width, height)
+        bounds = ImageOps.invert(image.convert("L")).getbbox()
+    assert bounds is not None
+    left, top, right, bottom = bounds
+    assert abs(left - (width - right)) <= 1
+    assert abs(top - (height - bottom)) <= 1
+    assert min(width - (right - left), height - (bottom - top)) <= len("WORDKEEP")
+    assert result.font_size == result.max_font_size
+
+
+def test_smaller_multiline_text_mask_can_be_used_without_a_file(config):
+    text = "WORD\nKEEP"
+    maximum = generate_text_mask(text, config.font_path, 420, 380)
+    smaller = generate_text_mask(
+        text, config.font_path, 420, 380, font_size=maximum.font_size // 2
+    )
+    assert smaller.font_size == maximum.font_size // 2
+    assert smaller.max_font_size == maximum.font_size
+    oversized = generate_text_mask(
+        text, config.font_path, 420, 380, font_size=maximum.font_size + 1
+    )
+    assert oversized == maximum
+    image = generate_wordcloud({"coffee": 4, "library": 3}, config, mask=smaller.png)
+    assert (image.width, image.height) == (420, 380)
+    with (
+        Image.open(BytesIO(smaller.png)) as mask,
+        Image.open(BytesIO(image.png)) as cloud,
+    ):
+        allowed = np.asarray(mask.convert("L")) == 0
+        drawn = np.any(np.asarray(cloud) != 255, axis=-1)
+    assert drawn.any()
+    assert not (drawn & ~allowed).any()
 
 
 def test_max_words_uses_counts_and_a_stable_tie_order(config):

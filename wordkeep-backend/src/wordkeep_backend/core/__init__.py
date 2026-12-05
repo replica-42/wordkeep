@@ -15,6 +15,7 @@ from wordkeep_backend.core.config import (
     load_wordcloud_config,
 )
 from wordkeep_backend.core.inference import AnalysisRunner
+from wordkeep_backend.core.text_mask import TextMaskResult, generate_text_mask
 from wordkeep_backend.core.wordlists import load_word_list
 
 __all__ = [
@@ -25,8 +26,10 @@ __all__ = [
     "SystemFont",
     "Term",
     "TextAnalyzer",
+    "TextMaskResult",
     "WordCloudConfig",
     "WordCloudResult",
+    "generate_text_mask",
     "generate_wordcloud",
     "list_colormaps",
     "list_system_fonts",

@@ -1,5 +1,6 @@
 """Cloud parameters and image options shared by the controller and QML."""
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtGui import QImageReader
@@ -14,6 +15,28 @@ CHINESE_FONT_NAMES = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class MaskImage:
+    name: str
+    width: int
+    height: int
+    source: Path | bytes
+
+    @classmethod
+    def from_file(cls, path: Path) -> MaskImage:
+        size = QImageReader(str(path)).size()
+        if size.isEmpty() or max(size.width(), size.height()) > 65_535:
+            raise ValueError(
+                "无法读取蒙版尺寸，请选择有效的 PNG、JPEG、BMP 或 WebP 图片。"
+            )
+        return cls(path.name, size.width(), size.height(), path)
+
+    def read_bytes(self) -> bytes:
+        return (
+            self.source.read_bytes() if isinstance(self.source, Path) else self.source
+        )
+
+
 class CloudOptions:
     def __init__(self) -> None:
         self.fonts: list[dict[str, str]] = []
@@ -24,8 +47,7 @@ class CloudOptions:
         self.height = 1080
         self.words = 400
         self.scale = 1.0
-        self.mask: Path | None = None
-        self.mask_size = (0, 0)
+        self.mask: MaskImage | None = None
 
     def load_resources(
         self, fonts: tuple[SystemFont, ...], colormaps: tuple[str, ...]
@@ -52,15 +74,14 @@ class CloudOptions:
             self.fonts.append(dict(name=name, path=str(path)))
 
     def set_mask(self, path: Path) -> None:
-        size = QImageReader(str(path)).size()
-        if size.isEmpty() or max(size.width(), size.height()) > 65_535:
-            raise ValueError(
-                "无法读取蒙版尺寸，请选择有效的 PNG、JPEG、BMP 或 WebP 图片。"
-            )
-        self.mask, self.mask_size = path, (size.width(), size.height())
+        self.mask = MaskImage.from_file(path)
 
     def canvas(self) -> tuple[int, int]:
-        return self.mask_size if self.mask is not None else (self.width, self.height)
+        return (
+            (self.mask.width, self.mask.height)
+            if self.mask
+            else (self.width, self.height)
+        )
 
     def config(self) -> WordCloudConfig:
         if not self.font:

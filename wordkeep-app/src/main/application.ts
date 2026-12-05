@@ -16,6 +16,8 @@ import type {
   PaneLayout,
   RuntimeSettings,
   SavedSettings,
+  TextMaskPreview,
+  TextMaskSettings,
   WordListKind,
   WordLists,
 } from '../shared/api';
@@ -293,16 +295,33 @@ export class Application {
     return { name: basename(path), path };
   }
 
+  private hasFont(path: string): boolean {
+    return (
+      this.fonts.some((font) => font.path === path) ||
+      this.customFonts.has(path)
+    );
+  }
+
+  async previewTextMask(settings: TextMaskSettings): Promise<TextMaskPreview> {
+    if (!this.hasFont(settings.font_path))
+      throw new Error('请选择系统字体或导入字体文件。');
+    return this.task(async (assertActive) => {
+      const preview = await this.worker.request<TextMaskPreview>(
+        'wordcloud.text_mask',
+        settings,
+      );
+      assertActive();
+      return preview;
+    });
+  }
+
   async generate(
     settings: CloudSettings,
     mask: MaskImage | null,
   ): Promise<CloudImage> {
     const analysis = this.analysis;
     if (!analysis) throw new Error('请先完成词频分析。');
-    if (
-      !this.fonts.some((font) => font.path === settings.font_path) &&
-      !this.customFonts.has(settings.font_path)
-    )
+    if (!this.hasFont(settings.font_path))
       throw new Error('请选择系统字体或导入字体文件。');
     return this.task(async (assertActive) => {
       await this.initialize();

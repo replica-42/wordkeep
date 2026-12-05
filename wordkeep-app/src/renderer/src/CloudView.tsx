@@ -8,6 +8,7 @@ import type {
 } from '../../shared/api';
 import { settingsError } from './model';
 import { SplitPane } from './SplitPane';
+import { TextMaskDialog } from './TextMaskDialog';
 
 interface Props {
   options: Bootstrap;
@@ -22,6 +23,7 @@ interface Props {
   onSettings(settings: CloudSettings): void;
   onFont(): void;
   onMask(): void;
+  onApplyMask(mask: MaskImage): void;
   onRemoveMask(): void;
   onGenerate(): void;
   onExport(): void;
@@ -39,22 +41,39 @@ export function CloudView({
   onSettings,
   onFont,
   onMask,
+  onApplyMask,
   onRemoveMask,
   onGenerate,
   onExport,
 }: Props) {
   const [zoom, setZoom] = useState('fit');
+  const [textMaskOpen, setTextMaskOpen] = useState(false);
   const canvasWidth = mask?.width ?? settings.width;
   const canvasHeight = mask?.height ?? settings.height;
   const error = settingsError(settings);
   const outputWidth = Math.floor(canvasWidth * settings.scale);
   const outputHeight = Math.floor(canvasHeight * settings.scale);
+  const previewSource = image
+    ? `data:image/png;base64,${image.png_base64}`
+    : mask && `data:${mask.mimeType};base64,${mask.base64}`;
+  const previewWidth = image?.width ?? mask?.width;
+  const previewHeight = image?.height ?? mask?.height;
   const numeric = (
     key: 'width' | 'height' | 'max_words' | 'scale',
     value: number,
   ) => onSettings({ ...settings, [key]: value });
   return (
     <section className="cloud-view" aria-label="调整和导出词云">
+      {textMaskOpen && (
+        <TextMaskDialog
+          fonts={options.fonts}
+          fontPath={settings.font_path}
+          width={canvasWidth}
+          height={canvasHeight}
+          onApply={onApplyMask}
+          onClose={() => setTextMaskOpen(false)}
+        />
+      )}
       <SplitPane
         name="cloud"
         defaultSecondSize={240}
@@ -82,15 +101,15 @@ export function CloudView({
             <div
               className={`cloud-stage ${zoom === 'fit' ? 'fit' : 'actual-size'}`}
             >
-              {image ? (
+              {previewSource ? (
                 <img
-                  className={stale ? 'stale-image' : ''}
-                  src={`data:image/png;base64,${image.png_base64}`}
-                  alt="根据博文词频生成的词云"
+                  className={image && stale ? 'stale-image' : undefined}
+                  src={previewSource}
+                  alt={image ? '根据博文词频生成的词云' : '词云蒙版预览'}
                   style={
-                    zoom === 'fit'
+                    zoom === 'fit' || previewWidth === undefined
                       ? undefined
-                      : { width: `${(image.width * Number(zoom)) / 100}px` }
+                      : { width: `${(previewWidth * Number(zoom)) / 100}px` }
                   }
                 />
               ) : (
@@ -99,14 +118,15 @@ export function CloudView({
                 </div>
               )}
             </div>
-            {image && (
+            {previewSource && (
               <div className="preview-caption">
                 <span>
-                  {stale && '预览待更新 · '}
-                  {image.rendered_words.length.toLocaleString()} 个词
+                  {image
+                    ? `${stale ? '预览待更新 · ' : ''}${image.rendered_words.length.toLocaleString()} 个词`
+                    : '蒙版预览'}
                 </span>
                 <span>
-                  {image.width} × {image.height} px
+                  {previewWidth} × {previewHeight} px
                 </span>
               </div>
             )}
@@ -187,6 +207,13 @@ export function CloudView({
                       aria-label={mask ? '更换蒙版…' : '选择图片…'}
                     >
                       {mask?.name ?? '选择图片…'}
+                    </button>
+                    <button
+                      type="button"
+                      className="compact"
+                      onClick={() => setTextMaskOpen(true)}
+                    >
+                      文字蒙版…
                     </button>
                     {mask && (
                       <button

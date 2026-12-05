@@ -70,7 +70,7 @@ const preferences: AnalysisSettings = {
   min_occurrences: 2,
 };
 const api = {
-  bootstrap: vi.fn(() =>
+  bootstrap: vi.fn<DesktopAPI['bootstrap']>(() =>
     success({
       fonts: [{ name: '苹方', path: '/fonts/pingfang.ttc' }],
       colormaps: ['ocean', 'viridis'],
@@ -128,7 +128,16 @@ const api = {
     }),
   ),
   chooseFont: vi.fn(() => success(null)),
-  chooseMask: vi.fn(() => success(null)),
+  chooseMask: vi.fn<DesktopAPI['chooseMask']>(() => success(null)),
+  previewTextMask: vi.fn<DesktopAPI['previewTextMask']>(() =>
+    success({
+      png_base64: 'bWFzaw==',
+      width: 420,
+      height: 380,
+      font_size: 100,
+      max_font_size: 200,
+    }),
+  ),
   saveImage: vi.fn(() => success('/tmp/wordcloud.png')),
   readSettings: vi.fn(() => success(preferences)),
   saveSettings: vi.fn((analysis: AnalysisSettings) =>
@@ -208,6 +217,88 @@ async function generate() {
   await screen.findByRole('img', { name: '根据博文词频生成的词云' });
   return user;
 }
+it('预览文字蒙版、调整字号并将同一份内存图片用于词云', async () => {
+  const user = await importAndAnalyze();
+  await user.selectOptions(
+    screen.getByLabelText('字体'),
+    '/fonts/pingfang.ttc',
+  );
+  await user.click(screen.getByRole('button', { name: '文字蒙版…' }));
+  const editor = within(screen.getByRole('dialog', { name: '文字蒙版' }));
+  await user.type(editor.getByLabelText('文字'), '拾言');
+  const width = editor.getByLabelText('宽度（px）');
+  const height = editor.getByLabelText('高度（px）');
+  await user.clear(width);
+  await user.type(width, '420');
+  await user.clear(height);
+  await user.type(height, '380');
+  await user.click(editor.getByRole('button', { name: '预览' }));
+  expect((await editor.findByRole('img')).getAttribute('src')).toBe(
+    'data:image/png;base64,bWFzaw==',
+  );
+  const size = editor.getByLabelText('字号（px）');
+  await user.type(size, '100');
+  const apply = editor.getByRole<HTMLButtonElement>('button', {
+    name: '应用蒙版',
+  });
+  expect(apply.disabled).toBe(true);
+  await user.click(editor.getByRole('button', { name: '预览' }));
+  await editor.findByText('字号 100 px · 最大 200 px');
+  expect(api.previewTextMask).toHaveBeenLastCalledWith({
+    text: '拾言',
+    font_path: '/fonts/pingfang.ttc',
+    width: 420,
+    height: 380,
+    font_size: 100,
+  });
+  await user.click(apply);
+  expect(screen.queryByRole('dialog', { name: '文字蒙版' })).toBeNull();
+  expect(screen.getByRole('button', { name: '更换蒙版…' }).textContent).toBe(
+    '文字蒙版',
+  );
+  expect(
+    screen.getByRole('img', { name: '词云蒙版预览' }).getAttribute('src'),
+  ).toBe('data:image/png;base64,bWFzaw==');
+  await user.click(
+    screen
+      .getAllByRole('button', { name: '生成词云' })
+      .find((button) => button.className === 'primary') as HTMLElement,
+  );
+  expect(api.generate).toHaveBeenCalledWith(
+    expect.objectContaining({ font_path: '/fonts/pingfang.ttc' }),
+    {
+      name: '文字蒙版',
+      base64: 'bWFzaw==',
+      mimeType: 'image/png',
+      width: 420,
+      height: 380,
+    },
+  );
+  await screen.findByRole('img', { name: '根据博文词频生成的词云' });
+  expect(screen.queryByRole('img', { name: '词云蒙版预览' })).toBeNull();
+});
+it('未生成词云时显示导入的图片蒙版，移除后恢复空画布', async () => {
+  api.chooseMask.mockResolvedValueOnce({
+    ok: true,
+    value: {
+      name: 'mask.jpg',
+      base64: 'bWFzaw==',
+      mimeType: 'image/jpeg',
+      width: 800,
+      height: 450,
+    },
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: '选择图片…' }));
+  const image = await screen.findByRole('img', { name: '词云蒙版预览' });
+  expect(image.getAttribute('src')).toBe('data:image/jpeg;base64,bWFzaw==');
+  await user.selectOptions(screen.getByLabelText('预览缩放'), '50');
+  expect(image.style.width).toBe('400px');
+  await user.click(screen.getByRole('button', { name: '移除蒙版' }));
+  expect(screen.queryByRole('img', { name: '词云蒙版预览' })).toBeNull();
+  expect(screen.getByText('暂无词云')).toBeTruthy();
+});
 it('完整流程：导入、对照词频原文、选择字体、生成与导出', async () => {
   const user = await generate();
   expect(api.analyze).toHaveBeenCalledWith({

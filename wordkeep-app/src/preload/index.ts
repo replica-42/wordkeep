@@ -12,6 +12,8 @@ const api: DesktopAPI = {
     ipcRenderer.invoke('cloud:generate', settings, mask),
   chooseFont: () => ipcRenderer.invoke('font:choose'),
   chooseMask: () => ipcRenderer.invoke('mask:choose'),
+  previewTextMask: (settings) =>
+    ipcRenderer.invoke('mask:text-preview', settings),
   saveImage: () => ipcRenderer.invoke('cloud:save'),
   readSettings: () => ipcRenderer.invoke('settings:read'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
