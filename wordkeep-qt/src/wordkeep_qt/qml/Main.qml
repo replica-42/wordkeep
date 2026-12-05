@@ -260,7 +260,7 @@ ApplicationWindow {
         onActivated: root.close()
     }
     Shortcut {
-        sequence: StandardKey.Quit
+        sequences: [StandardKey.Quit]
         enabled: root.macDesktop
         onActivated: Qt.quit()
     }
