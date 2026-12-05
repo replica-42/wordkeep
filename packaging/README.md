@@ -41,6 +41,8 @@ licenses/                Electron 与 JavaScript 依赖许可
 
 个人词典和停用词由应用在用户目录创建，或由用户选择已有文件。
 用户目录为 macOS 的 `~/Library/Application Support/Wordkeep/`，或 Windows 的 `%APPDATA%\Wordkeep\`。
+两版在用户目录的 `workspace/` 中共用上次的词云设置、蒙版设置和分析日期。
+文字蒙版保存文字和渲染参数，重启后在内存中重新生成；图片蒙版保存所选文件的路径。
 卸载会删除应用与用户目录；外部词表、字体、博文和导出图片保留。
 macOS 使用应用菜单中的卸载命令，Windows 使用系统卸载程序。
 

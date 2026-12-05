@@ -22,6 +22,7 @@ import type {
   RuntimeSettings,
   TextMaskSettings,
   WordListKind,
+  WorkspaceHistory,
 } from '../shared/api';
 import { APP_NAME, PROFILE_NAME } from '../shared/brand';
 import { Application } from './application';
@@ -54,6 +55,7 @@ process.on('unhandledRejection', (error) =>
   logger.write('ERROR', 'Unhandled rejection', error),
 );
 let window: BrowserWindow | null = null;
+let windowClosing: Promise<void> | undefined;
 let application: Application;
 let documentName = '';
 let documentPath = '';
@@ -158,7 +160,32 @@ function registerInterface(): void {
       window?.setRepresentedFilename(open ? '' : documentPath);
     return null;
   });
-  handle('app:bootstrap', () => application.bootstrap());
+  handle('app:bootstrap', async () => {
+    const options = await application.bootstrap();
+    const saved = options.workspace?.mask;
+    let mask: MaskImage | null = null;
+    try {
+      if (saved?.kind === 'file') mask = await readMask(saved.path);
+      if (saved?.kind === 'text') {
+        const image = await application.previewTextMask(saved.settings);
+        mask = {
+          name: '文字蒙版',
+          base64: image.png_base64,
+          mimeType: 'image/png',
+          width: image.width,
+          height: image.height,
+        };
+      }
+    } catch (error) {
+      logger.write('WARNING', '无法恢复上一次的蒙版', error);
+    }
+    return { ...options, mask };
+  });
+  handle('workspace:save', (changes: WorkspaceHistory) => {
+    if (changes.mask?.kind === 'file')
+      throw new Error('请选择要保存的蒙版图片。');
+    return application.saveWorkspace(changes);
+  });
   handle('app:uninstall', async () => {
     await uninstallMac(() => application.shutdown());
     return null;
@@ -201,7 +228,9 @@ function registerInterface(): void {
   handle('mask:choose', async (): Promise<MaskImage | null> => {
     const path = await chooseFile('选择蒙版图片', Object.keys(maskMimeTypes));
     if (!path) return null;
-    return readMask(path);
+    const mask = await readMask(path);
+    await application.saveWorkspace({ mask: { kind: 'file', path } });
+    return mask;
   });
   handle('cloud:save', () => {
     if (!window) return null;
@@ -248,8 +277,8 @@ function registerInterface(): void {
   handle('words:save', (kind: WordListKind, text: string) =>
     application.saveWordList(kind, text),
   );
-  handle('app:cancel', () => {
-    application.cancel();
+  handle('app:cancel', async () => {
+    await application.cancelAfterWorkspaceWrites();
     return null;
   });
 }
@@ -332,7 +361,11 @@ function createWindow(): void {
   current.once('ready-to-show', () => current.show());
   current.on('closed', () => {
     window = null;
-    application.cancel();
+    windowClosing = application
+      .shutdown()
+      .catch((error) =>
+        logger.write('ERROR', 'Backend shutdown failed', error),
+      );
   });
   current.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   current.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -371,8 +404,9 @@ void app
     }
     registerInterface();
     createWindow();
-    app.on('activate', () => {
-      if (!window) createWindow();
+    app.on('activate', async () => {
+      await windowClosing;
+      if (!window && !quitting) createWindow();
     });
   })
   .catch((error) => {

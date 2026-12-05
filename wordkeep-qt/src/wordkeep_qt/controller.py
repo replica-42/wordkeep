@@ -1,5 +1,6 @@
 """Connect the QML workbench to import, analysis, cloud export and settings."""
 
+import logging
 from collections.abc import Callable
 from concurrent.futures import CancelledError
 from datetime import date
@@ -35,6 +36,7 @@ from wordkeep_backend import (
     load_word_list,
 )
 from wordkeep_backend.core.analysis import AnalysisProgressCallback
+from wordkeep_backend.core.workspace import WorkspaceStore
 
 from .annual import (
     Selection,
@@ -50,6 +52,8 @@ from .review import sources
 from .settings import Preferences, SettingsSession
 from .tables import DetailModels
 from .tasks import Job
+
+logger = logging.getLogger(__name__)
 
 
 class Images(QQuickImageProvider):
@@ -83,6 +87,8 @@ class Workbench(QObject):
     ) -> None:
         super().__init__()
         self.preferences = preferences
+        self.workspace_store = WorkspaceStore(preferences.profile)
+        self._workspace = self.workspace_store.read()
         self._settings = SettingsSession(preferences, self, can_uninstall=can_uninstall)
         self._settings.closed.connect(self._leave_settings)
         self._settings.quitRequested.connect(self._quit_after_settings)
@@ -101,7 +107,11 @@ class Workbench(QObject):
         self.in_settings = False
         self.status = self.error = self.filename = self.file_hint = ""
         self.document_path = ""
-        self.start = self.end = ""
+        remembered_range = self._workspace.get("analysis_range")
+        self.start = (
+            remembered_range["from"] if isinstance(remembered_range, dict) else ""
+        )
+        self.end = remembered_range["to"] if isinstance(remembered_range, dict) else ""
         self.bounds: tuple[date, date] | None = None
         self.posts: tuple[BlogPost, ...] = ()
         self.visible: tuple[BlogPost, ...] = ()
@@ -119,12 +129,22 @@ class Workbench(QObject):
         self.keywords = keyword_layout(())
         self.keyword: Term | None = None
         self.options = CloudOptions()
+        remembered_cloud = self._workspace.get("cloud")
+        if isinstance(remembered_cloud, dict):
+            self.options.restore(remembered_cloud)
+        remembered_text = self._workspace.get("text_mask")
+        if isinstance(remembered_text, dict):
+            path = Path(remembered_text["font_path"])
+            if path.is_file():
+                self.options.add_font(path.stem, path)
+        self._cloud_zoom = self._workspace.get("cloud_zoom", "fit")
         self.images = Images()
         self.output: WordCloudResult | None = None
         self.output_spec: tuple[WordCloudConfig, MaskImage | None] | None = None
         self.image_version = 0
         self._mask_version = 0
         self._text_mask: TextMaskResult | None = None
+        self._text_mask_recipe: dict | None = None
         self._text_mask_version = 0
         self._text_mask_error = ""
         self.share_version = 0
@@ -276,6 +296,7 @@ class Workbench(QObject):
             colormap=options.colormap,
             words=options.words,
             scale=options.scale,
+            zoom=self._cloud_zoom,
             mask=mask.name if mask else "",
             maskImage=mask_image,
             target=f"输出 {target_width} × {target_height} px",
@@ -305,7 +326,16 @@ class Workbench(QObject):
 
     @Slot()
     def load_resources(self) -> None:
-        self.resources = Job(lambda *_: (list_system_fonts(), list_colormaps()))
+        mask_version = self._mask_version
+        saved = self._workspace.get("mask")
+        self.resources = Job(
+            lambda *_: (
+                list_system_fonts(),
+                list_colormaps(),
+                mask_version,
+                self._restore_mask(saved),
+            )
+        )
         self.resources.signals.finished.connect(self._resources_loaded)
         self.pool.start(self.resources)
 
@@ -315,11 +345,39 @@ class Workbench(QObject):
         if self.closing:
             self._complete_close()
         elif result is not None:
-            fonts, colormaps = result
+            fonts, colormaps, mask_version, mask = result
             self.options.load_resources(fonts, colormaps)
+            if mask is not None and mask_version == self._mask_version:
+                self.options.mask = mask
+                if isinstance(mask.source, bytes):
+                    self.images.frames["mask"] = QImage.fromData(mask.source, "PNG")
             self.cloudChanged.emit()
         else:
             self._error(f"无法读取系统字体，可选择字体文件。{error}")
+
+    @staticmethod
+    def _restore_mask(saved: object) -> MaskImage | None:
+        if not isinstance(saved, dict):
+            return None
+        try:
+            if saved["kind"] == "file":
+                return MaskImage.from_file(Path(saved["path"]))
+            settings = {
+                **saved["settings"],
+                "font_path": Path(saved["settings"]["font_path"]),
+            }
+            image = generate_text_mask(**settings)
+            return MaskImage("文字蒙版", image.width, image.height, image.png)
+        except (OSError, ValueError) as error:
+            logger.warning("Cannot restore the last mask: %s", error)
+            return None
+
+    def _remember(self, **changes: object) -> None:
+        try:
+            self.workspace_store.save(changes)
+            self._workspace.update(changes)
+        except (OSError, ValueError) as error:
+            self._error(f"无法保存工作区设置：{error}")
 
     def _error(self, message: str) -> None:
         self.error = message
@@ -406,7 +464,14 @@ class Workbench(QObject):
             self.document_path = str(path)
             self.filename, self.file_hint = path.name, f"{path} · {size:,} 字节"
             first, last = min(p.day for p in self.posts), max(p.day for p in self.posts)
-            self.start, self.end = str(first), str(last)
+            remembered = self._workspace.get("analysis_range")
+            if isinstance(remembered, dict) and any(
+                remembered["from"] <= p.day.isoformat() <= remembered["to"]
+                for p in self.posts
+            ):
+                self.start, self.end = remembered["from"], remembered["to"]
+            else:
+                self.start, self.end = str(first), str(last)
             self.details.set_result(None, ())
             self.analysis_bounds = None
             self._set_output(None)
@@ -433,6 +498,7 @@ class Workbench(QObject):
         if self.job is None and (start, end) != (self.start, self.end):
             self.start, self.end = start.strip(), end.strip()
             self._filter_posts()
+            self._remember_range()
             self.changed.emit()
             self.cloudChanged.emit()
 
@@ -450,6 +516,13 @@ class Workbench(QObject):
             if self.bounds and self.bounds[0] <= p.day <= self.bounds[1]
         )
         self.clearSelection()
+
+    def _remember_range(self) -> None:
+        if self.bounds:
+            first, last = self.bounds
+            selected = {"from": first.isoformat(), "to": last.isoformat()}
+            if selected != self._workspace.get("analysis_range"):
+                self._remember(analysis_range=selected)
 
     def _post_status(self) -> None:
         self.status = f"{len(self.details.posts.rows):,} 篇博文" if self.posts else ""
@@ -553,6 +626,7 @@ class Workbench(QObject):
     @Slot()
     def analyze(self) -> None:
         if self.visible and not self.job:
+            self._remember_range()
             self._analyze(self.visible, annual=False)
 
     def _maybe_annual(self) -> None:
@@ -627,6 +701,14 @@ class Workbench(QObject):
             elif key == "scale":
                 value = float(value)
             setattr(self.options, key, value)
+            self._remember(cloud=self.options.remembered())
+            self.cloudChanged.emit()
+
+    @Slot(str)
+    def setCloudZoom(self, zoom: str) -> None:
+        if zoom != self._cloud_zoom:
+            self._cloud_zoom = zoom
+            self._remember(cloud_zoom=zoom)
             self.cloudChanged.emit()
 
     @Slot(QUrl)
@@ -635,6 +717,7 @@ class Workbench(QObject):
             path = Path(url.toLocalFile())
             self.options.add_font(path.stem, path)
             self.options.font = str(path)
+            self._remember(cloud=self.options.remembered())
             self.cloudChanged.emit()
 
     @Slot(QUrl)
@@ -646,6 +729,7 @@ class Workbench(QObject):
                 self._error(str(error))
             else:
                 self._mask_version += 1
+                self._remember(mask={"kind": "file", "path": url.toLocalFile()})
                 self.images.frames.pop("mask", None)
                 self.cloudChanged.emit()
 
@@ -653,6 +737,7 @@ class Workbench(QObject):
     def removeMask(self) -> None:
         self.options.mask = None
         self._mask_version += 1
+        self._remember(mask=None)
         self.images.frames.pop("mask", None)
         self.cloudChanged.emit()
 
@@ -672,6 +757,7 @@ class Workbench(QObject):
     def clearTextMaskPreview(self) -> None:
         if self._text_mask is not None or self._text_mask_error:
             self._text_mask = None
+            self._text_mask_recipe = None
             self._text_mask_error = ""
             self.images.frames.pop("text-mask", None)
             self.textMaskChanged.emit()
@@ -679,13 +765,29 @@ class Workbench(QObject):
     @Slot(result="QVariantMap")
     def textMaskDefaults(self) -> dict:
         width, height = self.options.canvas()
-        return dict(
+        saved = self._workspace.get("text_mask")
+        defaults = dict(
             text="",
             font_path=self.options.font,
             width=width,
             height=height,
             font_size=None,
         )
+        return {**defaults, **saved} if isinstance(saved, dict) else defaults
+
+    @Slot(str, str, int, int, int)
+    def rememberTextMask(
+        self, text: str, font_path: str, width: int, height: int, font_size: int
+    ) -> None:
+        settings = dict(
+            text=text,
+            font_path=font_path,
+            width=width,
+            height=height,
+            font_size=font_size or None,
+        )
+        if settings != self._workspace.get("text_mask"):
+            self._remember(text_mask=settings)
 
     @Slot(str, str, int, int, int)
     def previewTextMask(
@@ -694,6 +796,7 @@ class Workbench(QObject):
         if self.job or self.closing:
             return
         self.clearTextMaskPreview()
+        self.rememberTextMask(text, font_path, width, height, font_size)
 
         def render(
             _: Event, _progress: AnalysisProgressCallback
@@ -711,6 +814,15 @@ class Workbench(QObject):
                 self._post_status()
             else:
                 self._text_mask = result
+                self._text_mask_recipe = dict(
+                    text=text,
+                    font_path=font_path,
+                    width=width,
+                    height=height,
+                    font_size=result.font_size if font_size else None,
+                )
+                if self._text_mask_recipe != self._workspace.get("text_mask"):
+                    self._remember(text_mask=self._text_mask_recipe)
                 self._text_mask_version += 1
                 self.images.frames["text-mask"] = QImage.fromData(result.png, "PNG")
                 self.status = "文字蒙版已预览"
@@ -721,12 +833,14 @@ class Workbench(QObject):
     @Slot(result=bool)
     def applyTextMask(self) -> bool:
         preview = self._text_mask
-        if preview is None or self.job or self.closing:
+        recipe = self._text_mask_recipe
+        if preview is None or recipe is None or self.job or self.closing:
             return False
         self.options.mask = MaskImage(
             "文字蒙版", preview.width, preview.height, preview.png
         )
         self._mask_version += 1
+        self._remember(mask={"kind": "text", "settings": recipe})
         self.images.frames["mask"] = self.images.frames["text-mask"]
         self.clearTextMaskPreview()
         self.status = "文字蒙版已应用"

@@ -193,6 +193,85 @@ class QmlTest(TestCase):
                     .startswith("image://wordkeep/cloud/")
                 )
 
+    def test_reopened_window_restores_workspace_history(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            preferences = Preferences(root / "profile")
+            matplotlib = find_spec("matplotlib")
+            font = (
+                Path(matplotlib.origin).parent
+                / "mpl-data/fonts/ttf/DejaVuSans-Bold.ttf"
+            )
+            posts = root / "posts.jsonl"
+            posts.write_text(
+                '{"id":"1","created_at":"2020-01-01","text":"第一天"}\n'
+                '{"id":"2","created_at":"2020-01-02","text":"第二天"}\n',
+                encoding="utf-8",
+            )
+
+            def wait_for_workbench(workbench):
+                deadline = monotonic() + 5
+                while (workbench.job or workbench.resources) and monotonic() < deadline:
+                    self.app.processEvents()
+                    sleep(0.01)
+                self.assertIsNone(workbench.job)
+                self.assertIsNone(workbench.resources)
+
+            with self.open_window(preferences) as (workbench, _):
+                workbench.chooseFont(QUrl.fromLocalFile(str(font)))
+                workbench.setCloud("width", 730)
+                workbench.setCloud("height", 460)
+                workbench.setCloud("words", 25)
+                workbench.setCloud("scale", 1.5)
+                workbench.setCloud("colormap", "viridis")
+                workbench.setCloudZoom("50")
+                workbench.setDates("2020-01-02", "2020-01-02")
+                workbench.previewTextMask("WORDKEEP", str(font), 420, 380, 32)
+                wait_for_workbench(workbench)
+                self.assertTrue(workbench.applyTextMask())
+                workbench.rememberTextMask("未应用的草稿", str(font), 440, 300, 18)
+
+            with self.open_window(Preferences(root / "profile")) as (restored, _):
+                self.assertEqual(
+                    restored.options.remembered(),
+                    {
+                        "font_path": str(font),
+                        "width": 730,
+                        "height": 460,
+                        "max_words": 25,
+                        "scale": 1.5,
+                        "colormap": "viridis",
+                    },
+                )
+                self.assertEqual(restored.cloud["zoom"], "50")
+                self.assertEqual(
+                    restored.textMaskDefaults(),
+                    {
+                        "text": "未应用的草稿",
+                        "font_path": str(font),
+                        "width": 440,
+                        "height": 300,
+                        "font_size": 18,
+                    },
+                )
+                with (
+                    patch("wordkeep_qt.controller.list_system_fonts", return_value=()),
+                    patch(
+                        "wordkeep_qt.controller.list_colormaps",
+                        return_value=("ocean", "viridis"),
+                    ),
+                ):
+                    restored.load_resources()
+                    wait_for_workbench(restored)
+                self.assertEqual(restored.options.canvas(), (420, 380))
+                self.assertIn("mask", restored.images.frames)
+                restored.openPosts(QUrl.fromLocalFile(str(posts)))
+                wait_for_workbench(restored)
+                self.assertEqual(restored.start, "2020-01-02")
+                self.assertEqual(restored.end, "2020-01-02")
+                self.assertEqual([post.post.id for post in restored.visible], ["2"])
+                self.assertFalse(tuple(preferences.profile.rglob("*.png")))
+
     def test_shared_layout_and_legacy_qt_layout(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)

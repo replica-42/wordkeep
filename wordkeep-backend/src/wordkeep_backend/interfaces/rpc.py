@@ -20,6 +20,7 @@ from wordkeep_backend.core import (
     list_colormaps,
     list_system_fonts,
 )
+from wordkeep_backend.core.workspace import WorkspaceStore
 
 logger = logging.getLogger(__name__)
 
@@ -57,18 +58,21 @@ def _valid_id(value: object) -> bool:
 class RpcDispatcher:
     """Manage one analyzer and dispatch application RPC methods."""
 
-    def __init__(self) -> None:
+    def __init__(self, workspace: WorkspaceStore | None = None) -> None:
         self._resource_root: Path | None = None
         self._config: AnalysisConfig | None = None
         self._runner = AnalysisRunner()
         self._cancelled = Event()
         self._analyzer: TextAnalyzer | None = None
         self.analysis_progress: tuple[int, int] | None = None
+        self._workspace = workspace
         self._methods: dict[str, Callable[..., object]] = {
             "initialize": self._initialize,
             "analysis.analyze": self._analyze,
             "wordcloud.generate": self._generate,
             "wordcloud.text_mask": self._text_mask,
+            "workspace.read": self._read_workspace,
+            "workspace.save": self._save_workspace,
             "fonts.list": self._fonts,
             "colormaps.list": self._colormaps,
         }
@@ -255,6 +259,14 @@ class RpcDispatcher:
             "font_size": mask.font_size,
             "max_font_size": mask.max_font_size,
         }
+
+    def _read_workspace(self) -> dict[str, object]:
+        return self._workspace.read() if self._workspace is not None else {}
+
+    def _save_workspace(self, changes: object) -> None:
+        if self._workspace is None:
+            raise ValueError("当前传输未配置工作区目录。")
+        self._workspace.save(_object(changes, "workspace"))
 
     def _fonts(self) -> list[dict[str, str]]:
         return [

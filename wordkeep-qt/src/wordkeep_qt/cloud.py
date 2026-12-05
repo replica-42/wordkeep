@@ -76,6 +76,27 @@ class CloudOptions:
     def set_mask(self, path: Path) -> None:
         self.mask = MaskImage.from_file(path)
 
+    def restore(self, settings: dict) -> None:
+        self.width = settings["width"]
+        self.height = settings["height"]
+        self.words = settings["max_words"]
+        self.scale = settings["scale"]
+        self.colormap = settings["colormap"]
+        path = Path(settings["font_path"])
+        if path.is_file():
+            self.font = str(path)
+            self.add_font(path.stem, path)
+
+    def remembered(self) -> dict:
+        return dict(
+            width=self.width,
+            height=self.height,
+            max_words=self.words,
+            scale=self.scale,
+            colormap=self.colormap,
+            font_path=self.font,
+        )
+
     def canvas(self) -> tuple[int, int]:
         return (
             (self.mask.width, self.mask.height)

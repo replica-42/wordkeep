@@ -66,6 +66,17 @@ export interface TextMaskPreview {
   font_size: number;
   max_font_size: number;
 }
+export type CloudZoom = 'fit' | '100' | '50';
+export type SavedMask =
+  | { kind: 'file'; path: string }
+  | { kind: 'text'; settings: TextMaskSettings };
+export interface WorkspaceHistory {
+  cloud?: CloudSettings;
+  text_mask?: TextMaskSettings;
+  mask?: SavedMask | null;
+  analysis_range?: DateRange;
+  cloud_zoom?: CloudZoom;
+}
 export interface CloudImage {
   png_base64: string;
   width: number;
@@ -102,6 +113,8 @@ export interface Bootstrap {
   colormaps: string[];
   settings: CloudSettings;
   wordLists: WordLists;
+  workspace?: WorkspaceHistory;
+  mask?: MaskImage | null;
 }
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string };
 export interface DesktopAPI {
@@ -118,6 +131,7 @@ export interface DesktopAPI {
   chooseFont(): Promise<Reply<FontOption | null>>;
   chooseMask(): Promise<Reply<MaskImage | null>>;
   previewTextMask(settings: TextMaskSettings): Promise<Reply<TextMaskPreview>>;
+  saveWorkspace(changes: WorkspaceHistory): Promise<Reply<null>>;
   saveImage(): Promise<Reply<string | null>>;
   readSettings(): Promise<Reply<AnalysisSettings>>;
   saveSettings(settings: AnalysisSettings): Promise<Reply<SavedSettings>>;

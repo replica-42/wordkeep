@@ -40,8 +40,11 @@ PaneSplit {
                 id: zoom
                 Layout.preferredWidth: 120
                 model: ["适应窗口", "100%", "50%"]
+                readonly property var values: ["fit", "100", "50"]
+                currentIndex: values.indexOf(pane.cloud.zoom)
                 Accessible.name: "预览缩放"
                 onActivated: {
+                    pane.api.setCloudZoom(values[currentIndex]);
                     stage.contentX = 0;
                     stage.contentY = 0;
                 }

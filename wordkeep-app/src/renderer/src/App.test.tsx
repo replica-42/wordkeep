@@ -138,6 +138,7 @@ const api = {
       max_font_size: 200,
     }),
   ),
+  saveWorkspace: vi.fn<DesktopAPI['saveWorkspace']>(() => success(null)),
   saveImage: vi.fn(() => success('/tmp/wordcloud.png')),
   readSettings: vi.fn(() => success(preferences)),
   saveSettings: vi.fn((analysis: AnalysisSettings) =>
@@ -298,6 +299,87 @@ it('未生成词云时显示导入的图片蒙版，移除后恢复空画布', a
   await user.click(screen.getByRole('button', { name: '移除蒙版' }));
   expect(screen.queryByRole('img', { name: '词云蒙版预览' })).toBeNull();
   expect(screen.getByText('暂无词云')).toBeTruthy();
+});
+it('启动后恢复词云、文字蒙版和上次选择的分析日期', async () => {
+  const original = await api.bootstrap();
+  if (!original.ok) throw new Error(original.error);
+  const cloud = {
+    ...original.value.settings,
+    font_path: '/fonts/pingfang.ttc',
+    width: 750,
+    height: 500,
+    max_words: 18,
+    colormap: 'viridis',
+    scale: 2,
+  };
+  const remembered = {
+    text: '上次的蒙版',
+    font_path: cloud.font_path,
+    width: 420,
+    height: 380,
+    font_size: 100,
+  };
+  api.bootstrap.mockResolvedValueOnce({
+    ok: true,
+    value: {
+      ...original.value,
+      settings: cloud,
+      workspace: {
+        text_mask: remembered,
+        cloud_zoom: '50',
+        analysis_range: { from: '2026-11-02', to: '2026-11-02' },
+      },
+    },
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await waitFor(() =>
+    expect(
+      (screen.getByRole('button', { name: '导入博文…' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false),
+  );
+  await user.click(screen.getByRole('button', { name: '导入博文…' }));
+  await screen.findByText('weibo.jsonl');
+  expect((screen.getByLabelText('开始日期') as HTMLInputElement).value).toBe(
+    '2026-11-02',
+  );
+  expect((screen.getByLabelText('结束日期') as HTMLInputElement).value).toBe(
+    '2026-11-02',
+  );
+  expect((screen.getByLabelText('字体') as HTMLSelectElement).value).toBe(
+    cloud.font_path,
+  );
+  expect((screen.getByLabelText('配色') as HTMLSelectElement).value).toBe(
+    'viridis',
+  );
+  expect((screen.getByLabelText('画布宽度') as HTMLInputElement).value).toBe(
+    '750',
+  );
+  expect((screen.getByLabelText('导出倍率') as HTMLInputElement).value).toBe(
+    '2',
+  );
+  expect((screen.getByLabelText('预览缩放') as HTMLSelectElement).value).toBe(
+    '50',
+  );
+  await user.click(screen.getByRole('button', { name: '文字蒙版…' }));
+  const editor = within(screen.getByRole('dialog', { name: '文字蒙版' }));
+  expect((editor.getByLabelText('文字') as HTMLTextAreaElement).value).toBe(
+    remembered.text,
+  );
+  expect((editor.getByLabelText('蒙版字体') as HTMLSelectElement).value).toBe(
+    cloud.font_path,
+  );
+  expect((editor.getByLabelText('宽度（px）') as HTMLInputElement).value).toBe(
+    '420',
+  );
+  expect((editor.getByLabelText('字号（px）') as HTMLInputElement).value).toBe(
+    '100',
+  );
+  await user.type(editor.getByLabelText('文字'), '更新');
+  expect(api.saveWorkspace).toHaveBeenLastCalledWith({
+    text_mask: { ...remembered, text: '上次的蒙版更新' },
+  });
 });
 it('完整流程：导入、对照词频原文、选择字体、生成与导出', async () => {
   const user = await generate();

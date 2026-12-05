@@ -13,6 +13,7 @@ from typing import NoReturn
 import uvicorn
 from uvicorn._types import ASGIReceiveCallable, ASGISendCallable, Scope
 
+from wordkeep_backend.core.workspace import WorkspaceStore
 from wordkeep_backend.interfaces.rpc import RpcDispatcher, error_response
 from wordkeep_backend.interfaces.runtime import configure_runtime
 
@@ -84,10 +85,15 @@ class RpcHttpApplication:
         except ValueError:
             await self.respond(send, 200, error_response(None, -32700, "Parse error"))
             return
-        # Preserve the functional worker's sequential state while keeping health
-        # requests responsive during model loading and CPU inference.
-        async with self.lock:
+        # Profile snapshots are independent of the sequential analysis worker.
+        if isinstance(message, dict) and message.get("method") in (
+            "workspace.read",
+            "workspace.save",
+        ):
             response = await asyncio.to_thread(self.dispatcher.handle, message)
+        else:
+            async with self.lock:
+                response = await asyncio.to_thread(self.dispatcher.handle, message)
         await self.respond(send, 204 if response is None else 200, response)
 
     @staticmethod
@@ -109,8 +115,8 @@ class RpcHttpApplication:
         await send({"type": "http.response.body", "body": body})
 
 
-async def serve(token: str, ready_path: Path) -> None:
-    application = RpcHttpApplication(token)
+async def serve(token: str, ready_path: Path, user_data: Path) -> None:
+    application = RpcHttpApplication(token, RpcDispatcher(WorkspaceStore(user_data)))
     config = uvicorn.Config(
         application,
         host="127.0.0.1",
@@ -172,7 +178,7 @@ def main() -> None:
         ready_path = Path(os.environ["WORDKEEP_READY_FILE"])
         if not ready_path.is_absolute():
             raise ValueError("ready file must be absolute")
-        asyncio.run(serve(os.environ["WORDKEEP_WORKER_TOKEN"], ready_path))
+        asyncio.run(serve(os.environ["WORDKEEP_WORKER_TOKEN"], ready_path, user_data))
     except Exception:
         logger.exception("Backend failed")
         raise SystemExit(1) from None

@@ -1,4 +1,4 @@
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type {
   AnalysisResult,
@@ -20,6 +20,7 @@ import type {
   TextMaskSettings,
   WordListKind,
   WordLists,
+  WorkspaceHistory,
 } from '../shared/api';
 import {
   ANALYSIS_POLICY,
@@ -48,6 +49,7 @@ export class Application {
   private range: DateRange | null = null;
   private active: symbol | null = null;
   private generation = 0;
+  private workspaceWrites: Promise<null> = Promise.resolve(null);
 
   constructor(
     private readonly resourceRoot: string,
@@ -108,6 +110,7 @@ export class Application {
   ): Promise<RuntimeSettings> {
     return this.task(async () => {
       const value = await this.preferences.saveRuntime(settings);
+      await this.workspaceWrites;
       await this.worker.shutdown();
       this.initialized = null;
       this.worker.setLogLevel(value.log_level);
@@ -117,6 +120,7 @@ export class Application {
 
   async clearCache(clearBrowserCache: () => Promise<void>): Promise<null> {
     return this.task(async () => {
+      await this.workspaceWrites;
       await this.worker.shutdown();
       this.initialized = null;
       await clearBrowserCache();
@@ -130,7 +134,7 @@ export class Application {
   }
 
   async shutdown(): Promise<void> {
-    this.cancel();
+    await this.cancelAfterWorkspaceWrites();
     await this.worker.shutdown();
   }
 
@@ -147,12 +151,13 @@ export class Application {
       assertActive();
       const result = await this.preferences.save(settings);
       this.applySettings(result.analysis);
-      this.invalidateAnalysis();
+      await this.invalidateAnalysis();
       return result;
     });
   }
 
-  private invalidateAnalysis(): void {
+  private async invalidateAnalysis(): Promise<void> {
+    await this.workspaceWrites;
     ++this.generation;
     this.worker.stop();
     this.initialized = null;
@@ -186,22 +191,61 @@ export class Application {
   async bootstrap(): Promise<Bootstrap> {
     try {
       await this.initialize();
-      const [fonts, colormaps, wordLists] = await Promise.all([
+      const [fonts, colormaps, wordLists, savedWorkspace] = await Promise.all([
         this.worker.request<FontOption[]>('fonts.list'),
         this.worker.request<string[]>('colormaps.list'),
         this.words.read(),
+        this.worker.request<WorkspaceHistory>('workspace.read'),
       ]);
       this.fonts = fonts;
+      const workspace = savedWorkspace ?? {};
+      const selectedFonts = [
+        workspace.cloud?.font_path,
+        workspace.text_mask?.font_path,
+        workspace.mask?.kind === 'text'
+          ? workspace.mask.settings.font_path
+          : null,
+      ];
+      for (const path of new Set(selectedFonts)) {
+        if (
+          path &&
+          !fonts.some((font) => font.path === path) &&
+          (await stat(path).catch(() => null))?.isFile()
+        ) {
+          fonts.push(this.registerFont(path));
+        }
+      }
+      const settings = { ...DEFAULT_CLOUD_SETTINGS, ...workspace.cloud };
+      if (!fonts.some((font) => font.path === settings.font_path))
+        settings.font_path = '';
+      if (!colormaps.includes(settings.colormap))
+        settings.colormap = colormaps[0] ?? DEFAULT_CLOUD_SETTINGS.colormap;
       return {
         fonts,
         colormaps,
         wordLists,
-        settings: { ...DEFAULT_CLOUD_SETTINGS },
+        settings,
+        workspace,
       };
     } catch (error) {
       this.initialized = null;
       throw error;
     }
+  }
+
+  saveWorkspace(changes: WorkspaceHistory): Promise<null> {
+    const fonts = [
+      changes.cloud?.font_path,
+      changes.text_mask?.font_path,
+      changes.mask?.kind === 'text' ? changes.mask.settings.font_path : null,
+    ];
+    if (fonts.some((path) => path && !this.hasFont(path)))
+      return Promise.reject(new Error('请选择系统字体或导入字体文件。'));
+    const write = this.workspaceWrites.then(() =>
+      this.worker.request<null>('workspace.save', { changes }),
+    );
+    this.workspaceWrites = write.catch(() => null);
+    return write;
   }
 
   async open(path: string): Promise<BlogDocument> {
@@ -354,7 +398,7 @@ export class Application {
       await this.prepare();
       assertActive();
       const result = await this.words.save(kind, text);
-      this.invalidateAnalysis();
+      await this.invalidateAnalysis();
       return result;
     });
   }
@@ -364,5 +408,10 @@ export class Application {
     this.worker.stop();
     this.initialized = null;
     this.active = null;
+  }
+
+  async cancelAfterWorkspaceWrites(): Promise<void> {
+    await this.workspaceWrites;
+    this.cancel();
   }
 }

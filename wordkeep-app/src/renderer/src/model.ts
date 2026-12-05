@@ -25,6 +25,9 @@ export function imageSignature(
 }
 export function settingsError(settings: CloudSettings): string | null {
   if (!settings.font_path) return '请选择系统字体或导入字体文件。';
+  return cloudLayoutError(settings);
+}
+export function cloudLayoutError(settings: CloudSettings): string | null {
   if (
     ![settings.width, settings.height, settings.max_words].every(
       (value) => Number.isSafeInteger(value) && value >= 1,

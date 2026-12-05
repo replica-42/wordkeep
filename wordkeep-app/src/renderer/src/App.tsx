@@ -19,16 +19,20 @@ import type {
   Bootstrap,
   CloudImage,
   CloudSettings,
+  CloudZoom,
   DateRange,
   MaskImage,
+  TextMaskSettings,
   WordListKind,
   WordLists,
+  WorkspaceHistory,
 } from '../../shared/api';
 import { APP_NAME } from '../../shared/brand';
 import { AnnualReview } from './AnnualReview';
 import type { ReviewSelection } from './annual-review';
 import { CloudView } from './CloudView';
 import {
+  cloudLayoutError,
   formatSize,
   imageSignature,
   selectedPosts,
@@ -75,6 +79,7 @@ function Workbench() {
   const [documentRevision, setDocumentRevision] = useState(0);
   const [wordRevision, setWordRevision] = useState(0);
   const [range, setRange] = useState<DateRange>({ from: '', to: '' });
+  const rememberedRange = useRef<DateRange | undefined>(undefined);
   const [analysis, setAnalysis] = useState<{
     value: AnalysisResult;
     signature: string;
@@ -84,6 +89,8 @@ function Workbench() {
     signature: string;
   } | null>(null);
   const [mask, setMask] = useState<MaskImage | null>(null);
+  const [cloudZoom, setCloudZoom] = useState<CloudZoom>('fit');
+  const [textMaskSettings, setTextMaskSettings] = useState<TextMaskSettings>();
   const [busy, setBusy] = useState<Busy | null>(null);
   const [analysisProgress, setAnalysisProgress] =
     useState<AnalysisProgress | null>(null);
@@ -143,6 +150,11 @@ function Workbench() {
         if (active) {
           setOptions(value);
           setSettings(value.settings);
+          setMask(value.mask ?? null);
+          setCloudZoom(value.workspace?.cloud_zoom ?? 'fit');
+          setTextMaskSettings(value.workspace?.text_mask);
+          rememberedRange.current = value.workspace?.analysis_range;
+          if (rememberedRange.current) setRange(rememberedRange.current);
         }
       })
       .catch((reason) => {
@@ -219,7 +231,15 @@ function Workbench() {
       const dates = result.posts.map((post) => post.date).sort();
       setDocument(result);
       setDocumentRevision((value) => value + 1);
-      setRange({ from: dates[0] ?? '', to: dates.at(-1) ?? '' });
+      const previous = rememberedRange.current;
+      setRange(
+        previous &&
+          result.posts.some(
+            (post) => previous.from <= post.date && post.date <= previous.to,
+          )
+          ? previous
+          : { from: dates[0] ?? '', to: dates.at(-1) ?? '' },
+      );
       setAnalysis(null);
       setCloud(null);
       setReviewResults(new Map());
@@ -231,6 +251,7 @@ function Workbench() {
   }, [run]);
 
   async function analyze() {
+    rememberRange(range);
     const result = await run('analyze', '正在准备分词…', () =>
       unwrap(window.wordkeep.analyze(range)),
     );
@@ -298,7 +319,7 @@ function Workbench() {
     if (result && settings && options) {
       if (!options.fonts.some((font) => font.path === result.path))
         setOptions({ ...options, fonts: [...options.fonts, result] });
-      setSettings({ ...settings, font_path: result.path });
+      changeSettings({ ...settings, font_path: result.path });
     }
   }
   async function chooseMask() {
@@ -352,7 +373,43 @@ function Workbench() {
     setSettings(value);
     setNotice('');
     setError('');
+    if (!cloudLayoutError(value)) remember({ cloud: value });
   };
+  function remember(changes: WorkspaceHistory) {
+    void unwrap(window.wordkeep.saveWorkspace(changes)).catch((reason) =>
+      setError(
+        reason instanceof Error ? reason.message : '无法保存工作区设置。',
+      ),
+    );
+  }
+  function rememberRange(value: DateRange) {
+    if (!value.from || !value.to || value.from > value.to) return;
+    if (
+      rememberedRange.current?.from === value.from &&
+      rememberedRange.current.to === value.to
+    )
+      return;
+    rememberedRange.current = value;
+    remember({ analysis_range: value });
+  }
+  function changeRange(value: DateRange) {
+    setRange(value);
+    setReviewSelection(null);
+    setNotice('');
+    rememberRange(value);
+  }
+  function changeTextMask(value: TextMaskSettings) {
+    if (
+      ![value.width, value.height].every(
+        (number) => Number.isSafeInteger(number) && number > 0,
+      ) ||
+      (value.font_size != null &&
+        (!Number.isSafeInteger(value.font_size) || value.font_size < 1))
+    )
+      return;
+    setTextMaskSettings(value);
+    remember({ text_mask: value });
+  }
   const disabled = Boolean(busy);
   const inSettings = Boolean(settingsPage);
   const canOpen = !disabled && !preparing && !inSettings;
@@ -516,11 +573,9 @@ function Workbench() {
                     type="date"
                     value={range.from}
                     disabled={disabled || !document}
-                    onChange={(event) => {
-                      setRange({ ...range, from: event.target.value });
-                      setReviewSelection(null);
-                      setNotice('');
-                    }}
+                    onChange={(event) =>
+                      changeRange({ ...range, from: event.target.value })
+                    }
                   />
                   <span>至</span>
                   <input
@@ -529,11 +584,9 @@ function Workbench() {
                     type="date"
                     value={range.to}
                     disabled={disabled || !document}
-                    onChange={(event) => {
-                      setRange({ ...range, to: event.target.value });
-                      setReviewSelection(null);
-                      setNotice('');
-                    }}
+                    onChange={(event) =>
+                      changeRange({ ...range, to: event.target.value })
+                    }
                   />
                 </div>
                 <div className="view-toolbar details-toolbar">
@@ -727,13 +780,26 @@ function Workbench() {
                       onSettings={changeSettings}
                       onFont={() => void chooseFont()}
                       onMask={() => void chooseMask()}
-                      onApplyMask={(value) => {
+                      textMaskSettings={textMaskSettings}
+                      zoom={cloudZoom}
+                      onZoom={(value) => {
+                        setCloudZoom(value);
+                        remember({ cloud_zoom: value });
+                      }}
+                      onRememberTextMask={changeTextMask}
+                      onApplyMask={(value, settings) => {
                         setMask(value);
                         setNotice('');
+                        setTextMaskSettings(settings);
+                        remember({
+                          text_mask: settings,
+                          mask: { kind: 'text', settings },
+                        });
                       }}
                       onRemoveMask={() => {
                         setMask(null);
                         setNotice('');
+                        remember({ mask: null });
                       }}
                       onGenerate={() => void generate()}
                       onExport={() => void saveImage()}

@@ -215,6 +215,32 @@ it.runIf(process.env.WORDKEEP_INTEGRATION === '1')(
       expect(withDictionary.frequencies).toHaveProperty('海边');
       await application.saveWordList('dictionary', '海边\n演唱会\n');
       expect(await readFile(dictionary, 'utf8')).toBe('海边\n演唱会\n');
+      const cloud = {
+        ...options.settings,
+        font_path: font?.path ?? '',
+        width: 560,
+        height: 320,
+        scale: 1.5,
+      };
+      const textMask = {
+        text: '拾言',
+        font_path: cloud.font_path,
+        width: 640,
+        height: 360,
+        font_size: null,
+      };
+      const history = {
+        cloud,
+        text_mask: textMask,
+        mask: { kind: 'text', settings: textMask } as const,
+        analysis_range: range,
+        cloud_zoom: '50' as const,
+      };
+      await application.saveWorkspace(history);
+      await application.shutdown();
+      const resumed = await application.bootstrap();
+      expect(resumed.workspace).toEqual(history);
+      expect(resumed.settings).toEqual(cloud);
     } finally {
       await application.shutdown();
       await rm(profile, { recursive: true, force: true });

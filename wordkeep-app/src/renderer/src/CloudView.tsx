@@ -4,7 +4,9 @@ import type {
   Bootstrap,
   CloudImage,
   CloudSettings,
+  CloudZoom,
   MaskImage,
+  TextMaskSettings,
 } from '../../shared/api';
 import { settingsError } from './model';
 import { SplitPane } from './SplitPane';
@@ -23,7 +25,11 @@ interface Props {
   onSettings(settings: CloudSettings): void;
   onFont(): void;
   onMask(): void;
-  onApplyMask(mask: MaskImage): void;
+  textMaskSettings: TextMaskSettings | undefined;
+  zoom: CloudZoom;
+  onZoom(zoom: CloudZoom): void;
+  onRememberTextMask(settings: TextMaskSettings): void;
+  onApplyMask(mask: MaskImage, settings: TextMaskSettings): void;
   onRemoveMask(): void;
   onGenerate(): void;
   onExport(): void;
@@ -41,12 +47,15 @@ export function CloudView({
   onSettings,
   onFont,
   onMask,
+  textMaskSettings,
+  zoom,
+  onZoom,
+  onRememberTextMask,
   onApplyMask,
   onRemoveMask,
   onGenerate,
   onExport,
 }: Props) {
-  const [zoom, setZoom] = useState('fit');
   const [textMaskOpen, setTextMaskOpen] = useState(false);
   const canvasWidth = mask?.width ?? settings.width;
   const canvasHeight = mask?.height ?? settings.height;
@@ -70,6 +79,8 @@ export function CloudView({
           fontPath={settings.font_path}
           width={canvasWidth}
           height={canvasHeight}
+          remembered={textMaskSettings}
+          onRemember={onRememberTextMask}
           onApply={onApplyMask}
           onClose={() => setTextMaskOpen(false)}
         />
@@ -90,7 +101,7 @@ export function CloudView({
                 <span className="sr-only">预览缩放</span>
                 <select
                   value={zoom}
-                  onChange={(event) => setZoom(event.target.value)}
+                  onChange={(event) => onZoom(event.target.value as CloudZoom)}
                 >
                   <option value="fit">适应窗口</option>
                   <option value="100">100%</option>

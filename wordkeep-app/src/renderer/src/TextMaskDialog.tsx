@@ -12,7 +12,9 @@ interface Props {
   fontPath: string;
   width: number;
   height: number;
-  onApply(mask: MaskImage): void;
+  remembered: TextMaskSettings | undefined;
+  onRemember(settings: TextMaskSettings): void;
+  onApply(mask: MaskImage, settings: TextMaskSettings): void;
   onClose(): void;
 }
 
@@ -21,6 +23,8 @@ export function TextMaskDialog({
   fontPath,
   width,
   height,
+  remembered,
+  onRemember,
   onApply,
   onClose,
 }: Props) {
@@ -29,7 +33,10 @@ export function TextMaskDialog({
     text: '',
     width,
     height,
-    font_path: fontPath || fonts[0]?.path || '',
+    ...remembered,
+    font_path: fonts.some((font) => font.path === remembered?.font_path)
+      ? (remembered?.font_path ?? '')
+      : fontPath || fonts[0]?.path || '',
   });
   const [preview, setPreview] = useState<TextMaskPreview | null>(null);
   const [pending, setPending] = useState(false);
@@ -42,6 +49,7 @@ export function TextMaskDialog({
   function edit(change: Partial<TextMaskSettings>) {
     const next = { ...draft, ...change };
     setDraft(next);
+    onRemember(next);
     setPreview(null);
     setError('');
   }
@@ -54,7 +62,9 @@ export function TextMaskDialog({
       const image = await unwrap(window.wordkeep.previewTextMask(draft));
       setPreview(image);
       if (draft.font_size != null && draft.font_size !== image.font_size) {
-        setDraft({ ...draft, font_size: image.font_size });
+        const resized = { ...draft, font_size: image.font_size };
+        setDraft(resized);
+        onRemember(resized);
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '无法预览文字蒙版。');
@@ -65,13 +75,16 @@ export function TextMaskDialog({
 
   function apply() {
     if (!preview) return;
-    onApply({
-      name: '文字蒙版',
-      base64: preview.png_base64,
-      mimeType: 'image/png',
-      width: preview.width,
-      height: preview.height,
-    });
+    onApply(
+      {
+        name: '文字蒙版',
+        base64: preview.png_base64,
+        mimeType: 'image/png',
+        width: preview.width,
+        height: preview.height,
+      },
+      draft,
+    );
     onClose();
   }
 

@@ -24,16 +24,25 @@ Dialog {
     }
 
     function showMask() {
-        const defaults = api.textMaskDefaults();
+        const saved = api.textMaskDefaults();
         api.clearTextMaskPreview();
-        textInput.text = defaults.text;
-        widthInput.text = String(defaults.width);
-        heightInput.text = String(defaults.height);
-        sizeInput.text = "";
-        const index = fontInput.indexOfValue(defaults.font_path);
+        textInput.text = saved.text;
+        widthInput.text = String(saved.width);
+        heightInput.text = String(saved.height);
+        sizeInput.text = saved.font_size ? String(saved.font_size) : "";
+        const selected = fontInput.indexOfValue(saved.font_path);
+        const fallback = fontInput.indexOfValue(api.cloud.font);
+        const index = selected >= 0 ? selected : fallback;
         fontInput.currentIndex = index >= 0 ? index : (fontInput.count > 0 ? 0 : -1);
         open();
         textInput.forceActiveFocus();
+    }
+    function edited() {
+        api.clearTextMaskPreview();
+        if (opened && widthInput.acceptableInput && heightInput.acceptableInput
+                && (sizeInput.text === "" || sizeInput.acceptableInput))
+            api.rememberTextMask(textInput.text, fontInput.currentValue || "",
+                                 Number(widthInput.text), Number(heightInput.text), Number(sizeInput.text));
     }
     onClosed: api.clearTextMaskPreview()
 
@@ -67,7 +76,7 @@ Dialog {
                 wrapMode: TextEdit.Wrap
                 color: Theme.ink
                 font.pixelSize: Theme.textSize
-                onTextChanged: dialog.api.clearTextMaskPreview()
+                onTextChanged: dialog.edited()
                 background: Rectangle {
                     color: Theme.paper
                     border.color: textInput.activeFocus ? Theme.green : Theme.border
@@ -87,7 +96,7 @@ Dialog {
             model: dialog.api.cloud.fonts
             textRole: "name"
             valueRole: "path"
-            onActivated: dialog.api.clearTextMaskPreview()
+            onActivated: dialog.edited()
         }
         RowLayout {
             Layout.fillWidth: true
@@ -102,7 +111,7 @@ Dialog {
                     Accessible.name: "宽度（px）"
                     inputMethodHints: Qt.ImhDigitsOnly
                     validator: IntValidator { bottom: 1; top: 65535 }
-                    onTextEdited: dialog.api.clearTextMaskPreview()
+                    onTextEdited: dialog.edited()
                 }
             }
             ColumnLayout {
@@ -115,7 +124,7 @@ Dialog {
                     Accessible.name: "高度（px）"
                     inputMethodHints: Qt.ImhDigitsOnly
                     validator: IntValidator { bottom: 1; top: 65535 }
-                    onTextEdited: dialog.api.clearTextMaskPreview()
+                    onTextEdited: dialog.edited()
                 }
             }
             ColumnLayout {
@@ -129,7 +138,7 @@ Dialog {
                     placeholderText: "自动贴合"
                     inputMethodHints: Qt.ImhDigitsOnly
                     validator: IntValidator { bottom: 1; top: 65535 }
-                    onTextEdited: dialog.api.clearTextMaskPreview()
+                    onTextEdited: dialog.edited()
                 }
             }
         }
