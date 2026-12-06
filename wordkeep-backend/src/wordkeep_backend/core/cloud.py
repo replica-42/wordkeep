@@ -1,7 +1,7 @@
 """Generate PNG word clouds using supplied counts and layout settings."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 from wordkeep_backend.core.config import WordCloudConfig
 
 if TYPE_CHECKING:
+    from random import Random
+
     import numpy as np
     from numpy.typing import NDArray
     from PIL.Image import Image
@@ -68,6 +70,24 @@ def colormap_samples(names: tuple[str, ...]) -> dict[str, list[str]]:
     return previews
 
 
+def _palette_color_func(name: str) -> Callable[..., tuple[int, ...]]:
+    from matplotlib import colormaps
+
+    if name not in colormaps:
+        raise ValueError(f"unknown colormap: {name}")
+    palette = colormaps[name]
+
+    def color(
+        *_args: object, random_state: Random, **_kwargs: object
+    ) -> tuple[int, ...]:
+        return tuple(
+            round(component * 255)
+            for component in palette(random_state.uniform(0, 1))[:3]
+        )
+
+    return color
+
+
 def _load_mask(data: bytes, *, max_side: int | None = None) -> NDArray[np.uint8]:
     import numpy as np
     from PIL import Image
@@ -113,8 +133,7 @@ def generate_wordcloud(
             raise ValueError("wordcloud terms must be nonempty strings")
         if type(count) is not int or count < 1:
             raise ValueError(f"frequency for {word!r} must be a positive integer")
-    if config.colormap not in list_colormaps():
-        raise ValueError(f"unknown colormap: {config.colormap}")
+    color = _palette_color_func(config.colormap)
     if not config.font_path.is_file():
         raise FileNotFoundError(f"font file is missing: {config.font_path}")
 
@@ -131,6 +150,7 @@ def generate_wordcloud(
         # WordCloud supports float scale; Pylance infers int from its untyped default.
         scale=config.scale,  # pyright: ignore[reportArgumentType]
         colormap=config.colormap,
+        color_func=color,
         prefer_horizontal=config.prefer_horizontal,
         background_color=config.background_color,
         mode="RGBA" if transparent else "RGB",

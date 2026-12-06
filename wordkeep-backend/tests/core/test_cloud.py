@@ -396,6 +396,8 @@ assert "matplotlib" not in sys.modules
 config = WordCloudConfig(Path(sys.argv[1]), **json.loads(sys.argv[2]))
 result = generate_wordcloud({"coffee": 5, "library": 2}, config)
 assert "hanlp" not in sys.modules
+assert "matplotlib.pyplot" not in sys.modules
+assert "matplotlib.font_manager" not in sys.modules
 editable = json.loads(distribution("wordkeep-backend").read_text("direct_url.json"))
 assert editable["dir_info"]["editable"] is True
 print(json.dumps([result.width, result.height, result.rendered_words]))

@@ -4,11 +4,10 @@ from collections.abc import Callable, Hashable, Iterable
 from io import BytesIO
 from itertools import chain
 from pathlib import Path
-from random import Random
 from threading import Lock
 from typing import TYPE_CHECKING
 
-from wordkeep_backend.core.cloud import SystemFont, _load_mask
+from wordkeep_backend.core.cloud import SystemFont, _load_mask, _palette_color_func
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -138,18 +137,9 @@ class MaskCloudPreview:
         fonts: Iterable[SystemFont],
         colormap: str,
     ) -> bytes | None:
-        from matplotlib import colormaps
         from PIL import Image
 
-        if colormap not in colormaps:
-            raise ValueError(f"unknown colormap: {colormap}")
-        palette = colormaps[colormap]
-
-        def color(*, random_state: Random, **kwargs: object) -> tuple[int, ...]:
-            return tuple(
-                round(component * 255)
-                for component in palette(random_state.uniform(0, 1))[:3]
-            )
+        color = _palette_color_func(colormap)
 
         key = (mask_key, font_path)
         with self._lock:
