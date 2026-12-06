@@ -379,7 +379,7 @@ class QmlTest(TestCase):
                 workbench.chooseMask(QUrl.fromLocalFile(str(file)))
                 self.app.processEvents()
                 self.assertEqual(workbench.options.config().background_color, "white")
-                self.assertEqual(canvas.property("source").toLocalFile(), str(file))
+                self.assertEqual(Path(canvas.property("source").toLocalFile()), file)
                 self.assertTrue(canvas_ready.evaluate()[0])
                 workbench._set_output(WordCloudResult(png, 420, 380, ("WORDKEEP",)))
                 self.assertTrue(
