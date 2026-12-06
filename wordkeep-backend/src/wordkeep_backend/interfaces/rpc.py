@@ -13,6 +13,7 @@ from wordkeep_backend.core import (
     AnalysisConfig,
     AnalysisRunner,
     Post,
+    SystemFont,
     TextAnalyzer,
     WordCloudConfig,
     generate_text_mask,
@@ -21,6 +22,7 @@ from wordkeep_backend.core import (
     list_system_fonts,
 )
 from wordkeep_backend.core.cloud import colormap_samples
+from wordkeep_backend.core.font_catalog import cached_system_fonts
 from wordkeep_backend.core.workspace import WorkspaceStore
 
 logger = logging.getLogger(__name__)
@@ -59,7 +61,9 @@ def _valid_id(value: object) -> bool:
 class RpcDispatcher:
     """Manage one analyzer and dispatch application RPC methods."""
 
-    def __init__(self, workspace: WorkspaceStore | None = None) -> None:
+    def __init__(
+        self, workspace: WorkspaceStore | None = None, *, profile: Path | None = None
+    ) -> None:
         self._resource_root: Path | None = None
         self._config: AnalysisConfig | None = None
         self._runner = AnalysisRunner()
@@ -67,6 +71,8 @@ class RpcDispatcher:
         self._analyzer: TextAnalyzer | None = None
         self.analysis_progress: tuple[int, int] | None = None
         self._workspace = workspace
+        self._profile = profile
+        self._system_fonts: tuple[SystemFont, ...] | None = None
         self._methods: dict[str, Callable[..., object]] = {
             "initialize": self._initialize,
             "analysis.analyze": self._analyze,
@@ -270,9 +276,17 @@ class RpcDispatcher:
             raise ValueError("当前传输未配置工作区目录。")
         self._workspace.save(_object(changes, "workspace"))
 
+    def _read_system_fonts(self) -> tuple[SystemFont, ...]:
+        return (
+            cached_system_fonts(self._profile, list_system_fonts)
+            if self._profile is not None
+            else list_system_fonts()
+        )
+
     def _fonts(self) -> list[dict[str, str]]:
+        self._system_fonts = self._read_system_fonts()
         return [
-            {"name": font.name, "path": str(font.path)} for font in list_system_fonts()
+            {"name": font.name, "path": str(font.path)} for font in self._system_fonts
         ]
 
     def _colormaps(self) -> list[str]:

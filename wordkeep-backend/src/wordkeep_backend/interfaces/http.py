@@ -116,7 +116,9 @@ class RpcHttpApplication:
 
 
 async def serve(token: str, ready_path: Path, user_data: Path) -> None:
-    application = RpcHttpApplication(token, RpcDispatcher(WorkspaceStore(user_data)))
+    application = RpcHttpApplication(
+        token, RpcDispatcher(WorkspaceStore(user_data), profile=user_data)
+    )
     config = uvicorn.Config(
         application,
         host="127.0.0.1",

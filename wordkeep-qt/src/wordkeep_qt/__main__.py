@@ -1,6 +1,7 @@
 """Run the Qt Quick client."""
 
 import logging
+import os
 import sys
 from logging.handlers import RotatingFileHandler
 from multiprocessing import freeze_support
@@ -39,6 +40,7 @@ def main() -> int:
         profile = Path(QStandardPaths.writableLocation(location)) / "Wordkeep"
     else:
         profile = data
+    os.environ.setdefault("MPLCONFIGDIR", str(profile / "cache/python/matplotlib"))
     desktop = None
     try:
         preferences = Preferences(profile, data.with_name("Wordkeep Qt"))

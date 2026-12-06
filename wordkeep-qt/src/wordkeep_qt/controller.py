@@ -37,6 +37,7 @@ from wordkeep_backend import (
 )
 from wordkeep_backend.core.analysis import AnalysisProgressCallback
 from wordkeep_backend.core.cloud import colormap_samples
+from wordkeep_backend.core.font_catalog import cached_system_fonts, font_catalog_path
 from wordkeep_backend.core.workspace import WorkspaceStore
 
 from .annual import (
@@ -331,7 +332,7 @@ class Workbench(QObject):
         saved = self._workspace.get("mask")
         self.resources = Job(
             lambda *_: (
-                list_system_fonts(),
+                cached_system_fonts(self.preferences.profile, list_system_fonts),
                 colormap_samples(list_colormaps()),
                 mask_version,
                 self._restore_mask(saved),
@@ -982,6 +983,10 @@ class Workbench(QObject):
     def _clear_cache(self) -> None:
         self.backend.clear_cache()
         QPixmapCache.clear()
+        try:
+            font_catalog_path(self.preferences.profile).unlink(missing_ok=True)
+        except OSError as error:
+            logger.warning("Cannot clear the system font cache: %s", error)
 
     @Slot(str, result="QVariantMap")
     def loadSplit(self, name: str) -> dict:
