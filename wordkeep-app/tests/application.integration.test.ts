@@ -26,7 +26,7 @@ it('年度回顾按实际博文范围复用分析，并保留工作台导出', a
     .mockImplementation(async <T>(method: string): Promise<T> => {
       const replies: Record<string, unknown> = {
         'fonts.list': [{ name: 'Songti SC', path: '/fonts/songti.ttc' }],
-        'colormaps.list': ['ocean'],
+        'colormaps.samples': { ocean: ['#008000', '#ffffff'] },
         'analysis.analyze': result,
         'wordcloud.generate': image,
       };
@@ -40,6 +40,7 @@ it('年度回顾按实际博文范围复用分析，并保留工作台导出', a
       }),
     );
     const options = await application.bootstrap();
+    expect(options.colormapSamples.ocean).toEqual(['#008000', '#ffffff']);
     expect(options.settings).toEqual({
       font_path: '',
       width: 1920,
@@ -128,6 +129,9 @@ it.runIf(process.env.WORDKEEP_INTEGRATION === '1')(
     );
     try {
       const options = await application.bootstrap();
+      expect(options.colormapSamples[options.settings.colormap]).toHaveLength(
+        12,
+      );
       const font = options.fonts.find((item) =>
         /PingFang|Songti|NotoSansCJK|SourceHan/i.test(item.path),
       );

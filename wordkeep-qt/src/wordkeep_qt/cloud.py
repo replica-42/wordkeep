@@ -40,7 +40,7 @@ class MaskImage:
 class CloudOptions:
     def __init__(self) -> None:
         self.fonts: list[dict[str, str]] = []
-        self.colormaps = ["ocean"]
+        self.colormaps: dict[str, list[str]] = {"ocean": []}
         self.font = ""
         self.colormap = "ocean"
         self.width = 1920
@@ -50,7 +50,7 @@ class CloudOptions:
         self.mask: MaskImage | None = None
 
     def load_resources(
-        self, fonts: tuple[SystemFont, ...], colormaps: tuple[str, ...]
+        self, fonts: tuple[SystemFont, ...], colormaps: dict[str, list[str]]
     ) -> None:
         for font in fonts:
             self.add_font(font.name, font.path)
@@ -65,9 +65,9 @@ class CloudOptions:
                 ),
                 "",
             )
-        self.colormaps = list(colormaps)
+        self.colormaps = colormaps
         if self.colormap not in self.colormaps and self.colormaps:
-            self.colormap = self.colormaps[0]
+            self.colormap = next(iter(self.colormaps))
 
     def add_font(self, name: str, path: Path) -> None:
         if not any(entry["path"] == str(path) for entry in self.fonts):

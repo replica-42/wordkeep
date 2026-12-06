@@ -15,6 +15,32 @@ PaneSplit {
     orientation: Qt.Vertical
     secondSize: 240
 
+    component PaletteStrip: Item {
+        id: strip
+        required property var colors
+        Layout.preferredWidth: Math.min(64, parent.width * 0.36)
+        Layout.preferredHeight: 12
+        visible: colors.length > 0
+
+        Row {
+            anchors.fill: parent
+            Repeater {
+                model: strip.colors
+                Rectangle {
+                    required property string modelData
+                    width: strip.width / strip.colors.length
+                    height: strip.height
+                    color: modelData
+                }
+            }
+        }
+        Rectangle {
+            anchors.fill: parent
+            color: "transparent"
+            border.color: Theme.border
+        }
+    }
+
     function exportCloud() {
         if (cloud.exportable && !work.busy) {
             saveFile.selectedFile = api.pngDestination(false);
@@ -38,6 +64,7 @@ PaneSplit {
             }
             ComboField {
                 id: zoom
+                objectName: "cloudZoom"
                 Layout.preferredWidth: 120
                 model: ["适应窗口", "100%", "50%"]
                 readonly property var values: ["fit", "100", "50"]
@@ -163,7 +190,7 @@ PaneSplit {
                             textRole: "name"
                             valueRole: "path"
                             currentIndex: indexOfValue(pane.cloud.font)
-                            displayText: currentIndex < 0 ? "选择系统字体" : currentText
+                            restingText: currentIndex < 0 ? "选择系统字体" : currentText
                             Accessible.name: "字体"
                             onActivated: pane.api.setCloud("font", currentValue)
                         }
@@ -186,12 +213,50 @@ PaneSplit {
                         text: "配色"
                     }
                     ComboField {
+                        id: paletteBox
+                        objectName: "cloudPalette"
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        model: pane.cloud.colormaps
+                        model: Object.keys(pane.cloud.colormaps)
                         currentIndex: model.indexOf(pane.cloud.colormap)
                         Accessible.name: "配色"
-                        onActivated: pane.api.setCloud("colormap", currentText)
+                        onActivated: index => pane.api.setCloud("colormap", model[index])
+                        contentItem: RowLayout {
+                            Label {
+                                Layout.fillWidth: true
+                                text: paletteBox.displayText
+                                font: paletteBox.font
+                                color: Theme.ink
+                                elide: Text.ElideRight
+                            }
+                            PaletteStrip {
+                                objectName: "selectedCloudPalette"
+                                colors: paletteBox.popup.visible && paletteBox.searchText
+                                        ? [] : (pane.cloud.colormaps[paletteBox.currentText] || [])
+                            }
+                        }
+                        delegate: ItemDelegate {
+                            id: option
+                            required property int index
+                            required property string modelData
+                            width: paletteBox.width
+                            leftPadding: paletteBox.leftPadding
+                            rightPadding: paletteBox.leftPadding
+                            text: modelData
+                            highlighted: paletteBox.highlightedIndex === index
+                            contentItem: RowLayout {
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: option.text
+                                    font: paletteBox.font
+                                    color: Theme.ink
+                                    elide: Text.ElideRight
+                                }
+                                PaletteStrip {
+                                    colors: pane.cloud.colormaps[option.modelData] || []
+                                }
+                            }
+                        }
                     }
                 }
                 ColumnLayout {

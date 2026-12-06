@@ -44,6 +44,7 @@ button:disabled {
 button,
 input:not([type="checkbox"]),
 select {
+  position: relative;
   min-height: var(--control-height);
 }
 button {
@@ -69,6 +70,52 @@ select,
 textarea {
   padding: var(--space-1) var(--space-2);
   min-width: 0;
+}
+select {
+  padding-inline: 10px;
+  appearance: base-select;
+  gap: var(--space-2);
+}
+select:open[data-search]::after {
+  content: attr(data-search);
+  position: absolute;
+  inset-block: 1px;
+  inset-inline: 1px 28px;
+  align-content: center;
+  padding-inline-start: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--surface-raised);
+}
+select::picker(select) {
+  appearance: base-select;
+  box-sizing: border-box;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-block;
+  margin-block: 4px;
+  inline-size: anchor-size(width);
+  max-height: min(224px, calc(100dvh - 12px));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  color: var(--ink);
+  background: var(--surface-raised);
+}
+select::picker-icon {
+  color: var(--muted);
+}
+select option {
+  min-height: 28px;
+  padding: var(--space-1) 10px;
+  gap: var(--space-2);
+  font: inherit;
+}
+select option:checked,
+select option:not(:disabled):hover {
+  background: var(--selection);
 }
 input[type="checkbox"] {
   accent-color: var(--green);
@@ -678,6 +725,34 @@ fieldset {
 .form-field select {
   width: 100%;
   min-height: var(--control-compact);
+}
+.palette-select .palette-trigger {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  justify-content: space-between;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.palette-select:open[data-search] .palette-trigger {
+  visibility: hidden;
+}
+.palette-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-swatch {
+  flex: none;
+  width: min(64px, 36%);
+  height: 12px;
+  border: 1px solid var(--control-border);
 }
 .form-label {
   display: flex;

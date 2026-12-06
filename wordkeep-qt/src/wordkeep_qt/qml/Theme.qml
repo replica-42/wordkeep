@@ -21,6 +21,7 @@ QtObject {
 
     readonly property int toolbarHeight: 44
     readonly property int controlHeight: 32
+    readonly property int controlRadius: 4
     readonly property int metaSize: 12
     readonly property int textSize: 13
     readonly property int sectionSize: 16

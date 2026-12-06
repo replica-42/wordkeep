@@ -20,6 +20,7 @@ from wordkeep_backend.core import (
     list_colormaps,
     list_system_fonts,
 )
+from wordkeep_backend.core.cloud import colormap_samples
 from wordkeep_backend.core.workspace import WorkspaceStore
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,7 @@ class RpcDispatcher:
             "workspace.save": self._save_workspace,
             "fonts.list": self._fonts,
             "colormaps.list": self._colormaps,
+            "colormaps.samples": self._colormap_samples,
         }
 
     def stop_analysis(self) -> None:
@@ -275,3 +277,6 @@ class RpcDispatcher:
 
     def _colormaps(self) -> list[str]:
         return list(list_colormaps())
+
+    def _colormap_samples(self) -> dict[str, list[str]]:
+        return colormap_samples(list_colormaps())

@@ -12,7 +12,7 @@ from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, QUrl
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -111,6 +111,109 @@ class QmlTest(TestCase):
                     ).strip(),
                     "上海图书馆",
                 )
+
+    def test_dropdown_placement_and_multiletter_search(self) -> None:
+        with TemporaryDirectory() as directory:
+            with self.open_window(Preferences(Path(directory))) as (workbench, window):
+                workbench.options.colormaps = {
+                    name: []
+                    for name in (
+                        "ocean",
+                        "violet",
+                        "viridis",
+                        "indigo",
+                        "red",
+                        "rainbow",
+                        "green",
+                        "orange",
+                        "blue",
+                        "pink",
+                        "plasma",
+                        "magma",
+                    )
+                }
+                workbench.cloudChanged.emit()
+
+                def evaluate(item: QObject, script: str):
+                    expression = QQmlExpression(
+                        QQmlEngine.contextForObject(item), item, script
+                    )
+                    result, _ = expression.evaluate()
+                    self.assertFalse(expression.hasError())
+                    return result
+
+                zoom = window.findChild(QObject, "cloudZoom")
+                evaluate(zoom, "forceActiveFocus(); popup.open()")
+                self.app.processEvents()
+                self.assertTrue(evaluate(zoom, "popup.y > height"))
+                evaluate(zoom, "popup.close()")
+
+                picker = window.findChild(QObject, "cloudPalette")
+                evaluate(picker, "forceActiveFocus(); popup.open()")
+                self.app.processEvents()
+                self.assertTrue(evaluate(picker, "popup.y + popup.height < 0"))
+                for key, letter in (
+                    (Qt.Key.Key_V, "v"),
+                    (Qt.Key.Key_I, "i"),
+                    (Qt.Key.Key_R, "r"),
+                ):
+                    QCoreApplication.sendEvent(
+                        window,
+                        QKeyEvent(
+                            QEvent.Type.KeyPress,
+                            key,
+                            Qt.KeyboardModifier.NoModifier,
+                            letter,
+                        ),
+                    )
+                self.assertEqual(
+                    evaluate(picker, "textAt(highlightedIndex)"), "viridis"
+                )
+                self.assertEqual(picker.property("displayText"), "vir")
+                self.assertEqual(workbench.options.colormap, "ocean")
+                evaluate(picker, "popup.close()")
+                self.app.processEvents()
+                self.assertEqual(picker.property("searchText"), "")
+                self.assertEqual(picker.property("displayText"), "ocean")
+
+    def test_palette_preview_updates_before_generating_a_cloud(self) -> None:
+        with TemporaryDirectory() as directory:
+            with self.open_window(Preferences(Path(directory))) as (workbench, window):
+                with (
+                    patch("wordkeep_qt.controller.list_system_fonts", return_value=()),
+                    patch(
+                        "wordkeep_qt.controller.list_colormaps",
+                        return_value=("ocean", "viridis"),
+                    ),
+                ):
+                    workbench.load_resources()
+                    deadline = monotonic() + 5
+                    while workbench.resources and monotonic() < deadline:
+                        self.app.processEvents()
+                        sleep(0.01)
+                self.assertIsNone(workbench.resources)
+                palette = window.findChild(QObject, "cloudPalette")
+                strip = window.findChild(QObject, "selectedCloudPalette")
+
+                def strip_colors() -> list[str]:
+                    expression = QQmlExpression(
+                        QQmlEngine.contextForObject(strip), strip, "colors.join(',')"
+                    )
+                    value, _ = expression.evaluate()
+                    self.assertFalse(expression.hasError())
+                    return value.split(",")
+
+                ocean = strip_colors()
+                self.assertEqual(len(ocean), 12)
+                action = QQmlExpression(
+                    QQmlEngine.contextForObject(palette), palette, "activated(1)"
+                )
+                action.evaluate()
+                self.assertFalse(action.hasError())
+                self.assertEqual(workbench.options.colormap, "viridis")
+                self.assertEqual(strip_colors(), workbench.options.colormaps["viridis"])
+                self.assertNotEqual(strip_colors(), ocean)
+                self.assertIsNone(workbench.output)
 
     def test_text_mask_preview_applies_png_from_memory(self) -> None:
         with TemporaryDirectory() as directory:

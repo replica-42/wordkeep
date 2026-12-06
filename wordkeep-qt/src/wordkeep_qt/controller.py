@@ -36,6 +36,7 @@ from wordkeep_backend import (
     load_word_list,
 )
 from wordkeep_backend.core.analysis import AnalysisProgressCallback
+from wordkeep_backend.core.cloud import colormap_samples
 from wordkeep_backend.core.workspace import WorkspaceStore
 
 from .annual import (
@@ -331,7 +332,7 @@ class Workbench(QObject):
         self.resources = Job(
             lambda *_: (
                 list_system_fonts(),
-                list_colormaps(),
+                colormap_samples(list_colormaps()),
                 mask_version,
                 self._restore_mask(saved),
             )

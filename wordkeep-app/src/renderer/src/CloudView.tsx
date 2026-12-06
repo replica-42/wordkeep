@@ -8,9 +8,27 @@ import type {
   MaskImage,
   TextMaskSettings,
 } from '../../shared/api';
+import { ComboField } from './ComboField';
 import { settingsError } from './model';
 import { SplitPane } from './SplitPane';
 import { TextMaskDialog } from './TextMaskDialog';
+
+function PaletteSwatch({ colors }: { colors: string[] }) {
+  if (!colors.length) return null;
+  const stops = colors.map(
+    (color, index) =>
+      `${color} ${(index * 100) / colors.length}% ${((index + 1) * 100) / colors.length}%`,
+  );
+  return (
+    <span
+      aria-hidden="true"
+      className="palette-swatch"
+      style={{
+        backgroundImage: `linear-gradient(to right, ${stops.join(', ')})`,
+      }}
+    />
+  );
+}
 
 interface Props {
   options: Bootstrap;
@@ -97,16 +115,17 @@ export function CloudView({
           <div className="preview-pane">
             <div className="view-toolbar preview-toolbar">
               <h1>词云预览</h1>
-              <label>
+              <label htmlFor="cloud-zoom">
                 <span className="sr-only">预览缩放</span>
-                <select
+                <ComboField
+                  id="cloud-zoom"
                   value={zoom}
                   onChange={(event) => onZoom(event.target.value as CloudZoom)}
                 >
                   <option value="fit">适应窗口</option>
                   <option value="100">100%</option>
                   <option value="50">50%</option>
-                </select>
+                </ComboField>
               </label>
             </div>
             <div
@@ -159,7 +178,7 @@ export function CloudView({
                 <div className="form-field">
                   <label htmlFor="font">字体</label>
                   <div className="control-row">
-                    <select
+                    <ComboField
                       id="font"
                       value={settings.font_path}
                       onChange={(event) =>
@@ -175,7 +194,7 @@ export function CloudView({
                           {font.name}
                         </option>
                       ))}
-                    </select>
+                    </ComboField>
                     <button
                       type="button"
                       className="icon-button"
@@ -189,19 +208,31 @@ export function CloudView({
                 </div>
                 <div className="form-field">
                   <label htmlFor="colormap">配色</label>
-                  <select
+                  <ComboField
                     id="colormap"
+                    className="palette-select"
                     value={settings.colormap}
                     onChange={(event) =>
                       onSettings({ ...settings, colormap: event.target.value })
                     }
                   >
+                    <button type="button" className="palette-trigger">
+                      <span className="palette-name">{settings.colormap}</span>
+                      <PaletteSwatch
+                        colors={
+                          options.colormapSamples[settings.colormap] ?? []
+                        }
+                      />
+                    </button>
                     {options.colormaps.map((name) => (
                       <option key={name} value={name}>
-                        {name}
+                        <span className="palette-name">{name}</span>
+                        <PaletteSwatch
+                          colors={options.colormapSamples[name] ?? []}
+                        />
                       </option>
                     ))}
-                  </select>
+                  </ComboField>
                 </div>
                 <div className="form-field">
                   <span className="form-label">蒙版</span>

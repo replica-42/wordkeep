@@ -11,7 +11,7 @@ Control {
     implicitWidth: 125
 
     background: Rectangle {
-        radius: 4
+        radius: Theme.controlRadius
         color: field.enabled ? Theme.paper : Theme.disabled
         border.color: entry.activeFocus ? Theme.green : Theme.border
     }

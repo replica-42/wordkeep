@@ -12,6 +12,7 @@ import {
   DEFAULT_ANALYSIS_SETTINGS,
   DEFAULT_LOG_LEVEL,
 } from '../../shared/defaults';
+import { ComboField } from './ComboField';
 import { unwrap, wordSet } from './model';
 import { usePaneLayout } from './SplitPane';
 
@@ -559,7 +560,7 @@ function RuntimeForm({
         <fieldset disabled={busy || !saved}>
           <div className="setting-field">
             <label htmlFor="log-level">日志级别</label>
-            <select
+            <ComboField
               id="log-level"
               value={level}
               onChange={(event) => {
@@ -571,7 +572,7 @@ function RuntimeForm({
               <option value="WARNING">警告（默认）</option>
               <option value="INFO">信息</option>
               <option value="DEBUG">调试</option>
-            </select>
+            </ComboField>
           </div>
           <div className="setting-field">
             <button

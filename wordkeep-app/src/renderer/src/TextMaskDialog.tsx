@@ -5,6 +5,7 @@ import type {
   TextMaskPreview,
   TextMaskSettings,
 } from '../../shared/api';
+import { ComboField } from './ComboField';
 import { unwrap } from './model';
 
 interface Props {
@@ -115,9 +116,10 @@ export function TextMaskDialog({
               onChange={(event) => edit({ text: event.target.value })}
             />
           </label>
-          <label className="form-field">
+          <label className="form-field" htmlFor="text-mask-font">
             蒙版字体
-            <select
+            <ComboField
+              id="text-mask-font"
               required
               value={draft.font_path}
               onChange={(event) => edit({ font_path: event.target.value })}
@@ -128,7 +130,7 @@ export function TextMaskDialog({
                   {font.name}
                 </option>
               ))}
-            </select>
+            </ComboField>
           </label>
           <div className="text-mask-dimensions">
             <label className="form-field">

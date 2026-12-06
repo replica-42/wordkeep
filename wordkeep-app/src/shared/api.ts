@@ -111,6 +111,7 @@ export type WordLists = Record<WordListKind, string>;
 export interface Bootstrap {
   fonts: FontOption[];
   colormaps: string[];
+  colormapSamples: Record<string, string[]>;
   settings: CloudSettings;
   wordLists: WordLists;
   workspace?: WorkspaceHistory;

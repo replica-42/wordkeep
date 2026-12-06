@@ -15,7 +15,7 @@ TextField {
     verticalAlignment: TextInput.AlignVCenter
 
     background: Rectangle {
-        radius: 4
+        radius: Theme.controlRadius
         color: control.enabled ? Theme.paper : Theme.disabled
         border.color: control.activeFocus ? Theme.green : Theme.border
         border.width: control.activeFocus ? 2 : 1

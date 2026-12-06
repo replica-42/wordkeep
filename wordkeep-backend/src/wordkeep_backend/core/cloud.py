@@ -55,6 +55,18 @@ def list_colormaps() -> tuple[str, ...]:
     return tuple(sorted(colormaps))
 
 
+def colormap_samples(names: tuple[str, ...]) -> dict[str, list[str]]:
+    """Sample the colormaps used by word clouds for the desktop selectors."""
+    from matplotlib import colormaps
+    from matplotlib.colors import to_hex
+
+    previews = {}
+    for name in names:
+        palette = colormaps[name]
+        previews[name] = [to_hex(palette(step / 11)) for step in range(12)]
+    return previews
+
+
 def _load_mask(data: bytes) -> NDArray[np.uint8]:
     import numpy as np
     from PIL import Image

@@ -24,7 +24,7 @@ Button {
     icon.color: foreground
 
     background: Rectangle {
-        radius: control.square ? 6 : height / 2
+        radius: Theme.controlRadius
         color: !control.enabled ? (control.flat ? "transparent" : Theme.disabled) : control.primary ? (control.hovered ? Theme.darkGreen : Theme.green) : control.down ? Theme.green : control.hovered || control.visualFocus ? Theme.hover : control.flat ? "transparent" : Theme.paper
         border.color: control.visualFocus ? Theme.green : control.primary || control.flat ? "transparent" : control.danger ? "#bb8078" : Theme.border
         border.width: control.visualFocus ? 2 : 1

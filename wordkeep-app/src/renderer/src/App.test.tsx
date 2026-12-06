@@ -74,6 +74,10 @@ const api = {
     success({
       fonts: [{ name: '苹方', path: '/fonts/pingfang.ttc' }],
       colormaps: ['ocean', 'viridis'],
+      colormapSamples: {
+        ocean: ['#008000', '#ffffff'],
+        viridis: ['#440154', '#fde725'],
+      },
       wordLists: { stopwords: '真的\n', dictionary: '初音未来\n' },
       settings: {
         font_path: '',
@@ -277,6 +281,50 @@ it('预览文字蒙版、调整字号并将同一份内存图片用于词云', a
   );
   await screen.findByRole('img', { name: '根据博文词频生成的词云' });
   expect(screen.queryByRole('img', { name: '词云蒙版预览' })).toBeNull();
+});
+it('展开的配色菜单使用完整键入前缀，关闭后重置搜索', async () => {
+  const original = await api.bootstrap();
+  if (!original.ok) throw new Error(original.error);
+  api.bootstrap.mockResolvedValueOnce({
+    ok: true,
+    value: {
+      ...original.value,
+      colormaps: ['ocean', 'violet', 'viridis', 'rainbow'],
+    },
+  });
+  render(<App />);
+  const picker = await screen.findByRole<HTMLSelectElement>('combobox', {
+    name: '配色',
+  });
+  const matches = picker.matches.bind(picker);
+  vi.spyOn(picker, 'matches').mockImplementation(
+    (selector) => selector === ':open' || matches(selector),
+  );
+  const options = within(picker);
+  const violet = vi.spyOn(
+    options.getByRole('option', { name: 'violet' }),
+    'focus',
+  );
+  const viridis = vi.spyOn(
+    options.getByRole('option', { name: 'viridis' }),
+    'focus',
+  );
+  const rainbow = vi.spyOn(
+    options.getByRole('option', { name: 'rainbow' }),
+    'focus',
+  );
+  for (const key of ['v', 'i', 'r']) fireEvent.keyDown(picker, { key });
+  expect(picker.dataset.search).toBe('vir');
+  expect(viridis).toHaveBeenCalledOnce();
+  expect(rainbow).not.toHaveBeenCalled();
+  expect(picker.value).toBe('ocean');
+  fireEvent.keyDown(picker, { key: 'Backspace' });
+  expect(picker.dataset.search).toBe('vi');
+  expect(violet).toHaveBeenCalledTimes(3);
+  fireEvent.keyDown(picker, { key: 'Escape' });
+  expect(picker.dataset.search).toBeUndefined();
+  fireEvent.keyDown(picker, { key: 'r' });
+  expect(rainbow).toHaveBeenCalledOnce();
 });
 it('未生成词云时显示导入的图片蒙版，移除后恢复空画布', async () => {
   api.chooseMask.mockResolvedValueOnce({

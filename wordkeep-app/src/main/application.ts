@@ -191,12 +191,16 @@ export class Application {
   async bootstrap(): Promise<Bootstrap> {
     try {
       await this.initialize();
-      const [fonts, colormaps, wordLists, savedWorkspace] = await Promise.all([
-        this.worker.request<FontOption[]>('fonts.list'),
-        this.worker.request<string[]>('colormaps.list'),
-        this.words.read(),
-        this.worker.request<WorkspaceHistory>('workspace.read'),
-      ]);
+      const [fonts, colormapSamples, wordLists, savedWorkspace] =
+        await Promise.all([
+          this.worker.request<FontOption[]>('fonts.list'),
+          this.worker.request<Bootstrap['colormapSamples']>(
+            'colormaps.samples',
+          ),
+          this.words.read(),
+          this.worker.request<WorkspaceHistory>('workspace.read'),
+        ]);
+      const colormaps = Object.keys(colormapSamples);
       this.fonts = fonts;
       const workspace = savedWorkspace ?? {};
       const selectedFonts = [
@@ -223,6 +227,7 @@ export class Application {
       return {
         fonts,
         colormaps,
+        colormapSamples,
         wordLists,
         settings,
         workspace,
