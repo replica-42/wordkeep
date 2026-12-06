@@ -375,6 +375,65 @@ class QmlTest(TestCase):
                 self.assertEqual([post.post.id for post in restored.visible], ["2"])
                 self.assertFalse(tuple(preferences.profile.rglob("*.png")))
 
+    def test_analysis_and_review_year_controls_are_independent(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            post_file = root / "posts.jsonl"
+            post_file.write_text(
+                '{"id":"1","created_at":"2025-01-03","text":"新年"}\n'
+                '{"id":"2","created_at":"2023-12-12","text":"往年"}\n',
+                encoding="utf-8",
+            )
+            with self.open_window(Preferences(root / "profile")) as (workbench, window):
+
+                def finish_job() -> None:
+                    deadline = monotonic() + 5
+                    while workbench.job and monotonic() < deadline:
+                        self.app.processEvents()
+                        sleep(0.01)
+                    self.assertIsNone(workbench.job)
+
+                workbench.openPosts(QUrl.fromLocalFile(str(post_file)))
+                finish_job()
+                self.assertEqual(workbench.annual["year"], 2025)
+
+                def choose(name: str, index: int) -> QObject:
+                    picker = window.findChild(QObject, name)
+                    action = QQmlExpression(
+                        QQmlEngine.contextForObject(picker),
+                        picker,
+                        f"activated({index})",
+                    )
+                    action.evaluate()
+                    self.assertFalse(action.hasError())
+                    self.app.processEvents()
+                    return picker
+
+                analysis = choose("analysisYear", 0)
+                self.assertEqual(analysis.property("displayText"), "2025 年")
+                self.assertEqual(workbench.start, "2025-01-01")
+                self.assertEqual(workbench.end, "2025-12-31")
+                workbench.setDates("2025-01-03", "2025-12-31")
+                self.assertEqual(analysis.property("displayText"), "按年筛选")
+
+                with patch.object(
+                    workbench.backend, "analyze", return_value=AnalysisResult((), 1, 1)
+                ) as analyze:
+                    workbench.setResultTab(1)
+                    finish_job()
+                    review = choose("reviewYear", 1)
+                    finish_job()
+                    self.assertEqual(
+                        [post.id for post in analyze.call_args.args[1]], ["2"]
+                    )
+                self.assertEqual(review.property("displayText"), "2023 年")
+                self.assertEqual(workbench.annual["year"], 2023)
+                self.assertEqual(workbench.start, "2025-01-03")
+                self.assertEqual(workbench.end, "2025-12-31")
+                self.assertEqual(
+                    workbench.workspace_store.read()["review_year"], "2023"
+                )
+
     def test_shared_layout_and_legacy_qt_layout(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)

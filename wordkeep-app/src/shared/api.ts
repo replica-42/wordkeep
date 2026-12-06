@@ -75,6 +75,7 @@ export interface WorkspaceHistory {
   text_mask?: TextMaskSettings;
   mask?: SavedMask | null;
   analysis_range?: DateRange;
+  review_year?: string;
   cloud_zoom?: CloudZoom;
 }
 export interface CloudImage {

@@ -15,12 +15,20 @@ def test_desktop_history_round_trip_keeps_independent_sections(tmp_path: Path):
         text="拾言\n2026", font_path=font, width=400, height=300, font_size=None
     )
     days = {"from": "2026-11-01", "to": "2026-11-20"}
-    store.save({"cloud": cloud, "analysis_range": days, "cloud_zoom": "50"})
+    store.save(
+        {
+            "cloud": cloud,
+            "analysis_range": days,
+            "cloud_zoom": "50",
+            "review_year": "2025",
+        }
+    )
     reopened = WorkspaceStore(tmp_path)
     reopened.save({"text_mask": text, "mask": {"kind": "text", "settings": text}})
     assert store.read() == {
         "cloud": cloud,
         "analysis_range": days,
+        "review_year": "2025",
         "cloud_zoom": "50",
         "text_mask": text,
         "mask": {"kind": "text", "settings": text},

@@ -418,7 +418,7 @@ export function AnnualReview({
     return (
       <div className="empty-details">
         <h2>{year} 年度回顾</h2>
-        {imported && <p>导入的文件里没有今年的博文。</p>}
+        {imported && <p>导入的文件里没有这一年的博文。</p>}
       </div>
     );
 

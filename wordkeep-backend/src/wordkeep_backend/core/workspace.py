@@ -85,11 +85,24 @@ def _zoom(value: object) -> str:
     return value
 
 
+def _review_year(value: object) -> str:
+    if not (
+        isinstance(value, str)
+        and len(value) == 4
+        and value.isascii()
+        and value.isdecimal()
+        and value != "0000"
+    ):
+        raise ValueError("回顾年份必须是四位数字。")
+    return value
+
+
 _SECTIONS: Mapping[str, Callable[[object], object]] = {
     "cloud": _cloud,
     "text_mask": _text_mask,
     "mask": _mask,
     "analysis_range": _range,
+    "review_year": _review_year,
     "cloud_zoom": _zoom,
 }
 

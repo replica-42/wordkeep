@@ -229,19 +229,31 @@ h3 {
   white-space: nowrap;
 }
 .source-filter {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   padding: 0 0 var(--space-1);
   flex: none;
 }
-.source-filter input {
+.source-dates {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.year-select {
+  min-width: 96px;
+  min-height: var(--control-compact);
+}
+.source-dates input {
   width: 100%;
   min-height: var(--control-compact);
   padding-inline: var(--space-1);
 }
-.source-filter > span {
+.source-dates > span {
   font-size: var(--text-meta);
   color: var(--muted);
 }

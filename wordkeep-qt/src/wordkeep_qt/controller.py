@@ -122,11 +122,13 @@ class Workbench(QObject):
         self.analysis_bounds: tuple[date, date] | None = None
         self.word_sets: dict[str, frozenset[str]] = {}
         self.selection: Selection | None = None
+        self.years: list[str] = []
         self.year = date.today().year
         self.year_posts: tuple[BlogPost, ...] = ()
         self.summary = Summary(())
         self._calendar = calendar(self.year, self.summary)
         self.annual_result: AnalysisResult | None = None
+        self.annual_results: dict[int, AnalysisResult] = {}
         self.annual_attempted = False
         self.keywords = keyword_layout(())
         self.keyword: Term | None = None
@@ -194,6 +196,7 @@ class Workbench(QObject):
     def state(self) -> dict:
         result, selection = self.details.analysis, self.selection
         busy = self.job is not None or self.closing
+        analysis_year = self.start[:4]
         return dict(
             busy=busy,
             job=self.job_kind,
@@ -205,6 +208,13 @@ class Workbench(QObject):
             fileHint=self.file_hint,
             start=self.start,
             end=self.end,
+            years=self.years,
+            analysisYear=analysis_year
+            if analysis_year in self.years
+            and self.start == f"{analysis_year}-01-01"
+            and self.end == f"{analysis_year}-12-31"
+            else "",
+            reviewYear=f"{self.year:04d}",
             invalid=bool(self.posts) and self.bounds is None,
             analyzed=result is not None,
             numTerms=f"{len(result.terms):,}" if result else "—",
@@ -477,11 +487,14 @@ class Workbench(QObject):
             self.details.set_result(None, ())
             self.analysis_bounds = None
             self._set_output(None)
-            self.year_posts = tuple(p for p in self.posts if p.day.year == self.year)
-            self.summary = Summary(self.year_posts)
-            self._calendar = calendar(self.year, self.summary)
-            self.calendarChanged.emit()
-            self._set_annual(None)
+            self.years = sorted({f"{p.day.year:04d}" for p in self.posts}, reverse=True)
+            remembered_year = self._workspace.get("review_year")
+            self.annual_results.clear()
+            self._load_review_year(
+                int(remembered_year)
+                if remembered_year in self.years
+                else int(self.years[0])
+            )
             self._filter_posts()
             self.detail_index = 1
             self.termPageChanged.emit()
@@ -503,6 +516,27 @@ class Workbench(QObject):
             self._remember_range()
             self.changed.emit()
             self.cloudChanged.emit()
+
+    @Slot(str)
+    def setAnalysisYear(self, year: str) -> None:
+        if year in self.years:
+            self.setDates(f"{year}-01-01", f"{year}-12-31")
+
+    @Slot(str)
+    def setReviewYear(self, year: str) -> None:
+        if self.job is None and year in self.years and int(year) != self.year:
+            self._load_review_year(int(year))
+            self.clearSelection()
+            self._remember(review_year=year)
+            self._maybe_annual()
+
+    def _load_review_year(self, year: int) -> None:
+        self.year = year
+        self.year_posts = tuple(p for p in self.posts if p.day.year == year)
+        self.summary = Summary(self.year_posts)
+        self._calendar = calendar(year, self.summary)
+        self.calendarChanged.emit()
+        self._set_annual(self.annual_results.get(year))
 
     def _filter_posts(self) -> None:
         self.bounds = None
@@ -656,6 +690,7 @@ class Workbench(QObject):
 
         def done(result: AnalysisResult) -> None:
             if annual:
+                self.annual_results[self.year] = result
                 self._set_annual(result)
                 self._post_status()
             else:
@@ -971,6 +1006,7 @@ class Workbench(QObject):
     def _settings_saved(self) -> None:
         self.analysis_bounds = None
         self._read_word_lists()
+        self.annual_results.clear()
         self._set_annual(None)
         self.status = "设置已保存"
         self.changed.emit()

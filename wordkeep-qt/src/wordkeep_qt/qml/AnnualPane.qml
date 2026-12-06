@@ -18,7 +18,7 @@ Item {
     EmptyState {
         visible: !pane.report.hasPosts
         title: pane.report.year + " 年度回顾"
-        hint: pane.work.filename ? "导入的文件里没有今年的博文。" : ""
+        hint: pane.work.filename ? "导入的文件里没有这一年的博文。" : ""
     }
 
     Flickable {

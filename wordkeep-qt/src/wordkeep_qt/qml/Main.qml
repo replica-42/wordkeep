@@ -133,6 +133,17 @@ ApplicationWindow {
                             Item {
                                 Layout.fillWidth: true
                             }
+                            ComboField {
+                                objectName: "reviewYear"
+                                Layout.preferredWidth: 104
+                                visible: root.work.resultIndex === 1 && count > 1
+                                enabled: !root.work.busy
+                                Accessible.name: "回顾年份"
+                                model: root.work.years
+                                currentIndex: model.indexOf(root.work.reviewYear)
+                                restingText: currentText ? currentText + " 年" : ""
+                                onActivated: index => root.controller.setReviewYear(model[index])
+                            }
                             ActionButton {
                                 objectName: "openSettings"
                                 icon.source: "../assets/settings.svg"

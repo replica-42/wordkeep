@@ -539,13 +539,61 @@ it('年度分享卡生成预览后保存为当前年份的 PNG', async () => {
     vi.stubGlobal('Image', originalImage);
   }
 });
-it('年度回顾固定显示本年，只有往年记录时不启动分析', async () => {
+it('年度回顾默认选择导入文件中最近的一年', async () => {
   vi.setSystemTime(new Date(2027, 0, 2, 12));
   const user = await importAndAnalyze();
   await user.click(screen.getByRole('tab', { name: '年度回顾' }));
-  expect(screen.getByRole('heading', { name: '2027 年度回顾' })).toBeTruthy();
-  expect(screen.getByText('导入的文件里没有今年的博文。')).toBeTruthy();
-  expect(api.analyzeYear).not.toHaveBeenCalled();
+  expect(screen.getByRole('heading', { name: '2026 年度回顾' })).toBeTruthy();
+  await waitFor(() => expect(api.analyzeYear).toHaveBeenCalledWith('2026'));
+});
+it('分析年份填入整年日期，回顾年份独立切换并保存', async () => {
+  const original = await api.openPosts();
+  if (!original.ok) throw new Error(original.error);
+  api.openPosts.mockResolvedValueOnce({
+    ok: true,
+    value: {
+      ...original.value,
+      posts: [
+        ...original.value.posts,
+        {
+          id: '3',
+          text: '往年博文',
+          date: '2024-06-09',
+          createdAt: '2024-06-09',
+        },
+      ],
+    },
+  });
+  const user = await importAndAnalyze();
+  const analysisYear = screen.getByRole<HTMLSelectElement>('combobox', {
+    name: '分析年份',
+  });
+  expect(Array.from(analysisYear.options, (option) => option.value)).toEqual([
+    '',
+    '2026',
+    '2024',
+  ]);
+  const start = screen.getByLabelText<HTMLInputElement>('开始日期');
+  const end = screen.getByLabelText<HTMLInputElement>('结束日期');
+  await user.selectOptions(analysisYear, '2026');
+  expect(start.value).toBe('2026-01-01');
+  expect(end.value).toBe('2026-12-31');
+  expect(api.saveWorkspace).toHaveBeenCalledWith({
+    analysis_range: { from: '2026-01-01', to: '2026-12-31' },
+  });
+  fireEvent.change(start, { target: { value: '2026-11-01' } });
+  expect(analysisYear.value).toBe('');
+  await user.click(screen.getByRole('tab', { name: '年度回顾' }));
+  const reviewYear = screen.getByRole<HTMLSelectElement>('combobox', {
+    name: '回顾年份',
+  });
+  await waitFor(() => expect(reviewYear.disabled).toBe(false));
+  await user.selectOptions(reviewYear, '2024');
+  expect(screen.getByRole('heading', { name: '2024 年度回顾' })).toBeTruthy();
+  await waitFor(() => expect(api.analyzeYear).toHaveBeenLastCalledWith('2024'));
+  expect(start.value).toBe('2026-11-01');
+  expect(end.value).toBe('2026-12-31');
+  expect(api.saveWorkspace).toHaveBeenCalledWith({ review_year: '2024' });
 });
 it('排版变更保留旧预览，但禁止导出；倍率小于 1 不能生成', async () => {
   const user = await generate();

@@ -35,11 +35,23 @@ ColumnLayout {
             ToolTip.text: panel.work.fileHint
         }
     }
-    RowLayout {
+    GridLayout {
         Layout.fillWidth: true
         Layout.bottomMargin: 4
-        spacing: 4
+        columns: width >= 365 ? 4 : 3
+        columnSpacing: 4
+        rowSpacing: 4
         enabled: !panel.work.busy && panel.work.filename !== ""
+        ComboField {
+            objectName: "analysisYear"
+            Layout.columnSpan: parent.columns === 3 ? 3 : 1
+            Layout.preferredWidth: 104
+            Accessible.name: "分析年份"
+            model: panel.work.years
+            currentIndex: model.indexOf(panel.work.analysisYear)
+            restingText: currentText ? currentText + " 年" : "按年筛选"
+            onActivated: index => panel.api.setAnalysisYear(model[index])
+        }
         DateField {
             objectName: "dateStart"
             Layout.fillWidth: true

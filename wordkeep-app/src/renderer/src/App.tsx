@@ -31,6 +31,7 @@ import { APP_NAME } from '../../shared/brand';
 import { AnnualReview } from './AnnualReview';
 import type { ReviewSelection } from './annual-review';
 import { CloudView } from './CloudView';
+import { ComboField } from './ComboField';
 import {
   cloudLayoutError,
   formatSize,
@@ -80,6 +81,7 @@ function Workbench() {
   const [wordRevision, setWordRevision] = useState(0);
   const [range, setRange] = useState<DateRange>({ from: '', to: '' });
   const rememberedRange = useRef<DateRange | undefined>(undefined);
+  const [rememberedYear, setRememberedYear] = useState<string>();
   const [analysis, setAnalysis] = useState<{
     value: AnalysisResult;
     signature: string;
@@ -112,7 +114,22 @@ function Workbench() {
     () => selectedPosts(document?.posts ?? [], range),
     [document, range],
   );
-  const year = String(new Date().getFullYear());
+  const years = useMemo(
+    () =>
+      [...new Set(document?.posts.map((post) => post.date.slice(0, 4)))]
+        .sort()
+        .reverse(),
+    [document],
+  );
+  const year =
+    rememberedYear && years.includes(rememberedYear)
+      ? rememberedYear
+      : (years[0] ?? String(new Date().getFullYear()));
+  const analysisYear =
+    years.find(
+      (entry) =>
+        range.from === `${entry}-01-01` && range.to === `${entry}-12-31`,
+    ) ?? '';
   const reviewKey = `${documentRevision}:${wordRevision}:${year}`;
   const reviewPosts = useMemo(
     () =>
@@ -153,6 +170,7 @@ function Workbench() {
           setMask(value.mask ?? null);
           setCloudZoom(value.workspace?.cloud_zoom ?? 'fit');
           setTextMaskSettings(value.workspace?.text_mask);
+          setRememberedYear(value.workspace?.review_year);
           rememberedRange.current = value.workspace?.analysis_range;
           if (rememberedRange.current) setRange(rememberedRange.current);
         }
@@ -398,6 +416,11 @@ function Workbench() {
     setNotice('');
     rememberRange(value);
   }
+  function changeReviewYear(value: string) {
+    setRememberedYear(value);
+    setReviewSelection(null);
+    remember({ review_year: value });
+  }
   function changeTextMask(value: TextMaskSettings) {
     if (
       ![value.width, value.height].every(
@@ -567,27 +590,51 @@ function Workbench() {
                   )}
                 </div>
                 <div className="source-filter">
-                  <input
-                    aria-label="开始日期"
-                    title="开始日期"
-                    type="date"
-                    value={range.from}
-                    disabled={disabled || !document}
-                    onChange={(event) =>
-                      changeRange({ ...range, from: event.target.value })
-                    }
-                  />
-                  <span>至</span>
-                  <input
-                    aria-label="结束日期"
-                    title="结束日期"
-                    type="date"
-                    value={range.to}
-                    disabled={disabled || !document}
-                    onChange={(event) =>
-                      changeRange({ ...range, to: event.target.value })
-                    }
-                  />
+                  <ComboField
+                    className="year-select"
+                    aria-label="分析年份"
+                    value={analysisYear}
+                    disabled={disabled || years.length === 0}
+                    onChange={(event) => {
+                      const selected = event.target.value;
+                      changeRange({
+                        from: `${selected}-01-01`,
+                        to: `${selected}-12-31`,
+                      });
+                    }}
+                  >
+                    <option value="" disabled>
+                      按年筛选
+                    </option>
+                    {years.map((entry) => (
+                      <option key={entry} value={entry}>
+                        {entry} 年
+                      </option>
+                    ))}
+                  </ComboField>
+                  <div className="source-dates">
+                    <input
+                      aria-label="开始日期"
+                      title="开始日期"
+                      type="date"
+                      value={range.from}
+                      disabled={disabled || !document}
+                      onChange={(event) =>
+                        changeRange({ ...range, from: event.target.value })
+                      }
+                    />
+                    <span>至</span>
+                    <input
+                      aria-label="结束日期"
+                      title="结束日期"
+                      type="date"
+                      value={range.to}
+                      disabled={disabled || !document}
+                      onChange={(event) =>
+                        changeRange({ ...range, to: event.target.value })
+                      }
+                    />
+                  </div>
                 </div>
                 <div className="view-toolbar details-toolbar">
                   <div
@@ -746,6 +793,21 @@ function Workbench() {
                       </button>
                     ))}
                   </div>
+                  {resultView === 'annual' && years.length > 1 && (
+                    <ComboField
+                      className="year-select"
+                      aria-label="回顾年份"
+                      value={year}
+                      disabled={disabled}
+                      onChange={(event) => changeReviewYear(event.target.value)}
+                    >
+                      {years.map((entry) => (
+                        <option key={entry} value={entry}>
+                          {entry} 年
+                        </option>
+                      ))}
+                    </ComboField>
+                  )}
                   <button
                     type="button"
                     className="toolbar-button"
