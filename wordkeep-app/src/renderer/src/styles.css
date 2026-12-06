@@ -807,6 +807,17 @@ fieldset {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.mask-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+.mask-heading .field-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .text-mask-dialog {
   width: min(480px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
@@ -835,18 +846,35 @@ fieldset {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
 }
+.text-mask-styles {
+  display: flex;
+  gap: var(--space-1);
+}
+.text-mask-styles button:first-child {
+  font-weight: 700;
+}
+.text-mask-styles button:last-child {
+  font-style: italic;
+}
+.text-mask-styles button[aria-pressed="true"] {
+  color: var(--green);
+  background: var(--hover);
+  border-color: var(--green);
+}
 .text-mask-preview {
   display: grid;
   place-items: center;
   margin-top: var(--space-2);
   padding: var(--space-1);
+  height: min(210px, 28vh);
   background: var(--hover);
   border: 1px solid var(--line);
 }
 .text-mask-image {
   display: block;
   max-width: 100%;
-  max-height: min(28vh, 250px);
+  max-height: 100%;
+  object-fit: contain;
 }
 .text-mask-actions {
   display: flex;

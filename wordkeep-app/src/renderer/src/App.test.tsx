@@ -141,10 +141,12 @@ const api = {
       height: 380,
       font_size: 100,
       max_font_size: 200,
+      glyphs: [{ text: '拾', x: 14, y: 28, png_base64: 'Z2x5cGg=' }],
     }),
   ),
   saveWorkspace: vi.fn<DesktopAPI['saveWorkspace']>(() => success(null)),
   saveImage: vi.fn(() => success('/tmp/wordcloud.png')),
+  saveGlyphZip: vi.fn(() => success('/tmp/wordcloud_按字.zip')),
   readSettings: vi.fn(() => success(preferences)),
   saveSettings: vi.fn((analysis: AnalysisSettings) =>
     success({
@@ -229,7 +231,7 @@ it('预览文字蒙版、调整字号并将同一份内存图片用于词云', a
     screen.getByLabelText('字体'),
     '/fonts/pingfang.ttc',
   );
-  await user.click(screen.getByRole('button', { name: '文字蒙版…' }));
+  await user.click(screen.getByRole('button', { name: '输入文字…' }));
   const editor = within(screen.getByRole('dialog', { name: '文字蒙版' }));
   await user.type(editor.getByLabelText('文字'), '拾言');
   const width = editor.getByLabelText('宽度（px）');
@@ -238,17 +240,19 @@ it('预览文字蒙版、调整字号并将同一份内存图片用于词云', a
   await user.type(width, '420');
   await user.clear(height);
   await user.type(height, '380');
-  await user.click(editor.getByRole('button', { name: '预览' }));
+  await user.click(editor.getByRole('button', { name: '预览形状' }));
   expect((await editor.findByRole('img')).getAttribute('src')).toBe(
     'data:image/png;base64,bWFzaw==',
   );
   const size = editor.getByLabelText('字号（px）');
   await user.type(size, '100');
+  await user.click(editor.getByRole('button', { name: '粗体' }));
+  await user.click(editor.getByRole('button', { name: '斜体' }));
   const apply = editor.getByRole<HTMLButtonElement>('button', {
     name: '应用蒙版',
   });
   expect(apply.disabled).toBe(true);
-  await user.click(editor.getByRole('button', { name: '预览' }));
+  await user.click(editor.getByRole('button', { name: '预览形状' }));
   await editor.findByText('字号 100 px · 最大 200 px');
   expect(api.previewTextMask).toHaveBeenLastCalledWith({
     text: '拾言',
@@ -256,15 +260,21 @@ it('预览文字蒙版、调整字号并将同一份内存图片用于词云', a
     width: 420,
     height: 380,
     font_size: 100,
+    bold: true,
+    italic: true,
   });
   await user.click(apply);
   expect(screen.queryByRole('dialog', { name: '文字蒙版' })).toBeNull();
-  expect(screen.getByRole('button', { name: '更换蒙版…' }).textContent).toBe(
-    '文字蒙版',
-  );
+  expect(screen.getByRole('button', { name: '选择图片…' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '编辑文字…' })).toBeTruthy();
+  expect(screen.getByText('当前：文字蒙版')).toBeTruthy();
   expect(
     screen.getByRole('img', { name: '词云蒙版预览' }).getAttribute('src'),
   ).toBe('data:image/png;base64,bWFzaw==');
+  const zip = screen.getByRole<HTMLButtonElement>('button', {
+    name: '按字导出 ZIP…',
+  });
+  expect(zip.disabled).toBe(true);
   await user.click(
     screen
       .getAllByRole('button', { name: '生成词云' })
@@ -274,14 +284,27 @@ it('预览文字蒙版、调整字号并将同一份内存图片用于词云', a
     expect.objectContaining({ font_path: '/fonts/pingfang.ttc' }),
     {
       name: '文字蒙版',
+      kind: 'text',
       base64: 'bWFzaw==',
       mimeType: 'image/png',
       width: 420,
       height: 380,
+      glyphs: [{ text: '拾', x: 14, y: 28, png_base64: 'Z2x5cGg=' }],
     },
   );
   await screen.findByRole('img', { name: '根据博文词频生成的词云' });
   expect(screen.queryByRole('img', { name: '词云蒙版预览' })).toBeNull();
+  await user.click(zip);
+  await screen.findByText('已保存：wordcloud_按字.zip');
+  expect(api.saveGlyphZip).toHaveBeenCalledOnce();
+  expect(api.generate).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole('button', { name: '导出 PNG…' }));
+  expect(api.saveImage).toHaveBeenCalledOnce();
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: '配色' }),
+    'viridis',
+  );
+  expect(zip.disabled).toBe(true);
 });
 it('展开的配色菜单使用完整键入前缀，关闭后重置搜索', async () => {
   const original = await api.bootstrap();
@@ -404,6 +427,8 @@ it('启动后恢复词云、文字蒙版和上次选择的分析日期', async (
     width: 420,
     height: 380,
     font_size: 100,
+    bold: true,
+    italic: false,
   };
   api.bootstrap.mockResolvedValueOnce({
     ok: true,
@@ -448,7 +473,7 @@ it('启动后恢复词云、文字蒙版和上次选择的分析日期', async (
   expect((screen.getByLabelText('预览缩放') as HTMLSelectElement).value).toBe(
     '50',
   );
-  await user.click(screen.getByRole('button', { name: '文字蒙版…' }));
+  await user.click(screen.getByRole('button', { name: '输入文字…' }));
   const editor = within(screen.getByRole('dialog', { name: '文字蒙版' }));
   expect((editor.getByLabelText('文字') as HTMLTextAreaElement).value).toBe(
     remembered.text,
@@ -462,6 +487,12 @@ it('启动后恢复词云、文字蒙版和上次选择的分析日期', async (
   expect((editor.getByLabelText('字号（px）') as HTMLInputElement).value).toBe(
     '100',
   );
+  expect(
+    editor.getByRole('button', { name: '粗体', pressed: true }),
+  ).toBeTruthy();
+  expect(
+    editor.getByRole('button', { name: '斜体', pressed: false }),
+  ).toBeTruthy();
   await user.type(editor.getByLabelText('文字'), '更新');
   expect(api.saveWorkspace).toHaveBeenLastCalledWith({
     text_mask: { ...remembered, text: '上次的蒙版更新' },

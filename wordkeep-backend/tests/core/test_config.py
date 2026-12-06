@@ -188,7 +188,7 @@ def test_selected_system_font_and_custom_settings_are_preserved(tmp_path):
         ("scale", "2"),
         ("colormap", None),
         ("colormap", " "),
-        ("background_color", None),
+        ("background_color", False),
         ("background_color", " "),
         ("prefer_horizontal", True),
         ("prefer_horizontal", -0.1),

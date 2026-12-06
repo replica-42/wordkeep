@@ -15,13 +15,16 @@ from wordkeep_backend.core import (
     Post,
     SystemFont,
     TextAnalyzer,
+    TextMaskGlyph,
     WordCloudConfig,
+    export_glyph_zip,
     generate_text_mask,
     generate_wordcloud,
     list_colormaps,
     list_system_fonts,
 )
 from wordkeep_backend.core.cloud import colormap_samples
+from wordkeep_backend.core.config import _validate_scale
 from wordkeep_backend.core.font_catalog import cached_system_fonts
 from wordkeep_backend.core.mask_preview import MaskCloudPreview
 from wordkeep_backend.core.workspace import WorkspaceStore
@@ -80,6 +83,7 @@ class RpcDispatcher:
             "analysis.analyze": self._analyze,
             "wordcloud.generate": self._generate,
             "wordcloud.text_mask": self._text_mask,
+            "wordcloud.export_glyph_zip": self._export_glyph_zip,
             "wordcloud.mask_preview": self._preview_mask,
             "workspace.read": self._read_workspace,
             "workspace.save": self._save_workspace,
@@ -253,6 +257,8 @@ class RpcDispatcher:
         width: object,
         height: object,
         font_size: object = None,
+        bold: bool = False,
+        italic: bool = False,
     ) -> dict[str, object]:
         if not isinstance(text, str) or not isinstance(font_path, str):
             raise ValueError("蒙版文字和字体路径必须是字符串。")
@@ -261,7 +267,13 @@ class RpcDispatcher:
         if font_size is not None and type(font_size) is not int:
             raise ValueError("字号必须是整数。")
         mask = generate_text_mask(
-            text, Path(font_path), width, height, font_size=font_size
+            text,
+            Path(font_path),
+            width,
+            height,
+            font_size=font_size,
+            bold=bold,
+            italic=italic,
         )
         return {
             "png_base64": base64.b64encode(mask.png).decode("ascii"),
@@ -269,7 +281,46 @@ class RpcDispatcher:
             "height": mask.height,
             "font_size": mask.font_size,
             "max_font_size": mask.max_font_size,
+            "glyphs": [
+                {
+                    "text": glyph.text,
+                    "x": glyph.x,
+                    "y": glyph.y,
+                    "png_base64": base64.b64encode(glyph.png).decode("ascii"),
+                }
+                for glyph in mask.glyphs
+            ],
         }
+
+    def _export_glyph_zip(
+        self, png_base64: object, glyphs: object, scale: object
+    ) -> str:
+        if not isinstance(png_base64, str) or not isinstance(glyphs, list):
+            raise ValueError("词云图片或字形列表无效。")
+        parts = []
+        for item in glyphs:
+            fields = _object(item, "glyph")
+            text, x, y, png = (
+                fields.get(key) for key in ("text", "x", "y", "png_base64")
+            )
+            if not (
+                isinstance(text, str)
+                and len(text) == 1
+                and text.isprintable()
+                and type(x) is int
+                and type(y) is int
+                and x >= 0
+                and y >= 0
+                and isinstance(png, str)
+            ):
+                raise ValueError("文字蒙版的字形数据无效。")
+            parts.append(
+                TextMaskGlyph(text, x, y, base64.b64decode(png, validate=True))
+            )
+        archive = export_glyph_zip(
+            base64.b64decode(png_base64, validate=True), parts, _validate_scale(scale)
+        )
+        return base64.b64encode(archive).decode("ascii")
 
     def _read_workspace(self) -> dict[str, object]:
         return self._workspace.read() if self._workspace is not None else {}

@@ -51,6 +51,7 @@ interface Props {
   onRemoveMask(): void;
   onGenerate(): void;
   onExport(): void;
+  onExportGlyphs(): void;
 }
 export function CloudView({
   options,
@@ -73,6 +74,7 @@ export function CloudView({
   onRemoveMask,
   onGenerate,
   onExport,
+  onExportGlyphs,
 }: Props) {
   const [textMaskOpen, setTextMaskOpen] = useState(false);
   const [sample, setSample] = useState<{
@@ -106,6 +108,7 @@ export function CloudView({
 
   const canvasWidth = mask?.width ?? settings.width;
   const canvasHeight = mask?.height ?? settings.height;
+  const textMaskApplied = mask?.kind === 'text';
   const error = settingsError(settings);
   const outputWidth = Math.floor(canvasWidth * settings.scale);
   const outputHeight = Math.floor(canvasHeight * settings.scale);
@@ -276,27 +279,29 @@ export function CloudView({
                   </ComboField>
                 </div>
                 <div className="form-field">
-                  <span className="form-label">蒙版</span>
+                  <span className="form-label mask-heading">
+                    蒙版
+                    {mask && (
+                      <span className="field-note" title={mask.name}>
+                        当前：{mask.name}
+                      </span>
+                    )}
+                  </span>
                   <div className="control-row mask-controls">
                     <button
                       type="button"
                       className="compact mask-picker"
                       onClick={onMask}
-                      title={
-                        mask
-                          ? `${mask.name} · ${mask.width} × ${mask.height} px，白色和透明区域留空`
-                          : '白色和透明区域留空'
-                      }
-                      aria-label={mask ? '更换蒙版…' : '选择图片…'}
+                      title="白色和透明区域留空"
                     >
-                      {mask?.name ?? '选择图片…'}
+                      选择图片…
                     </button>
                     <button
                       type="button"
-                      className="compact"
+                      className="compact mask-picker"
                       onClick={() => setTextMaskOpen(true)}
                     >
-                      文字蒙版…
+                      {textMaskApplied ? '编辑文字…' : '输入文字…'}
                     </button>
                     {mask && (
                       <button
@@ -395,6 +400,15 @@ export function CloudView({
               >
                 导出 PNG…
               </button>
+              {Boolean(mask?.glyphs?.length) && (
+                <button
+                  type="button"
+                  disabled={disabled || !canExport}
+                  onClick={onExportGlyphs}
+                >
+                  按字导出 ZIP…
+                </button>
+              )}
             </div>
           </section>
         }

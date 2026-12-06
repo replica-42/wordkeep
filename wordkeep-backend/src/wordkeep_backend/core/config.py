@@ -117,7 +117,7 @@ class WordCloudConfig:
     max_words: int
     colormap: str
     scale: float
-    background_color: str
+    background_color: str | None
     prefer_horizontal: float
 
     def __post_init__(self) -> None:
@@ -127,7 +127,8 @@ class WordCloudConfig:
             _positive_integer(getattr(self, name), name)
         _validate_scale(self.scale)
         _nonempty_string(self.colormap, "colormap")
-        _nonempty_string(self.background_color, "background_color")
+        if self.background_color is not None:
+            _nonempty_string(self.background_color, "background_color")
         _validate_orientation(self.prefer_horizontal)
 
     @classmethod
@@ -150,6 +151,7 @@ class WordCloudConfig:
             raise ValueError(
                 f"missing wordcloud settings: {', '.join(sorted(missing))}"
             )
+        background = values["background_color"]
         return cls(
             font_path=_resource_path(values["font_path"], "font_path", base_dir),
             width=_positive_integer(values["width"], "width"),
@@ -157,9 +159,9 @@ class WordCloudConfig:
             max_words=_positive_integer(values["max_words"], "max_words"),
             colormap=_nonempty_string(values["colormap"], "colormap"),
             scale=_validate_scale(values["scale"]),
-            background_color=_nonempty_string(
-                values["background_color"], "background_color"
-            ),
+            background_color=None
+            if background is None
+            else _nonempty_string(background, "background_color"),
             prefer_horizontal=_validate_orientation(values["prefer_horizontal"]),
         )
 

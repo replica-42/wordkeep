@@ -353,6 +353,13 @@ function Workbench() {
     );
     if (path) setNotice(`已保存：${path.split(/[\\/]/).at(-1)}`);
   }
+  async function saveGlyphZip() {
+    if (!cloudFresh || !mask?.glyphs?.length) return;
+    const path = await run('export', '正在按字导出 ZIP…', () =>
+      unwrap(window.wordkeep.saveGlyphZip()),
+    );
+    if (path) setNotice(`已保存：${path.split(/[\\/]/).at(-1)}`);
+  }
   async function saveAnnualCard(png: string) {
     const path = await run('export', '正在导出分享卡…', () =>
       unwrap(window.wordkeep.saveAnnualCard(year, png)),
@@ -865,6 +872,7 @@ function Workbench() {
                       }}
                       onGenerate={() => void generate()}
                       onExport={() => void saveImage()}
+                      onExportGlyphs={() => void saveGlyphZip()}
                     />
                   ) : (
                     <section className="cloud-view">

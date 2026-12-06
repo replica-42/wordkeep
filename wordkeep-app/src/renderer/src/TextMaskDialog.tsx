@@ -34,6 +34,8 @@ export function TextMaskDialog({
     text: '',
     width,
     height,
+    bold: false,
+    italic: false,
     ...remembered,
     font_path: fonts.some((font) => font.path === remembered?.font_path)
       ? (remembered?.font_path ?? '')
@@ -79,10 +81,12 @@ export function TextMaskDialog({
     onApply(
       {
         name: '文字蒙版',
+        kind: 'text',
         base64: preview.png_base64,
         mimeType: 'image/png',
         width: preview.width,
         height: preview.height,
+        glyphs: preview.glyphs,
       },
       draft,
     );
@@ -132,6 +136,22 @@ export function TextMaskDialog({
               ))}
             </ComboField>
           </label>
+          <fieldset className="text-mask-styles" aria-label="字形">
+            <button
+              type="button"
+              aria-pressed={Boolean(draft.bold)}
+              onClick={() => edit({ bold: !draft.bold })}
+            >
+              粗体
+            </button>
+            <button
+              type="button"
+              aria-pressed={Boolean(draft.italic)}
+              onClick={() => edit({ italic: !draft.italic })}
+            >
+              斜体
+            </button>
+          </fieldset>
           <div className="text-mask-dimensions">
             <label className="form-field">
               宽度（px）
@@ -177,19 +197,23 @@ export function TextMaskDialog({
             </label>
           </div>
         </fieldset>
+        <div className="text-mask-preview">
+          {preview ? (
+            <img
+              className="text-mask-image"
+              src={`data:image/png;base64,${preview.png_base64}`}
+              alt="文字蒙版形状"
+            />
+          ) : (
+            <span className="field-note" role="status">
+              {pending ? '正在预览形状…' : '预览形状后即可应用蒙版'}
+            </span>
+          )}
+        </div>
         {preview && (
-          <>
-            <div className="text-mask-preview">
-              <img
-                className="text-mask-image"
-                src={`data:image/png;base64,${preview.png_base64}`}
-                alt="文字蒙版预览"
-              />
-            </div>
-            <p className="field-note" role="status">
-              字号 {preview.font_size} px · 最大 {preview.max_font_size} px
-            </p>
-          </>
+          <p className="field-note" role="status">
+            字号 {preview.font_size} px · 最大 {preview.max_font_size} px
+          </p>
         )}
         {error && (
           <p role="alert" className="inline-error">
@@ -209,7 +233,7 @@ export function TextMaskDialog({
             type="submit"
             disabled={pending || !draft.text.trim() || !draft.font_path}
           >
-            {pending ? '正在预览…' : '预览'}
+            预览形状
           </button>
           <button
             type="button"

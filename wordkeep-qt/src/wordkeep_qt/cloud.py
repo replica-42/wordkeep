@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtGui import QImageReader
-from wordkeep_backend import SystemFont, WordCloudConfig
+from wordkeep_backend import SystemFont, TextMaskGlyph, WordCloudConfig
 
 CHINESE_FONT_NAMES = (
     "pingfang",
@@ -21,6 +21,7 @@ class MaskImage:
     width: int
     height: int
     source: Path | bytes
+    glyphs: tuple[TextMaskGlyph, ...] = ()
 
     @classmethod
     def from_file(cls, path: Path) -> MaskImage:
@@ -35,6 +36,10 @@ class MaskImage:
         return (
             self.source.read_bytes() if isinstance(self.source, Path) else self.source
         )
+
+    @property
+    def is_text(self) -> bool:
+        return isinstance(self.source, bytes)
 
 
 class CloudOptions:
@@ -115,6 +120,6 @@ class CloudOptions:
             max_words=self.words,
             colormap=self.colormap,
             scale=self.scale,
-            background_color="white",
+            background_color=None if self.mask and self.mask.is_text else "white",
             prefer_horizontal=1,
         )

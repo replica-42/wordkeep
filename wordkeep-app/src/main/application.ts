@@ -16,6 +16,7 @@ import type {
   PaneLayout,
   RuntimeSettings,
   SavedSettings,
+  TextMaskGlyph,
   TextMaskPreview,
   TextMaskSettings,
   WordListKind,
@@ -45,7 +46,11 @@ export class Application {
   private document: BlogDocument | null = null;
   private analysis: AnalysisResult | null = null;
   private annualAnalyses = new Map<string, AnalysisResult>();
-  private image: CloudImage | null = null;
+  private image: {
+    output: CloudImage;
+    glyphs: TextMaskGlyph[];
+    scale: number;
+  } | null = null;
   private range: DateRange | null = null;
   private active: symbol | null = null;
   private generation = 0;
@@ -393,23 +398,54 @@ export class Application {
         'wordcloud.generate',
         {
           frequencies: analysis.frequencies,
-          config: { ...settings, ...CLOUD_STYLE },
+          config: {
+            ...settings,
+            ...CLOUD_STYLE,
+            background_color:
+              mask?.kind === 'text' ? null : CLOUD_STYLE.background_color,
+          },
           mask_base64: mask?.base64 ?? null,
         },
       );
       assertActive();
-      this.image = image;
+      this.image = {
+        output: image,
+        glyphs: mask?.kind === 'text' ? (mask.glyphs ?? []) : [],
+        scale: settings.scale,
+      };
       return image;
     });
   }
 
   exportImage(): { data: Buffer; name: string } {
     if (this.active || !this.image) throw new Error('请先生成词云预览。');
-    const stem = this.document?.name.replace(/\.[^.]+$/, '') ?? 'wordcloud';
     return {
-      data: Buffer.from(this.image.png_base64, 'base64'),
-      name: `${stem}${this.range ? `_${this.range.from}_${this.range.to}` : ''}.png`,
+      data: Buffer.from(this.image.output.png_base64, 'base64'),
+      name: `${this.exportStem()}.png`,
     };
+  }
+
+  async exportGlyphZip(): Promise<{ data: Buffer; name: string }> {
+    const image = this.image;
+    if (!image?.glyphs.length) throw new Error('请先使用文字蒙版生成词云。');
+    const name = `${this.exportStem()}_按字.zip`;
+    return this.task(async (assertActive) => {
+      const zip = await this.worker.request<string>(
+        'wordcloud.export_glyph_zip',
+        {
+          png_base64: image.output.png_base64,
+          glyphs: image.glyphs,
+          scale: image.scale,
+        },
+      );
+      assertActive();
+      return { data: Buffer.from(zip, 'base64'), name };
+    });
+  }
+
+  private exportStem(): string {
+    const stem = this.document?.name.replace(/\.[^.]+$/, '') ?? 'wordcloud';
+    return `${stem}${this.range ? `_${this.range.from}_${this.range.to}` : ''}`;
   }
 
   async saveWordList(kind: WordListKind, text: string): Promise<WordLists> {

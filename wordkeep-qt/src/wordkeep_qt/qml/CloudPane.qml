@@ -264,33 +264,41 @@ PaneSplit {
                     Layout.preferredWidth: 0
                     Layout.minimumWidth: 0
                     spacing: 4
-                    FieldLabel {
-                        text: "蒙版"
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        FieldLabel { text: "蒙版" }
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            visible: !!pane.cloud.mask
+                            text: "当前：" + pane.cloud.mask
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: Theme.muted
+                            font.pixelSize: Theme.metaSize
+                            ToolTip.visible: maskStatusHover.hovered
+                            ToolTip.text: pane.cloud.mask
+                            HoverHandler { id: maskStatusHover }
+                        }
                     }
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 4
                         ActionButton {
-                            id: maskButton
+                            objectName: "chooseMaskImage"
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: pane.cloud.mask || "选择图片…"
-                            Accessible.name: pane.cloud.mask ? "更换蒙版…" : text
+                            text: "选择图片…"
                             ToolTip.visible: hovered
-                            ToolTip.text: (pane.cloud.mask ? pane.cloud.mask + " · " : "") + "白色和透明区域留空"
-                            contentItem: Label {
-                                text: maskButton.text
-                                textFormat: Text.PlainText
-                                color: maskButton.foreground
-                                elide: Text.ElideRight
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                            }
+                            ToolTip.text: "白色和透明区域留空"
                             onClicked: maskFile.open()
                         }
                         ActionButton {
                             objectName: "createTextMask"
-                            text: "文字蒙版…"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: pane.cloud.textMaskApplied ? "编辑文字…" : "输入文字…"
                             onClicked: pane.createTextMask()
                         }
                         ActionButton {
@@ -410,6 +418,16 @@ PaneSplit {
                 text: "导出 PNG…"
                 onClicked: pane.exportCloud()
             }
+            ActionButton {
+                objectName: "exportGlyphZip"
+                visible: pane.cloud.hasMaskGlyphs
+                enabled: !pane.work.busy && pane.cloud.exportable
+                text: "按字导出 ZIP…"
+                onClicked: {
+                    zipFile.selectedFile = pane.api.glyphZipDestination();
+                    zipFile.open();
+                }
+            }
         }
     }
 
@@ -435,5 +453,14 @@ PaneSplit {
         nameFilters: ["PNG 图片 (*.png)"]
         defaultSuffix: "png"
         onAccepted: pane.api.exportPng(selectedFile, false)
+    }
+    FileDialog {
+        id: zipFile
+        objectName: "glyphZipSaveFile"
+        title: "按字导出 ZIP"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["ZIP 压缩包 (*.zip)"]
+        defaultSuffix: "zip"
+        onAccepted: pane.api.exportGlyphZip(selectedFile)
     }
 }

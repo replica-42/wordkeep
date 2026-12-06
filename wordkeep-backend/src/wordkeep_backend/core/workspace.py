@@ -48,12 +48,17 @@ def _text_mask(value: object) -> dict[str, object]:
     if not isinstance(text, str):
         raise ValueError("蒙版文字必须是字符串。")
     size = fields.get("font_size")
+    bold, italic = fields.get("bold", False), fields.get("italic", False)
+    if not isinstance(bold, bool) or not isinstance(italic, bool):
+        raise ValueError("粗体和斜体设置必须为布尔值。")
     return {
         "text": text,
         "font_path": _path(fields.get("font_path"), empty=True),
         "width": _positive_integer(fields.get("width"), "width"),
         "height": _positive_integer(fields.get("height"), "height"),
         "font_size": None if size is None else _positive_integer(size, "font_size"),
+        "bold": bold,
+        "italic": italic,
     }
 
 

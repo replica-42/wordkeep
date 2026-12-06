@@ -12,6 +12,7 @@ from wordkeep_backend.core.config import WordCloudConfig
 if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
+    from PIL.Image import Image
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,22 @@ def _load_mask(data: bytes, *, max_side: int | None = None) -> NDArray[np.uint8]
         return np.array(rgb, dtype=np.uint8)
 
 
+def _scale_stencil(
+    stencil: Image,
+    size: tuple[int, int],
+    scale: float,
+    offset: tuple[float, float] = (0, 0),
+) -> Image:
+    from PIL import Image
+
+    return stencil.transform(
+        size,
+        Image.Transform.AFFINE,
+        (1 / scale, 0, offset[0], 0, 1 / scale, offset[1]),
+        resample=Image.Resampling.NEAREST,
+    )
+
+
 def generate_wordcloud(
     frequencies: Mapping[str, int],
     config: WordCloudConfig,
@@ -104,6 +121,7 @@ def generate_wordcloud(
     from wordcloud import WordCloud  # type: ignore[import-untyped]
 
     mask_array = _load_mask(mask) if mask is not None else None
+    transparent = config.background_color is None
     cloud = WordCloud(
         font_path=str(config.font_path),
         width=config.width,
@@ -115,12 +133,21 @@ def generate_wordcloud(
         colormap=config.colormap,
         prefer_horizontal=config.prefer_horizontal,
         background_color=config.background_color,
+        mode="RGBA" if transparent else "RGB",
     )
     ordered = dict(sorted(frequencies.items(), key=lambda item: (-item[1], item[0])))
     cloud.generate_from_frequencies(ordered)
     if not cloud.layout_:
         raise ValueError("no words fit in the canvas or mask")
     image = cloud.to_image()
+    if transparent and mask_array is not None:
+        import numpy as np
+        from PIL import Image, ImageChops
+
+        stencil = Image.fromarray(np.any(mask_array != 255, axis=-1)).convert("L")
+        if config.scale != 1:
+            stencil = _scale_stencil(stencil, image.size, config.scale)
+        image.putalpha(ImageChops.multiply(image.getchannel("A"), stencil))
     output = BytesIO()
     image.save(output, format="PNG")
     return WordCloudResult(

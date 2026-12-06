@@ -33,10 +33,13 @@ export async function readWordList(path: string): Promise<string> {
   return normalizeWordList(text);
 }
 
-export async function atomicWrite(path: string, text: string): Promise<void> {
+export async function atomicWrite(
+  path: string,
+  data: string | Uint8Array,
+): Promise<void> {
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
-    await writeFile(temporary, text, { encoding: 'utf8', flag: 'wx' });
+    await writeFile(temporary, data, { encoding: 'utf8', flag: 'wx' });
     await rename(temporary, path);
   } finally {
     await rm(temporary, { force: true });

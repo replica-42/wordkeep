@@ -47,10 +47,18 @@ export interface CloudSettings {
 }
 export interface MaskImage {
   name: string;
+  kind?: 'text';
   base64: string;
   mimeType: string;
   width: number;
   height: number;
+  glyphs?: TextMaskGlyph[];
+}
+export interface TextMaskGlyph {
+  text: string;
+  x: number;
+  y: number;
+  png_base64: string;
 }
 export interface TextMaskSettings {
   text: string;
@@ -58,6 +66,8 @@ export interface TextMaskSettings {
   width: number;
   height: number;
   font_size?: number | null;
+  bold?: boolean;
+  italic?: boolean;
 }
 export interface TextMaskPreview {
   png_base64: string;
@@ -65,6 +75,7 @@ export interface TextMaskPreview {
   height: number;
   font_size: number;
   max_font_size: number;
+  glyphs: TextMaskGlyph[];
 }
 export type CloudZoom = 'fit' | '100' | '50';
 export type SavedMask =
@@ -140,6 +151,7 @@ export interface DesktopAPI {
   previewTextMask(settings: TextMaskSettings): Promise<Reply<TextMaskPreview>>;
   saveWorkspace(changes: WorkspaceHistory): Promise<Reply<null>>;
   saveImage(): Promise<Reply<string | null>>;
+  saveGlyphZip(): Promise<Reply<string | null>>;
   readSettings(): Promise<Reply<AnalysisSettings>>;
   saveSettings(settings: AnalysisSettings): Promise<Reply<SavedSettings>>;
   readRuntimeSettings(): Promise<

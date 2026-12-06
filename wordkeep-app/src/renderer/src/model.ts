@@ -21,7 +21,12 @@ export function imageSignature(
   settings: CloudSettings,
   mask: MaskImage | null,
 ): string {
-  return JSON.stringify([settings, mask?.base64 ?? null]);
+  return JSON.stringify([
+    settings,
+    mask?.kind ?? null,
+    mask?.base64 ?? null,
+    mask?.glyphs?.map(({ text, x, y }) => [text, x, y]) ?? null,
+  ]);
 }
 export function settingsError(settings: CloudSettings): string | null {
   if (!settings.font_path) return '请选择系统字体或导入字体文件。';

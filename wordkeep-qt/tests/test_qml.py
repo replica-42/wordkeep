@@ -10,13 +10,14 @@ from threading import Event
 from time import monotonic, sleep
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
-from wordkeep_backend import AnalysisResult, WordCloudResult
+from wordkeep_backend import AnalysisResult, Term, WordCloudResult
 
 import wordkeep_qt
 from wordkeep_qt.controller import Workbench
@@ -282,6 +283,8 @@ class QmlTest(TestCase):
                 window.findChild(QObject, "textMaskWidth").setProperty("text", "420")
                 window.findChild(QObject, "textMaskHeight").setProperty("text", "380")
                 window.findChild(QObject, "textMaskSize").setProperty("text", "32")
+                window.findChild(QObject, "textMaskBold").setProperty("checked", True)
+                window.findChild(QObject, "textMaskItalic").setProperty("checked", True)
                 click("renderTextMask")
                 deadline = monotonic() + 5
                 while workbench.job and monotonic() < deadline:
@@ -301,6 +304,16 @@ class QmlTest(TestCase):
                 self.assertIsNone(workbench.options.mask)
                 click("applyTextMask")
                 self.assertEqual(workbench.options.canvas(), (420, 380))
+                self.assertEqual(
+                    window.findChild(QObject, "chooseMaskImage").property("text"),
+                    "选择图片…",
+                )
+                self.assertEqual(
+                    window.findChild(QObject, "createTextMask").property("text"),
+                    "编辑文字…",
+                )
+                settings = workbench.workspace_store.read()["mask"]["settings"]
+                self.assertTrue(settings["bold"] and settings["italic"])
                 png = workbench.options.mask.read_bytes()
                 self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
                 canvas = window.findChild(QObject, "cloudPreview")
@@ -317,6 +330,46 @@ class QmlTest(TestCase):
                 self.assertTrue(canvas_ready.evaluate()[0])
                 self.assertNotIn("text-mask", workbench.images.frames)
                 self.assertFalse(tuple(profile.rglob("*.png")))
+                zip_button = window.findChild(QObject, "exportGlyphZip")
+                self.assertFalse(zip_button.property("enabled"))
+                workbench.setCloud("font", str(font))
+                workbench.details.analysis = AnalysisResult(
+                    (Term("i", 5, 1, frozenset(), ()),), 1, 1
+                )
+                workbench.analysis_bounds = workbench.bounds
+                workbench.generate()
+                deadline = monotonic() + 5
+                while workbench.job and monotonic() < deadline:
+                    self.app.processEvents()
+                    sleep(0.01)
+                self.assertTrue(zip_button.property("enabled"))
+                png_path = profile / "原词云.png"
+                self.assertTrue(
+                    workbench.exportPng(QUrl.fromLocalFile(str(png_path)), False)
+                )
+                whole = QImage(str(png_path))
+                self.assertTrue(whole.hasAlphaChannel())
+                self.assertEqual(whole.pixelColor(0, 0).alpha(), 0)
+                zip_path = profile / "按字.zip"
+                workbench.exportGlyphZip(QUrl.fromLocalFile(str(zip_path)))
+                deadline = monotonic() + 5
+                while workbench.job and monotonic() < deadline:
+                    self.app.processEvents()
+                    sleep(0.01)
+                with ZipFile(zip_path) as archive:
+                    self.assertIsNone(archive.testzip())
+                    self.assertEqual(
+                        archive.namelist(),
+                        [
+                            f"{index:02d}-{letter}.png"
+                            for index, letter in enumerate("WORDKEEP", 1)
+                        ],
+                    )
+                    for name in archive.namelist():
+                        piece = QImage.fromData(archive.read(name), "PNG")
+                        self.assertTrue(piece.hasAlphaChannel())
+                self.assertEqual(png_path.read_bytes(), workbench.output.png)
+                workbench._set_output(None)
                 workbench.removeMask()
                 self.assertTrue(canvas.property("source").isEmpty())
                 self.assertNotIn("mask", workbench.images.frames)
@@ -325,6 +378,7 @@ class QmlTest(TestCase):
                 file.write_bytes(png)
                 workbench.chooseMask(QUrl.fromLocalFile(str(file)))
                 self.app.processEvents()
+                self.assertEqual(workbench.options.config().background_color, "white")
                 self.assertEqual(canvas.property("source").toLocalFile(), str(file))
                 self.assertTrue(canvas_ready.evaluate()[0])
                 workbench._set_output(WordCloudResult(png, 420, 380, ("WORDKEEP",)))
@@ -367,10 +421,14 @@ class QmlTest(TestCase):
                 workbench.setCloud("colormap", "viridis")
                 workbench.setCloudZoom("50")
                 workbench.setDates("2020-01-02", "2020-01-02")
-                workbench.previewTextMask("WORDKEEP", str(font), 420, 380, 32)
+                workbench.previewTextMask(
+                    "WORDKEEP", str(font), 420, 380, 32, True, False
+                )
                 wait_for_workbench(workbench)
                 self.assertTrue(workbench.applyTextMask())
-                workbench.rememberTextMask("未应用的草稿", str(font), 440, 300, 18)
+                workbench.rememberTextMask(
+                    "未应用的草稿", str(font), 440, 300, 18, False, True
+                )
 
             with self.open_window(Preferences(root / "profile")) as (restored, _):
                 self.assertEqual(
@@ -393,6 +451,8 @@ class QmlTest(TestCase):
                         "width": 440,
                         "height": 300,
                         "font_size": 18,
+                        "bold": False,
+                        "italic": True,
                     },
                 )
                 with (

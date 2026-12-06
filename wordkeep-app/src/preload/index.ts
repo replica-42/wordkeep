@@ -18,6 +18,7 @@ const api: DesktopAPI = {
     ipcRenderer.invoke('mask:text-preview', settings),
   saveWorkspace: (changes) => ipcRenderer.invoke('workspace:save', changes),
   saveImage: () => ipcRenderer.invoke('cloud:save'),
+  saveGlyphZip: () => ipcRenderer.invoke('cloud:save-glyph-zip'),
   readSettings: () => ipcRenderer.invoke('settings:read'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
   readRuntimeSettings: () => ipcRenderer.invoke('runtime:read'),

@@ -9,15 +9,18 @@ from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from types import MappingProxyType
+from zipfile import ZipFile
 
 import numpy as np
 import pytest
+from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageOps
 from wordcloud import WordCloud
 from wordcloud.wordcloud import FONT_PATH
 
 from wordkeep_backend import (
     WordCloudConfig,
+    export_glyph_zip,
     generate_text_mask,
     generate_wordcloud,
     list_colormaps,
@@ -49,7 +52,7 @@ def test_mask_sample_recolors_one_bounded_layout(font_path, monkeypatch):
     monkeypatch.setattr(
         mask_preview, "_sample_font", lambda preferred, fonts: font_path
     )
-    data = generate_text_mask("WK", font_path, 1600, 960).png
+    data = generate_text_mask("WK", font_path, 1600, 960, bold=True).png
     reads = 0
 
     def read():
@@ -196,6 +199,97 @@ def test_smaller_multiline_text_mask_can_be_used_without_a_file(config):
         drawn = np.any(np.asarray(cloud) != 255, axis=-1)
     assert drawn.any()
     assert not (drawn & ~allowed).any()
+
+
+def test_text_mask_styles_change_the_ink_and_fit_the_styled_bounds(config):
+    def pixels(**settings):
+        result = generate_text_mask("I\nII", config.font_path, 280, 180, **settings)
+        with Image.open(BytesIO(result.png)) as image:
+            return np.asarray(image.convert("L")) == 0
+
+    regular = pixels(font_size=52)
+    assert pixels(font_size=52, bold=True).sum() > regular.sum()
+    italic = pixels(font_size=52, italic=True)
+    top, bottom = np.where(italic.any(axis=1))[0][[0, -1]]
+    assert np.where(italic[top])[0].mean() > np.where(italic[bottom])[0].mean()
+    assert not np.array_equal(italic, regular)
+    y, x = np.where(pixels(bold=True, italic=True))
+    assert abs(x.min() + x.max() - 279) <= 1
+    assert abs(y.min() + y.max() - 179) <= 1
+    assert y.max() - y.min() >= 175
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.5])
+@pytest.mark.parametrize("background", [None, "white"])
+def test_glyph_zip_keeps_original_cloud_colors_and_character_order(
+    config, scale, background
+):
+    with TTFont(config.font_path) as font:
+        shapes = font.getBestCmap()
+        for cmap in font["cmap"].tables:
+            if cmap.isUnicode():
+                cmap.cmap.update(
+                    {ord("拾"): shapes[ord("W")], ord("、"): shapes[ord(",")]}
+                )
+        font.save(config.font_path)
+    mask = generate_text_mask(
+        "拾1、\r\n拾 /2", config.font_path, 640, 360, bold=True, italic=True
+    )
+    assert [glyph.text for glyph in mask.glyphs] == list("拾1、拾/2")
+    cloud = generate_wordcloud(
+        {"I": 8, "hi": 5, "it": 3},
+        replace(config, scale=scale, background_color=background),
+        mask=mask.png,
+    )
+    archive = export_glyph_zip(cloud.png, mask.glyphs, scale)
+    with ZipFile(BytesIO(archive)) as files, Image.open(BytesIO(cloud.png)) as source:
+        assert source.mode == ("RGBA" if background is None else "RGB")
+        if background is None:
+            with Image.open(BytesIO(mask.png)) as image:
+                mask_pixels = np.asarray(image.convert("L"))
+            rows = ((np.arange(source.height) + 0.5) / scale).astype(int)
+            cols = ((np.arange(source.width) + 0.5) / scale).astype(int)
+            allowed = mask_pixels[np.ix_(rows, cols)] == 0
+            alpha = np.asarray(source.getchannel("A"))
+            assert not alpha[~allowed].any()
+            assert (alpha[allowed] == 0).any()
+            assert ((alpha > 0) & (alpha < 255)).any()
+        assert files.testzip() is None
+        assert files.namelist() == [
+            "01-拾.png",
+            "02-1.png",
+            "03-、.png",
+            "04-拾.png",
+            "05-U+002F.png",
+            "06-2.png",
+        ]
+        colored = 0
+        transparent = 0
+        for filename, glyph in zip(files.namelist(), mask.glyphs, strict=True):
+            with (
+                Image.open(BytesIO(files.read(filename))) as part,
+                Image.open(BytesIO(glyph.png)) as stencil,
+            ):
+                left, top = int(glyph.x * scale), int(glyph.y * scale)
+                assert part.mode == source.mode
+                pixels = np.asarray(part)
+                if background is None:
+                    ink = pixels[..., 3] > 0
+                    transparent += (~ink).sum()
+                else:
+                    ink = np.any(pixels != 255, axis=-1)
+                original = np.asarray(
+                    source.crop((left, top, left + part.width, top + part.height))
+                )
+                assert np.array_equal(pixels[ink], original[ink])
+                if scale == 1:
+                    allowed = np.asarray(stencil)
+                    assert not (ink & ~allowed).any()
+                    assert np.array_equal(pixels[allowed], original[allowed])
+                colored += ink.sum()
+        assert colored > 0
+        if background is None:
+            assert transparent > 0
 
 
 def test_max_words_uses_counts_and_a_stable_tie_order(config):

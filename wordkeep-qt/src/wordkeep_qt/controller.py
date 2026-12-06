@@ -30,6 +30,7 @@ from wordkeep_backend import (
     TextMaskResult,
     WordCloudConfig,
     WordCloudResult,
+    export_glyph_zip,
     generate_text_mask,
     generate_wordcloud,
     list_colormaps,
@@ -322,6 +323,8 @@ class Workbench(QObject):
             scale=options.scale,
             zoom=self._cloud_zoom,
             mask=mask.name if mask else "",
+            textMaskApplied=mask is not None and mask.is_text,
+            hasMaskGlyphs=bool(mask and mask.glyphs),
             maskImage=mask_image,
             maskPreview=f"image://wordkeep/mask-preview/{self._sample_version}"
             if has_sample
@@ -446,7 +449,9 @@ class Workbench(QObject):
                 "font_path": Path(saved["settings"]["font_path"]),
             }
             image = generate_text_mask(**settings)
-            return MaskImage("文字蒙版", image.width, image.height, image.png)
+            return MaskImage(
+                "文字蒙版", image.width, image.height, image.png, image.glyphs
+            )
         except (OSError, ValueError) as error:
             logger.warning("Cannot restore the last mask: %s", error)
             return None
@@ -876,12 +881,21 @@ class Workbench(QObject):
             width=width,
             height=height,
             font_size=None,
+            bold=False,
+            italic=False,
         )
         return {**defaults, **saved} if isinstance(saved, dict) else defaults
 
-    @Slot(str, str, int, int, int)
+    @Slot(str, str, int, int, int, bool, bool)
     def rememberTextMask(
-        self, text: str, font_path: str, width: int, height: int, font_size: int
+        self,
+        text: str,
+        font_path: str,
+        width: int,
+        height: int,
+        font_size: int,
+        bold: bool = False,
+        italic: bool = False,
     ) -> None:
         settings = dict(
             text=text,
@@ -889,25 +903,40 @@ class Workbench(QObject):
             width=width,
             height=height,
             font_size=font_size or None,
+            bold=bold,
+            italic=italic,
         )
         if settings != self._workspace.get("text_mask"):
             self._remember(text_mask=settings)
 
-    @Slot(str, str, int, int, int)
+    @Slot(str, str, int, int, int, bool, bool)
     def previewTextMask(
-        self, text: str, font_path: str, width: int, height: int, font_size: int
+        self,
+        text: str,
+        font_path: str,
+        width: int,
+        height: int,
+        font_size: int,
+        bold: bool = False,
+        italic: bool = False,
     ) -> None:
         if self.job or self.closing:
             return
         self.clearTextMaskPreview()
-        self.rememberTextMask(text, font_path, width, height, font_size)
+        self.rememberTextMask(text, font_path, width, height, font_size, bold, italic)
 
         def render(
             _: Event, _progress: AnalysisProgressCallback
         ) -> TextMaskResult | str:
             try:
                 return generate_text_mask(
-                    text, Path(font_path), width, height, font_size=font_size or None
+                    text,
+                    Path(font_path),
+                    width,
+                    height,
+                    font_size=font_size or None,
+                    bold=bold,
+                    italic=italic,
                 )
             except (OSError, ValueError) as error:
                 return str(error)
@@ -924,6 +953,8 @@ class Workbench(QObject):
                     width=width,
                     height=height,
                     font_size=result.font_size if font_size else None,
+                    bold=bold,
+                    italic=italic,
                 )
                 if self._text_mask_recipe != self._workspace.get("text_mask"):
                     self._remember(text_mask=self._text_mask_recipe)
@@ -941,7 +972,7 @@ class Workbench(QObject):
         if preview is None or recipe is None or self.job or self.closing:
             return False
         self.options.mask = MaskImage(
-            "文字蒙版", preview.width, preview.height, preview.png
+            "文字蒙版", preview.width, preview.height, preview.png, preview.glyphs
         )
         self._mask_version += 1
         self._remember(mask={"kind": "text", "settings": recipe})
@@ -1022,15 +1053,7 @@ class Workbench(QObject):
         if path.suffix.lower() != ".png":
             path = path.with_name(path.name + ".png")
         try:
-            file = QSaveFile(str(path))
-            if not file.open(QSaveFile.OpenModeFlag.WriteOnly):
-                raise OSError(file.errorString())
-            written = data.save(file, "PNG") if share else file.write(data) == len(data)
-            if not written:
-                file.cancelWriting()
-                raise OSError(file.errorString())
-            if not file.commit():
-                raise OSError(file.errorString())
+            self._save_export(path, data)
         except OSError as error:
             message = f"无法导出 PNG：{error}"
             if share:
@@ -1043,6 +1066,48 @@ class Workbench(QObject):
         self.changed.emit()
         return True
 
+    @Slot(QUrl)
+    def exportGlyphZip(self, url: QUrl) -> None:
+        output, spec = self.output, self.output_spec
+        if (
+            not url.isLocalFile()
+            or output is None
+            or spec is None
+            or not self._cloud_fresh()
+        ):
+            return
+        config, mask = spec
+        if not mask or not mask.glyphs:
+            return
+        path = Path(url.toLocalFile())
+        if path.suffix.lower() != ".zip":
+            path = path.with_name(path.name + ".zip")
+
+        def pack(_: Event, _progress: AnalysisProgressCallback) -> bytes:
+            return export_glyph_zip(output.png, mask.glyphs, config.scale)
+
+        def done(data: bytes) -> None:
+            self._save_export(path, data)
+            self.status = f"已保存 · {path.name}"
+
+        self._start("export", "正在按字导出 ZIP…", pack, done)
+
+    @staticmethod
+    def _save_export(path: Path, data: bytes | QImage) -> None:
+        file = QSaveFile(str(path))
+        if not file.open(QSaveFile.OpenModeFlag.WriteOnly):
+            raise OSError(file.errorString())
+        written = (
+            data.save(file, "PNG")
+            if isinstance(data, QImage)
+            else file.write(data) == len(data)
+        )
+        if not written:
+            file.cancelWriting()
+            raise OSError(file.errorString())
+        if not file.commit():
+            raise OSError(file.errorString())
+
     @Slot(bool, result=QUrl)
     def pngDestination(self, share: bool) -> QUrl:
         directory = QStandardPaths.writableLocation(
@@ -1050,6 +1115,16 @@ class Workbench(QObject):
         )
         filename = f"Wordkeep-{self.year}.png" if share else "Wordkeep.png"
         return QUrl.fromLocalFile(str(Path(directory) / filename))
+
+    @Slot(result=QUrl)
+    def glyphZipDestination(self) -> QUrl:
+        return QUrl.fromLocalFile(
+            str(
+                Path(self.pngDestination(False).toLocalFile()).with_name(
+                    "Wordkeep-按字.zip"
+                )
+            )
+        )
 
     def _read_word_lists(self) -> None:
         for name in ("dictionary", "stopwords"):

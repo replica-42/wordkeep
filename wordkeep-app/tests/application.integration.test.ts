@@ -137,10 +137,12 @@ it.runIf(process.env.WORDKEEP_INTEGRATION === '1')(
       );
       expect(font).toBeDefined();
       const mask = await application.previewTextMask({
-        text: '拾言',
+        text: '拾言1、\n拾',
         font_path: font?.path ?? '',
         width: 640,
         height: 360,
+        bold: true,
+        italic: true,
       });
       expect(mask.font_size).toBe(mask.max_font_size);
       expect(Buffer.from(mask.png_base64, 'base64').subarray(0, 8)).toEqual(
@@ -189,15 +191,35 @@ it.runIf(process.env.WORDKEEP_INTEGRATION === '1')(
         },
         {
           name: '文字蒙版',
+          kind: 'text',
           base64: mask.png_base64,
           mimeType: 'image/png',
           width: mask.width,
           height: mask.height,
+          glyphs: mask.glyphs,
         },
       );
       expect([image.width, image.height]).toEqual([960, 540]);
-      expect(application.exportImage().data.subarray(0, 8)).toEqual(
-        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+      const fullPng = application.exportImage().data;
+      expect(fullPng.subarray(0, 8)).toEqual(pngSignature);
+      expect(fullPng[25]).toBe(6); // PNG IHDR color type for RGBA.
+      expect(mask.glyphs.map(({ text }) => text)).toEqual([
+        '拾',
+        '言',
+        '1',
+        '、',
+        '拾',
+      ]);
+      const archive = await application.exportGlyphZip();
+      expect(archive.name).toBe('posts_2026-11-01_2026-11-03_按字.zip');
+      expect(archive.data.subarray(0, 4).toString('hex')).toBe('504b0304');
+      expect(archive.data.includes(Buffer.from('05-拾.png'))).toBe(true);
+      const firstPngOffset = archive.data.indexOf(pngSignature);
+      expect(firstPngOffset).toBeGreaterThan(0);
+      expect(archive.data[firstPngOffset + 25]).toBe(6);
+      expect(application.exportImage().data).toEqual(
+        Buffer.from(image.png_base64, 'base64'),
       );
       const beforeSettings = await application.readSettings();
       await expect(
@@ -247,7 +269,16 @@ it.runIf(process.env.WORDKEEP_INTEGRATION === '1')(
         width: 640,
         height: 360,
         font_size: null,
+        bold: true,
+        italic: true,
       };
+      const styledMask = await application.previewTextMask(textMask);
+      const regularMask = await application.previewTextMask({
+        ...textMask,
+        bold: false,
+        italic: false,
+      });
+      expect(styledMask.png_base64).not.toEqual(regularMask.png_base64);
       const history = {
         cloud,
         text_mask: textMask,

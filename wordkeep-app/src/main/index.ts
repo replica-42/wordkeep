@@ -29,6 +29,7 @@ import { Application } from './application';
 import { backendPaths } from './backend-paths';
 import { FileLogger } from './logging';
 import { uninstallMac } from './uninstall';
+import { atomicWrite } from './word-lists';
 
 app.setName(PROFILE_NAME);
 const userData = app.getPath('userData');
@@ -129,20 +130,27 @@ async function readMask(path: string): Promise<MaskImage> {
   };
 }
 
-async function savePng(
+async function saveExport(
   title: string,
   name: string,
   data: Buffer,
+  extension: 'png' | 'zip' = 'png',
 ): Promise<string | null> {
   if (!window) return null;
   const result = await dialog.showSaveDialog(window, {
     title,
     defaultPath: name,
-    filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+    filters: [
+      {
+        name: extension === 'png' ? 'PNG 图片' : 'ZIP 压缩包',
+        extensions: [extension],
+      },
+    ],
     properties: ['showOverwriteConfirmation', 'createDirectory'],
   });
   if (result.canceled || !result.filePath) return null;
-  await writeFile(result.filePath, data);
+  if (extension === 'zip') await atomicWrite(result.filePath, data);
+  else await writeFile(result.filePath, data);
   return result.filePath;
 }
 
@@ -170,10 +178,12 @@ function registerInterface(): void {
         const image = await application.previewTextMask(saved.settings);
         mask = {
           name: '文字蒙版',
+          kind: 'text',
           base64: image.png_base64,
           mimeType: 'image/png',
           width: image.width,
           height: image.height,
+          glyphs: image.glyphs,
         };
       }
     } catch (error) {
@@ -219,7 +229,7 @@ function registerInterface(): void {
     const data = Buffer.from(png, 'base64');
     if (data.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a')
       throw new Error('分享卡图片无效。');
-    return savePng('导出年度回顾', `Wordkeep-${year}.png`, data);
+    return saveExport('导出年度回顾', `Wordkeep-${year}.png`, data);
   });
   handle('cloud:generate', (settings: CloudSettings, mask: MaskImage | null) =>
     application.generate(settings, mask),
@@ -238,7 +248,12 @@ function registerInterface(): void {
   handle('cloud:save', () => {
     if (!window) return null;
     const image = application.exportImage();
-    return savePng('导出词云', image.name, image.data);
+    return saveExport('导出词云', image.name, image.data);
+  });
+  handle('cloud:save-glyph-zip', async () => {
+    if (!window) return null;
+    const archive = await application.exportGlyphZip();
+    return saveExport('按字导出 ZIP', archive.name, archive.data, 'zip');
   });
   handle('runtime:read', async () => ({
     settings: await application.readRuntimeSettings(),

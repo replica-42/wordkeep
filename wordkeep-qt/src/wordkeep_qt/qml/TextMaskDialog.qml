@@ -30,6 +30,8 @@ Dialog {
         widthInput.text = String(saved.width);
         heightInput.text = String(saved.height);
         sizeInput.text = saved.font_size ? String(saved.font_size) : "";
+        boldInput.checked = saved.bold;
+        italicInput.checked = saved.italic;
         const selected = fontInput.indexOfValue(saved.font_path);
         const fallback = fontInput.indexOfValue(api.cloud.font);
         const index = selected >= 0 ? selected : fallback;
@@ -42,7 +44,8 @@ Dialog {
         if (opened && widthInput.acceptableInput && heightInput.acceptableInput
                 && (sizeInput.text === "" || sizeInput.acceptableInput))
             api.rememberTextMask(textInput.text, fontInput.currentValue || "",
-                                 Number(widthInput.text), Number(heightInput.text), Number(sizeInput.text));
+                                 Number(widthInput.text), Number(heightInput.text), Number(sizeInput.text),
+                                 boldInput.checked, italicInput.checked);
     }
     onClosed: api.clearTextMaskPreview()
 
@@ -99,6 +102,27 @@ Dialog {
             onActivated: dialog.edited()
         }
         RowLayout {
+            enabled: !dialog.busy
+            ActionButton {
+                id: boldInput
+                objectName: "textMaskBold"
+                text: "粗体"
+                checkable: true
+                primary: checked
+                font.bold: true
+                onToggled: dialog.edited()
+            }
+            ActionButton {
+                id: italicInput
+                objectName: "textMaskItalic"
+                text: "斜体"
+                checkable: true
+                primary: checked
+                font.italic: true
+                onToggled: dialog.edited()
+            }
+        }
+        RowLayout {
             Layout.fillWidth: true
             enabled: !dialog.busy
             ColumnLayout {
@@ -145,9 +169,8 @@ Dialog {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.preferredHeight: 200
+            Layout.preferredHeight: 180
             Layout.minimumHeight: 1
-            visible: !!dialog.preview.image
             color: Theme.hover
             border.color: Theme.line
             Image {
@@ -156,8 +179,16 @@ Dialog {
                 anchors.margins: 4
                 fillMode: Image.PreserveAspectFit
                 cache: false
+                visible: !!dialog.preview.image
                 source: dialog.preview.image
-                Accessible.name: "文字蒙版预览"
+                Accessible.name: "文字蒙版形状"
+            }
+            Label {
+                anchors.centerIn: parent
+                visible: !dialog.preview.image
+                text: dialog.busy ? "正在预览形状…" : "预览形状后即可应用蒙版"
+                color: Theme.muted
+                font.pixelSize: Theme.metaSize
             }
         }
         Label {
@@ -182,13 +213,13 @@ Dialog {
             }
             ActionButton {
                 objectName: "renderTextMask"
-                text: dialog.busy ? "正在预览…" : "预览"
+                text: "预览形状"
                 enabled: !dialog.busy && !!textInput.text.trim() && !!fontInput.currentValue
                          && widthInput.acceptableInput && heightInput.acceptableInput
                          && (sizeInput.text === "" || sizeInput.acceptableInput)
                 onClicked: dialog.api.previewTextMask(textInput.text, fontInput.currentValue,
                                                        Number(widthInput.text), Number(heightInput.text),
-                                                       Number(sizeInput.text))
+                                                       Number(sizeInput.text), boldInput.checked, italicInput.checked)
             }
             ActionButton {
                 objectName: "applyTextMask"
