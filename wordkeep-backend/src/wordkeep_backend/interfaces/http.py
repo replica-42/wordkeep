@@ -85,10 +85,11 @@ class RpcHttpApplication:
         except ValueError:
             await self.respond(send, 200, error_response(None, -32700, "Parse error"))
             return
-        # Profile snapshots are independent of the sequential analysis worker.
+        # Profile snapshots and mask previews are independent of the analyzer.
         if isinstance(message, dict) and message.get("method") in (
             "workspace.read",
             "workspace.save",
+            "wordcloud.mask_preview",
         ):
             response = await asyncio.to_thread(self.dispatcher.handle, message)
         else:

@@ -12,7 +12,7 @@ from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, QUrl
-from PySide6.QtGui import QGuiApplication, QKeyEvent
+from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -214,6 +214,44 @@ class QmlTest(TestCase):
                 self.assertEqual(strip_colors(), workbench.options.colormaps["viridis"])
                 self.assertNotEqual(strip_colors(), ocean)
                 self.assertIsNone(workbench.output)
+
+    def test_mask_sample_updates_without_replacing_original_mask(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            mask = root / "mask.png"
+            image = QImage(40, 30, QImage.Format.Format_RGB32)
+            image.fill(Qt.GlobalColor.black)
+            self.assertTrue(image.save(str(mask)))
+            raw = mask.read_bytes()
+            with self.open_window(Preferences(root / "profile")) as (workbench, window):
+
+                def wait_for_preview() -> str:
+                    deadline = monotonic() + 5
+                    while workbench._mask_preview_job and monotonic() < deadline:
+                        self.app.processEvents()
+                        sleep(0.01)
+                    self.assertIsNone(workbench._mask_preview_job)
+                    return workbench.cloud["maskPreview"]
+
+                with patch.object(
+                    workbench._mask_preview, "render", return_value=raw
+                ) as render:
+                    workbench.chooseMask(QUrl.fromLocalFile(str(mask)))
+                    first = wait_for_preview()
+                    self.assertTrue(first.startswith("image://wordkeep/mask-preview/"))
+                    workbench.setCloud("colormap", "viridis")
+                    changed = wait_for_preview()
+                    self.assertNotEqual(first, changed)
+                    self.assertEqual(
+                        [call.args[-1] for call in render.call_args_list],
+                        ["ocean", "viridis"],
+                    )
+                    canvas = window.findChild(QObject, "cloudPreview")
+                    self.assertEqual(canvas.property("source").toString(), changed)
+                    self.assertFalse(workbench.cloud["exportable"])
+                    self.assertEqual(workbench.options.mask.read_bytes(), raw)
+                    workbench.removeMask()
+                    self.assertTrue(canvas.property("source").isEmpty())
 
     def test_text_mask_preview_applies_png_from_memory(self) -> None:
         with TemporaryDirectory() as directory:

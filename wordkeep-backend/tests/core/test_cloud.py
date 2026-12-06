@@ -23,6 +23,7 @@ from wordkeep_backend import (
     list_colormaps,
     list_system_fonts,
 )
+from wordkeep_backend.core import mask_preview
 
 
 @pytest.fixture
@@ -42,6 +43,37 @@ def encode(image):
     stream = BytesIO()
     image.save(stream, format="PNG")
     return stream.getvalue()
+
+
+def test_mask_sample_recolors_one_bounded_layout(font_path, monkeypatch):
+    monkeypatch.setattr(
+        mask_preview, "_sample_font", lambda preferred, fonts: font_path
+    )
+    data = generate_text_mask("WK", font_path, 1600, 960).png
+    reads = 0
+
+    def read():
+        nonlocal reads
+        reads += 1
+        return data
+
+    preview = mask_preview.MaskCloudPreview()
+    first = preview.render(1, read, font_path, (), "ocean")
+    changed = preview.render(1, read, font_path, (), "viridis")
+    assert first and changed and first != changed
+    assert preview.render(1, read, font_path, (), "ocean") == first
+    assert reads == 1
+    with Image.open(BytesIO(first)) as image, Image.open(BytesIO(changed)) as recolored:
+        assert image.size == (768, 461)
+        assert image.mode == recolored.mode == "RGBA"
+        allowed = np.any(mask_preview._load_mask(data, max_side=768) != 255, axis=-1)
+        alpha = np.asarray(image.getchannel("A"))
+        assert np.array_equal(alpha, np.asarray(recolored.getchannel("A")))
+        assert not alpha[~allowed].any()
+        assert (alpha[allowed] == 0).any()
+        assert (alpha[allowed] != 0).mean() > 0.25
+    assert preview.render(2, read, font_path, (), "ocean") == first
+    assert reads == 2
 
 
 @pytest.mark.parametrize(

@@ -206,6 +206,9 @@ function registerInterface(): void {
   handle('mask:text-preview', (settings: TextMaskSettings) =>
     application.previewTextMask(settings),
   );
+  handle('mask:cloud-preview', (mask: string, font: string, colormap: string) =>
+    application.previewMask(mask, font, colormap),
+  );
   handle('review:save', (year: string, png: string) => {
     if (
       typeof year !== 'string' ||

@@ -132,6 +132,11 @@ export interface DesktopAPI {
   ): Promise<Reply<CloudImage>>;
   chooseFont(): Promise<Reply<FontOption | null>>;
   chooseMask(): Promise<Reply<MaskImage | null>>;
+  previewMask(
+    mask: string,
+    fontPath: string,
+    colormap: string,
+  ): Promise<Reply<string | null>>;
   previewTextMask(settings: TextMaskSettings): Promise<Reply<TextMaskPreview>>;
   saveWorkspace(changes: WorkspaceHistory): Promise<Reply<null>>;
   saveImage(): Promise<Reply<string | null>>;

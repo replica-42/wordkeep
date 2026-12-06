@@ -4,7 +4,7 @@ import base64
 import inspect
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import CancelledError
 from pathlib import Path
 from threading import Event
@@ -23,6 +23,7 @@ from wordkeep_backend.core import (
 )
 from wordkeep_backend.core.cloud import colormap_samples
 from wordkeep_backend.core.font_catalog import cached_system_fonts
+from wordkeep_backend.core.mask_preview import MaskCloudPreview
 from wordkeep_backend.core.workspace import WorkspaceStore
 
 logger = logging.getLogger(__name__)
@@ -72,12 +73,14 @@ class RpcDispatcher:
         self.analysis_progress: tuple[int, int] | None = None
         self._workspace = workspace
         self._profile = profile
+        self._mask_preview = MaskCloudPreview()
         self._system_fonts: tuple[SystemFont, ...] | None = None
         self._methods: dict[str, Callable[..., object]] = {
             "initialize": self._initialize,
             "analysis.analyze": self._analyze,
             "wordcloud.generate": self._generate,
             "wordcloud.text_mask": self._text_mask,
+            "wordcloud.mask_preview": self._preview_mask,
             "workspace.read": self._read_workspace,
             "workspace.save": self._save_workspace,
             "fonts.list": self._fonts,
@@ -288,6 +291,30 @@ class RpcDispatcher:
         return [
             {"name": font.name, "path": str(font.path)} for font in self._system_fonts
         ]
+
+    def _preview_mask(
+        self, mask_base64: object, font_path: object, colormap: object
+    ) -> str | None:
+        if not (
+            isinstance(mask_base64, str)
+            and isinstance(font_path, str)
+            and isinstance(colormap, str)
+        ):
+            raise ValueError("蒙版、字体和配色必须是字符串。")
+
+        def fonts() -> Iterator[SystemFont]:
+            if self._system_fonts is None:
+                self._system_fonts = self._read_system_fonts()
+            yield from self._system_fonts
+
+        png = self._mask_preview.render(
+            mask_base64,
+            lambda: base64.b64decode(mask_base64, validate=True),
+            Path(font_path) if font_path else None,
+            fonts(),
+            colormap,
+        )
+        return base64.b64encode(png).decode("ascii") if png is not None else None
 
     def _colormaps(self) -> list[str]:
         return list(list_colormaps())

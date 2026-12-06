@@ -133,6 +133,7 @@ const api = {
   ),
   chooseFont: vi.fn(() => success(null)),
   chooseMask: vi.fn<DesktopAPI['chooseMask']>(() => success(null)),
+  previewMask: vi.fn<DesktopAPI['previewMask']>(() => success(null)),
   previewTextMask: vi.fn<DesktopAPI['previewTextMask']>(() =>
     success({
       png_base64: 'bWFzaw==',
@@ -325,6 +326,43 @@ it('展开的配色菜单使用完整键入前缀，关闭后重置搜索', asyn
   expect(picker.dataset.search).toBeUndefined();
   fireEvent.keyDown(picker, { key: 'r' });
   expect(rainbow).toHaveBeenCalledOnce();
+});
+it('蒙版填充示例跟随调色盘，导出仍需生成实际词云', async () => {
+  api.chooseMask.mockResolvedValueOnce({
+    ok: true,
+    value: {
+      name: 'mask.png',
+      base64: 'bWFzaw==',
+      mimeType: 'image/png',
+      width: 800,
+      height: 450,
+    },
+  });
+  api.previewMask
+    .mockImplementationOnce(() => success('b2NlYW4='))
+    .mockImplementationOnce(() => success('dmlyaWRpcw=='));
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: '选择图片…' }));
+  const preview = await screen.findByRole('img', { name: '蒙版填充示例' });
+  expect(preview.getAttribute('src')).toBe('data:image/png;base64,b2NlYW4=');
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: '配色' }),
+    'viridis',
+  );
+  await waitFor(() => {
+    expect(preview.getAttribute('src')).toBe(
+      'data:image/png;base64,dmlyaWRpcw==',
+    );
+  });
+  expect(api.previewMask.mock.calls).toEqual([
+    ['bWFzaw==', '', 'ocean'],
+    ['bWFzaw==', '', 'viridis'],
+  ]);
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: '导出 PNG…' })
+      .disabled,
+  ).toBe(true);
 });
 it('未生成词云时显示导入的图片蒙版，移除后恢复空画布', async () => {
   api.chooseMask.mockResolvedValueOnce({

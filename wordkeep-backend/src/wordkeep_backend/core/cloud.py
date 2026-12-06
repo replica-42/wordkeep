@@ -67,13 +67,15 @@ def colormap_samples(names: tuple[str, ...]) -> dict[str, list[str]]:
     return previews
 
 
-def _load_mask(data: bytes) -> NDArray[np.uint8]:
+def _load_mask(data: bytes, *, max_side: int | None = None) -> NDArray[np.uint8]:
     import numpy as np
     from PIL import Image
 
     if not isinstance(data, bytes):
         raise TypeError("mask must contain encoded image bytes")
     with Image.open(BytesIO(data)) as source:
+        if max_side is not None:
+            source.thumbnail((max_side, max_side), Image.Resampling.NEAREST)
         rgba = source.convert("RGBA")
         background = Image.new("RGBA", rgba.size, "white")
         rgb = Image.alpha_composite(background, rgba).convert("RGB")

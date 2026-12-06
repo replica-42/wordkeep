@@ -364,6 +364,20 @@ export class Application {
     });
   }
 
+  previewMask(
+    maskBase64: string,
+    fontPath: string,
+    colormap: string,
+  ): Promise<string | null> {
+    if (fontPath && !this.hasFont(fontPath))
+      return Promise.reject(new Error('请选择系统字体或导入字体文件。'));
+    return this.worker.request<string | null>('wordcloud.mask_preview', {
+      mask_base64: maskBase64,
+      font_path: fontPath,
+      colormap,
+    });
+  }
+
   async generate(
     settings: CloudSettings,
     mask: MaskImage | null,

@@ -25,6 +25,7 @@ from PySide6.QtQuick import QQuickImageProvider
 from wordkeep_backend import (
     AnalysisResult,
     AnalysisRunner,
+    SystemFont,
     Term,
     TextMaskResult,
     WordCloudConfig,
@@ -38,6 +39,7 @@ from wordkeep_backend import (
 from wordkeep_backend.core.analysis import AnalysisProgressCallback
 from wordkeep_backend.core.cloud import colormap_samples
 from wordkeep_backend.core.font_catalog import cached_system_fonts, font_catalog_path
+from wordkeep_backend.core.mask_preview import MaskCloudPreview
 from wordkeep_backend.core.workspace import WorkspaceStore
 
 from .annual import (
@@ -147,6 +149,11 @@ class Workbench(QObject):
         self.output_spec: tuple[WordCloudConfig, MaskImage | None] | None = None
         self.image_version = 0
         self._mask_version = 0
+        self._mask_preview = MaskCloudPreview()
+        self._mask_preview_job: Job | None = None
+        self._sample_request: tuple[int, str, str] | None = None
+        self._sample_ready: tuple[int, str, str] | None = None
+        self._sample_version = 0
         self._text_mask: TextMaskResult | None = None
         self._text_mask_recipe: dict | None = None
         self._text_mask_version = 0
@@ -157,6 +164,7 @@ class Workbench(QObject):
         self.share_error = ""
         self._read_word_lists()
         self._reading_family = reading_family()
+        self.cloudChanged.connect(self._schedule_mask_preview)
 
     @Property(QObject, constant=True)
     def settings(self) -> SettingsSession:
@@ -292,6 +300,10 @@ class Workbench(QObject):
                 if isinstance(mask.source, Path)
                 else f"image://wordkeep/mask/{self._mask_version}"
             )
+        sample = self._sample_spec()
+        has_sample = bool(
+            sample and self._sample_ready and sample[:2] == self._sample_ready[:2]
+        )
         width, height = options.canvas()
         target_width = int(width * options.scale)
         target_height = int(height * options.scale)
@@ -311,6 +323,9 @@ class Workbench(QObject):
             zoom=self._cloud_zoom,
             mask=mask.name if mask else "",
             maskImage=mask_image,
+            maskPreview=f"image://wordkeep/mask-preview/{self._sample_version}"
+            if has_sample
+            else "",
             target=f"输出 {target_width} × {target_height} px",
             image=f"image://wordkeep/cloud/{self.image_version}" if output else "",
             imageWidth=output.width if output else 0,
@@ -336,6 +351,57 @@ class Workbench(QObject):
             term=self.share_term.text if self.share_term else "",
         )
 
+    def _sample_spec(self) -> tuple[int, str, str] | None:
+        if self.options.mask is None or self.output is not None:
+            return None
+        return self._mask_version, self.options.font, self.options.colormap
+
+    @Slot()
+    def _schedule_mask_preview(self) -> None:
+        mask, spec = self.options.mask, self._sample_spec()
+        if spec is None or mask is None:
+            self._sample_request = self._sample_ready = None
+            self.images.frames.pop("mask-preview", None)
+            return
+        if (
+            self.closing
+            or self._mask_preview_job is not None
+            or spec == self._sample_request
+        ):
+            return
+        self._sample_request = spec
+        version, font, palette = spec
+        fonts = tuple(
+            SystemFont(item["name"], Path(item["path"])) for item in self.options.fonts
+        )
+        job = Job(
+            lambda *_: self._mask_preview.render(
+                version, mask.read_bytes, Path(font) if font else None, fonts, palette
+            )
+        )
+        self._mask_preview_job = job
+        job.signals.finished.connect(self._mask_preview_finished)
+        self.pool.start(job)
+
+    @Slot(object, object)
+    def _mask_preview_finished(
+        self, png: bytes | None, _error: Exception | None
+    ) -> None:
+        self._mask_preview_job = None
+        if self.closing:
+            self._complete_close()
+            return
+        spec = self._sample_spec()
+        if spec is not None and spec == self._sample_request:
+            self._sample_ready = spec if png else None
+            self.images.frames.pop("mask-preview", None)
+            if png:
+                self.images.frames["mask-preview"] = QImage.fromData(png, "PNG")
+                self._sample_version += 1
+            self.cloudChanged.emit()
+        else:
+            self._schedule_mask_preview()
+
     @Slot()
     def load_resources(self) -> None:
         mask_version = self._mask_version
@@ -359,6 +425,7 @@ class Workbench(QObject):
         elif result is not None:
             fonts, colormaps, mask_version, mask = result
             self.options.load_resources(fonts, colormaps)
+            self._sample_request = None
             if mask is not None and mask_version == self._mask_version:
                 self.options.mask = mask
                 if isinstance(mask.source, bytes):
@@ -1067,15 +1134,25 @@ class Workbench(QObject):
             self.cancel()
         if self.resources is not None:
             self.resources.cancelled.set()
-        return self.job is None and self.resources is None
+        if self._mask_preview_job is not None:
+            self._mask_preview_job.cancelled.set()
+        return (
+            self.job is None
+            and self.resources is None
+            and self._mask_preview_job is None
+        )
 
     def _quit_after_settings(self) -> None:
         if self.requestClose():
             self.closeReady.emit()
 
     def _complete_close(self) -> None:
-        if self.job is None and self.resources is None:
-            QTimer.singleShot(0, self.closeReady.emit)
+        if (
+            self.job is None
+            and self.resources is None
+            and self._mask_preview_job is None
+        ):
+            QTimer.singleShot(0, self, self.closeReady.emit)
 
     def shutdown(self) -> None:
         self.pool.waitForDone()

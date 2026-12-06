@@ -7,7 +7,7 @@ PaneSplit {
     id: pane
     readonly property var work: api.state
     readonly property var cloud: api.cloud
-    readonly property string previewSource: cloud.image || cloud.maskImage
+    readonly property string previewSource: cloud.image || cloud.maskPreview || cloud.maskImage
     readonly property int previewWidth: cloud.image ? cloud.imageWidth : cloud.maskImage ? cloud.width : 0
     readonly property int previewHeight: cloud.image ? cloud.imageHeight : cloud.maskImage ? cloud.height : 0
     signal createTextMask()
@@ -103,7 +103,7 @@ PaneSplit {
                     cache: false
                     fillMode: Image.PreserveAspectFit
                     opacity: pane.cloud.stale ? 0.7 : 1
-                    Accessible.name: pane.cloud.image ? "根据博文词频生成的词云" : "词云蒙版预览"
+                    Accessible.name: pane.cloud.image ? "根据博文词频生成的词云" : pane.cloud.maskPreview ? "蒙版填充示例" : "词云蒙版预览"
                 }
             }
             Label {
@@ -120,7 +120,7 @@ PaneSplit {
             visible: !!pane.previewSource
             Label {
                 Layout.fillWidth: true
-                text: pane.cloud.image ? (pane.cloud.stale ? "预览待更新 · " : "") + pane.cloud.wordCount + " 个词" : "蒙版预览"
+                text: pane.cloud.image ? (pane.cloud.stale ? "预览待更新 · " : "") + pane.cloud.wordCount + " 个词" : pane.cloud.maskPreview ? "蒙版填充示例" : "蒙版预览"
                 font.pixelSize: Theme.metaSize
                 color: Theme.muted
             }

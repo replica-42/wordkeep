@@ -1,5 +1,5 @@
 import { RiCloseLine, RiFolderOpenLine } from '@remixicon/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   Bootstrap,
   CloudImage,
@@ -9,7 +9,7 @@ import type {
   TextMaskSettings,
 } from '../../shared/api';
 import { ComboField } from './ComboField';
-import { settingsError } from './model';
+import { settingsError, unwrap } from './model';
 import { SplitPane } from './SplitPane';
 import { TextMaskDialog } from './TextMaskDialog';
 
@@ -75,14 +75,47 @@ export function CloudView({
   onExport,
 }: Props) {
   const [textMaskOpen, setTextMaskOpen] = useState(false);
+  const [sample, setSample] = useState<{
+    mask: MaskImage;
+    font: string;
+    png: string;
+  } | null>(null);
+  const previewWork = useRef(Promise.resolve());
+  const { font_path: font, colormap } = settings;
+  useEffect(() => {
+    if (!mask || image) {
+      setSample(null);
+      return;
+    }
+    let current = true;
+    previewWork.current = previewWork.current.then(async () => {
+      if (!current) return;
+      try {
+        const png = await unwrap(
+          window.wordkeep.previewMask(mask.base64, font, colormap),
+        );
+        if (current) setSample(png ? { mask, font, png } : null);
+      } catch {
+        if (current) setSample(null);
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [mask, image, font, colormap]);
+
   const canvasWidth = mask?.width ?? settings.width;
   const canvasHeight = mask?.height ?? settings.height;
   const error = settingsError(settings);
   const outputWidth = Math.floor(canvasWidth * settings.scale);
   const outputHeight = Math.floor(canvasHeight * settings.scale);
+  const visibleSample =
+    sample && sample.mask === mask && sample.font === font ? sample : null;
   const previewSource = image
     ? `data:image/png;base64,${image.png_base64}`
-    : mask && `data:${mask.mimeType};base64,${mask.base64}`;
+    : visibleSample
+      ? `data:image/png;base64,${visibleSample.png}`
+      : mask && `data:${mask.mimeType};base64,${mask.base64}`;
   const previewWidth = image?.width ?? mask?.width;
   const previewHeight = image?.height ?? mask?.height;
   const numeric = (
@@ -135,7 +168,13 @@ export function CloudView({
                 <img
                   className={image && stale ? 'stale-image' : undefined}
                   src={previewSource}
-                  alt={image ? '根据博文词频生成的词云' : '词云蒙版预览'}
+                  alt={
+                    image
+                      ? '根据博文词频生成的词云'
+                      : visibleSample
+                        ? '蒙版填充示例'
+                        : '词云蒙版预览'
+                  }
                   style={
                     zoom === 'fit' || previewWidth === undefined
                       ? undefined
@@ -153,7 +192,9 @@ export function CloudView({
                 <span>
                   {image
                     ? `${stale ? '预览待更新 · ' : ''}${image.rendered_words.length.toLocaleString()} 个词`
-                    : '蒙版预览'}
+                    : visibleSample
+                      ? '蒙版填充示例'
+                      : '蒙版预览'}
                 </span>
                 <span>
                   {previewWidth} × {previewHeight} px

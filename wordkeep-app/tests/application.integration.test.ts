@@ -146,6 +146,21 @@ it.runIf(process.env.WORDKEEP_INTEGRATION === '1')(
       expect(Buffer.from(mask.png_base64, 'base64').subarray(0, 8)).toEqual(
         Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
       );
+      const sample = await application.previewMask(
+        mask.png_base64,
+        font?.path ?? '',
+        'ocean',
+      );
+      expect(Buffer.from(sample ?? '', 'base64').subarray(0, 8)).toEqual(
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      );
+      const recolored = await application.previewMask(
+        mask.png_base64,
+        font?.path ?? '',
+        'viridis',
+      );
+      expect(recolored).toBeTruthy();
+      expect(recolored).not.toBe(sample);
       const path = join(profile, 'posts.jsonl');
       await writeFile(
         path,
