@@ -2,6 +2,8 @@
 
 基于博文提取关注的事物与个人感受，生成词云。
 
+[阅读使用指南](docs/usage/Usage.md)，了解如何导入博文、生成和导出词云，以及查看年度回顾。
+
 - [wordkeep-backend](wordkeep-backend/README.md)：Python 分词、词频统计、词云生成与 HTTP JSON-RPC 接口。
 - [wordkeep-app](wordkeep-app/README.md)：Electron 桌面应用，包含导入、词频检查、词云预览与设置。
 - [整包构建](packaging/README.md)：在仓库根目录编排两个子项目，生成 macOS 和 Windows 安装包。
