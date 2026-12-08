@@ -101,6 +101,22 @@ export class SettingsStore {
       runtime: runtimeSettings(saved.runtime),
     };
   }
+
+  editableAnalysis(analysis: AnalysisSettings): AnalysisSettings {
+    const managed = new WordListStore(join(this.userData, 'wordlists')).paths;
+    return {
+      ...analysis,
+      dictionary_path:
+        analysis.dictionary_path === managed.dictionary
+          ? ''
+          : analysis.dictionary_path,
+      stopwords_path:
+        analysis.stopwords_path === managed.stopwords
+          ? ''
+          : analysis.stopwords_path,
+    };
+  }
+
   private async persist(value: StoredConfig): Promise<void> {
     await mkdir(this.userData, { recursive: true });
     await atomicWrite(this.path, `${JSON.stringify(value, null, 2)}\n`);
@@ -164,18 +180,7 @@ export class SettingsStore {
       ]);
     if (stopwordsReal === dictionaryReal)
       throw new Error('个人词典和停用词不能使用同一个文件。');
-    const managed = new WordListStore(join(this.userData, 'wordlists')).paths;
-    const persisted = {
-      ...analysis,
-      dictionary_path:
-        analysis.dictionary_path === managed.dictionary
-          ? ''
-          : analysis.dictionary_path,
-      stopwords_path:
-        analysis.stopwords_path === managed.stopwords
-          ? ''
-          : analysis.stopwords_path,
-    };
+    const persisted = this.editableAnalysis(analysis);
     await this.update((config) =>
       this.persist({
         ...config,

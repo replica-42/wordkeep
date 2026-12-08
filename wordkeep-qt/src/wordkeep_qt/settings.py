@@ -96,9 +96,16 @@ class Preferences:
 
     def analysis_values(self) -> dict:
         analysis = self._config().get("analysis", {})
+
+        def editable_path(key: str, default: Path) -> str:
+            path = analysis.get(key, "")
+            if isinstance(path, str) and (not path.strip() or Path(path) == default):
+                return ""
+            return path
+
         return dict(
-            dictionary=analysis.get("dictionary_path", ""),
-            stopwords=analysis.get("stopwords_path", ""),
+            dictionary=editable_path("dictionary_path", self.dictionary),
+            stopwords=editable_path("stopwords_path", self.stopwords),
             batch=analysis.get("batch_size", 32),
             minimum=analysis.get("min_occurrences", 2),
         )
@@ -224,6 +231,11 @@ class SettingsSession(QObject):
     @Property("QVariantMap", notify=changed)
     def state(self) -> dict:
         text = self.draft.get("text", "")
+        default = (
+            self.preferences.dictionary
+            if self.section == 1
+            else self.preferences.stopwords
+        )
         return dict(
             section=self.section,
             sections=list(SECTIONS),
@@ -233,7 +245,7 @@ class SettingsSession(QObject):
             count=len({line.strip() for line in text.splitlines() if line.strip()}),
             profile=str(self.preferences.profile),
             canUninstall=self.can_uninstall,
-            path=str(self.path) if self.path else "",
+            path=str(self.path) if self.path and self.path != default else "",
             levels=[dict(label=label, value=value) for label, value in LOG_LEVELS],
             notice=self.notice,
             error=self.error,

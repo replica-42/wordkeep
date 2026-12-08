@@ -126,13 +126,11 @@ ColumnLayout {
                             model: [
                                 {
                                     key: "dictionary",
-                                    name: "个人词典文件",
-                                    hint: "留空使用默认词表。"
+                                    name: "个人词典文件"
                                 },
                                 {
                                     key: "stopwords",
-                                    name: "停用词文件",
-                                    hint: "留空使用默认词表。"
+                                    name: "停用词文件"
                                 }
                             ]
                             delegate: ColumnLayout {
@@ -150,6 +148,7 @@ ColumnLayout {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
                                         text: pane.settings.draft[field.modelData.key] ?? ""
+                                        placeholderText: "使用默认词表"
                                         Accessible.name: field.modelData.name
                                         onTextEdited: pane.session.edit(field.modelData.key, text)
                                         onAccepted: pane.session.save()
@@ -161,11 +160,6 @@ ColumnLayout {
                                             listFile.open();
                                         }
                                     }
-                                }
-                                Label {
-                                    text: field.modelData.hint
-                                    color: Theme.muted
-                                    font.pixelSize: Theme.metaSize
                                 }
                             }
                         }
@@ -228,7 +222,7 @@ ColumnLayout {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: "当前文件：" + pane.settings.path
+                        text: pane.settings.path ? "当前文件：" + pane.settings.path : "使用默认词表"
                         textFormat: Text.PlainText
                         wrapMode: Text.WrapAnywhere
                         color: Theme.muted

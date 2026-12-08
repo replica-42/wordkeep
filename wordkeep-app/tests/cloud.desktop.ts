@@ -485,6 +485,11 @@ it('设置页在常规和最小窗口中保持可操作，保存配置使旧结�
   expect(outputSize.color).not.toBe(color);
   await openSettings();
   await page.getByLabel('分析批量', { exact: true }).waitFor();
+  for (const label of ['个人词典文件', '停用词文件']) {
+    const input = page.getByLabel(label, { exact: true });
+    expect(await input.inputValue()).toBe('');
+    expect(await input.getAttribute('placeholder')).toBe('使用默认词表');
+  }
   await page.mouse.move(0, 0);
   expect(await buttonAppearance('返回工作区')).toEqual(settingsAppearance);
   for (const [width, height] of [
@@ -511,6 +516,8 @@ it('设置页在常规和最小窗口中保持可操作，保存配置使旧结�
   await page
     .getByText('设置已保存。下次分析将使用新设置。', { exact: true })
     .waitFor();
+  expect(await page.getByLabel('个人词典文件').inputValue()).toBe(selected);
+  expect(await page.getByLabel('停用词文件').inputValue()).toBe('');
   expect(
     JSON.parse(await readFile(join(profile, 'config.json'), 'utf8')).analysis,
   ).toMatchObject({ batch_size: 8, dictionary_path: selected });

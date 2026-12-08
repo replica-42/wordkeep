@@ -23,16 +23,14 @@ const sections: { id: SettingsSection; label: string }[] = [
   { id: 'stopwords', label: '停用词' },
   { id: 'runtime', label: '应用维护' },
 ];
-const paths: { key: ResourceSetting; label: string; hint: string }[] = [
+const paths: { key: ResourceSetting; label: string }[] = [
   {
     key: 'dictionary_path',
     label: '个人词典文件',
-    hint: '留空使用默认词表。',
   },
   {
     key: 'stopwords_path',
     label: '停用词文件',
-    hint: '留空使用默认词表。',
   },
 ];
 const message = (error: unknown) =>
@@ -250,24 +248,23 @@ function AnalysisForm({
       <div className="settings-scroll">
         <h2>分析设置</h2>
         <fieldset disabled={busy}>
-          {paths.map(({ key, label, hint }) => (
+          {paths.map(({ key, label }) => (
             <div className="setting-field" key={key}>
               <label htmlFor={key}>{label}</label>
               <div className="path-control">
                 <input
                   id={key}
                   value={draft[key]}
+                  placeholder="使用默认词表"
                   onChange={(event) =>
                     change({ ...draft, [key]: event.target.value })
                   }
                   spellCheck={false}
-                  aria-describedby={`${key}-hint`}
                 />
                 <button type="button" onClick={() => void choose(key)}>
                   选择文件…
                 </button>
               </div>
-              <p id={`${key}-hint`}>{hint}</p>
             </div>
           ))}
           <div className="setting-field">
@@ -420,7 +417,7 @@ function WordListEditor({
           每行一个词。个人词典优先于停用词。
         </p>
         <p className="wordlist-path" title={path}>
-          当前文件：{path}
+          {path ? `当前文件：${path}` : '使用默认词表'}
         </p>
       </div>
       {saved === null ? (

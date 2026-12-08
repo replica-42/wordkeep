@@ -24,7 +24,7 @@ class SettingsTest(TestCase):
                 "analysis": {
                     "hanlp_home": str(base / "external-model"),
                     "batch_size": 64,
-                    "dictionary_path": "",
+                    "dictionary_path": str(dictionary),
                     "stopwords_path": str(external),
                 },
                 "runtime": {"log_level": "INFO"},
@@ -38,6 +38,8 @@ class SettingsTest(TestCase):
             ):
                 preferences = Preferences(profile)
             analysis = preferences.analysis()
+            self.assertEqual(preferences.analysis_values()["dictionary"], "")
+            self.assertEqual(preferences.analysis_values()["stopwords"], str(external))
             self.assertEqual(analysis.batch_size, 64)
             self.assertEqual(analysis.dictionary_path, dictionary)
             self.assertEqual(analysis.stopwords_path, external)

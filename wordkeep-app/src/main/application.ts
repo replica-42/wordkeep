@@ -95,7 +95,7 @@ export class Application {
 
   async readSettings(): Promise<AnalysisSettings> {
     await this.prepare();
-    return { ...this.analysisConfig };
+    return this.preferences.editableAnalysis(this.analysisConfig);
   }
 
   readPaneLayout(legacy: PaneLayout): Promise<PaneLayout> {
@@ -157,7 +157,10 @@ export class Application {
       const result = await this.preferences.save(settings);
       this.applySettings(result.analysis);
       await this.invalidateAnalysis();
-      return result;
+      return {
+        ...result,
+        analysis: this.preferences.editableAnalysis(result.analysis),
+      };
     });
   }
 
