@@ -128,6 +128,7 @@ select:disabled,
 textarea:disabled {
   background: var(--disabled-surface);
   color: var(--disabled-ink);
+  border-color: var(--line);
 }
 .primary {
   background: var(--green);
@@ -396,7 +397,7 @@ th {
   top: 0;
   z-index: 1;
   background: var(--surface);
-  border-bottom: 1px solid var(--control-border);
+  border-bottom: 1px solid var(--line);
   text-align: left;
   padding: var(--space-2);
   font-weight: 500;
@@ -769,7 +770,7 @@ fieldset {
   flex: none;
   width: min(64px, 36%);
   height: 12px;
-  border: 1px solid var(--control-border);
+  border: 1px solid var(--line);
 }
 .form-label {
   display: flex;

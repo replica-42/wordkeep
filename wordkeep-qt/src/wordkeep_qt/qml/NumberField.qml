@@ -35,7 +35,7 @@ DoubleSpinBox {
             anchors.bottom: parent.bottom
             width: parent.width
             height: 2
-            color: control.activeFocus ? Theme.green : Theme.border
+            color: control.activeFocus ? Theme.green : control.enabled ? Theme.border : Theme.line
         }
     }
 

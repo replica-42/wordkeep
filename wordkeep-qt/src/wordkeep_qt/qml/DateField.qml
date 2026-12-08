@@ -13,7 +13,7 @@ Control {
     background: Rectangle {
         radius: Theme.controlRadius
         color: field.enabled ? Theme.paper : Theme.disabled
-        border.color: entry.activeFocus ? Theme.green : Theme.border
+        border.color: entry.activeFocus ? Theme.green : field.enabled ? Theme.border : Theme.line
     }
 
     contentItem: RowLayout {

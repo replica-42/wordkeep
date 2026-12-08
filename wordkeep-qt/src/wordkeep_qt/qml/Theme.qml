@@ -9,7 +9,7 @@ QtObject {
     readonly property color green: "#28573f"
     readonly property color darkGreen: "#1c432e"
     readonly property color line: "#c5d3ce"
-    readonly property color border: "#aebdb5"
+    readonly property color border: "#809287"
     readonly property color hover: "#e8efeb"
     readonly property color selection: "#e0eee2"
     readonly property color notice: "#f0f2e8"

@@ -38,7 +38,7 @@ PaneSplit {
         Rectangle {
             anchors.fill: parent
             color: "transparent"
-            border.color: Theme.border
+            border.color: Theme.line
         }
     }
 

@@ -17,7 +17,7 @@ TextField {
     background: Rectangle {
         radius: Theme.controlRadius
         color: control.enabled ? Theme.paper : Theme.disabled
-        border.color: control.activeFocus ? Theme.green : Theme.border
+        border.color: control.activeFocus ? Theme.green : control.enabled ? Theme.border : Theme.line
         border.width: control.activeFocus ? 2 : 1
     }
 }
