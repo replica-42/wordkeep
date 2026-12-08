@@ -221,6 +221,42 @@ it('首次生成前，宽窗口和最小窗口的蒙版预览不会撑出内容�
     });
   }
 });
+it('文字蒙版预览在宽图、竖图和最小窗口中与字号说明分开', async () => {
+  await resize(1280, 800);
+  await page.getByRole('button', { name: '输入文字…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '文字蒙版' });
+  await dialog.getByLabel('文字', { exact: true }).fill('拾言');
+  const image = dialog.getByRole('img', { name: '文字蒙版形状' });
+  for (const [canvasWidth, canvasHeight, windowWidth, windowHeight] of [
+    [1920, 1080, 1280, 800],
+    [450, 1920, 900, 660],
+  ] as const) {
+    await resize(windowWidth, windowHeight);
+    await dialog.getByLabel('宽度（px）').fill(String(canvasWidth));
+    await dialog.getByLabel('高度（px）').fill(String(canvasHeight));
+    await dialog.getByRole('button', { name: '预览形状' }).click();
+    await image.waitFor();
+    const bounds = await image.evaluate(async (element) => {
+      if (!(element instanceof HTMLImageElement))
+        throw new Error('文字蒙版预览未显示');
+      await element.decode();
+      const preview = element.parentElement;
+      const description = preview?.nextElementSibling;
+      if (!preview || !description) throw new Error('字号说明未显示');
+      return {
+        image: element.getBoundingClientRect().toJSON(),
+        preview: preview.getBoundingClientRect().toJSON(),
+        descriptionTop: description.getBoundingClientRect().top,
+      };
+    });
+    expect(bounds.image.top).toBeGreaterThanOrEqual(bounds.preview.top);
+    expect(bounds.image.bottom).toBeLessThanOrEqual(bounds.preview.bottom);
+    expect(bounds.image.left).toBeGreaterThanOrEqual(bounds.preview.left);
+    expect(bounds.image.right).toBeLessThanOrEqual(bounds.preview.right);
+    expect(bounds.image.bottom).toBeLessThan(bounds.descriptionTop);
+  }
+  await dialog.getByRole('button', { name: '取消' }).click();
+});
 it('鼠标实际点击首次生成，成功显示图片并可导出', async () => {
   await resize(1512, 827);
   await page
