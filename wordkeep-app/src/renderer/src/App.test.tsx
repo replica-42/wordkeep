@@ -13,6 +13,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type {
   AnalysisResult,
   AnalysisSettings,
+  CloudImage,
   DesktopAPI,
   Reply,
   RuntimeSettings,
@@ -226,11 +227,8 @@ async function generate() {
   return user;
 }
 it('预览文字蒙版、调整字号并将同一份内存图片用于词云', async () => {
-  const user = await importAndAnalyze();
-  await user.selectOptions(
-    screen.getByLabelText('字体'),
-    '/fonts/pingfang.ttc',
-  );
+  const user = await generate();
+  api.generate.mockClear();
   await user.click(screen.getByRole('button', { name: '输入文字…' }));
   const editor = within(screen.getByRole('dialog', { name: '文字蒙版' }));
   await user.type(editor.getByLabelText('文字'), '拾言');
@@ -263,25 +261,59 @@ it('预览文字蒙版、调整字号并将同一份内存图片用于词云', a
     bold: true,
     italic: true,
   });
+  let finishPreview: ((reply: Reply<string>) => void) | undefined;
+  api.previewMask.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishPreview = resolve;
+      }),
+  );
   await user.click(apply);
   expect(screen.queryByRole('dialog', { name: '文字蒙版' })).toBeNull();
   expect(screen.getByRole('button', { name: '选择图片…' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '编辑文字…' })).toBeTruthy();
   expect(screen.getByText('当前：文字蒙版')).toBeTruthy();
   expect(
-    screen.getByRole('img', { name: '词云蒙版预览' }).getAttribute('src'),
-  ).toBe('data:image/png;base64,bWFzaw==');
+    screen.queryByRole('img', { name: '根据博文词频生成的词云' }),
+  ).toBeNull();
+  expect(screen.getByText('正在准备配色预览…')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '配色示例' })).toBeTruthy();
+  expect(api.generate).not.toHaveBeenCalled();
+  expect(api.previewMask).toHaveBeenCalledWith(
+    'bWFzaw==',
+    '/fonts/pingfang.ttc',
+    'ocean',
+  );
+  await act(async () => finishPreview?.({ ok: true, value: 'c2FtcGxl' }));
+  expect(
+    screen.getByRole('img', { name: '蒙版填充示例' }).getAttribute('src'),
+  ).toBe('data:image/png;base64,c2FtcGxl');
+  expect(screen.getByText('使用样例词')).toBeTruthy();
   const zip = screen.getByRole<HTMLButtonElement>('button', {
     name: '按字导出 ZIP…',
   });
   expect(zip.disabled).toBe(true);
-  await user.click(
-    screen
-      .getAllByRole('button', { name: '生成词云' })
-      .find((button) => button.className === 'primary') as HTMLElement,
+  let finishRecolor: ((reply: Reply<string>) => void) | undefined;
+  api.previewMask.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishRecolor = resolve;
+      }),
   );
+  await user.selectOptions(screen.getByLabelText('配色'), 'viridis');
+  let finishGenerate: ((reply: Reply<CloudImage>) => void) | undefined;
+  api.generate.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishGenerate = resolve;
+      }),
+  );
+  await user.click(screen.getByRole('button', { name: '重新生成' }));
   expect(api.generate).toHaveBeenCalledWith(
-    expect.objectContaining({ font_path: '/fonts/pingfang.ttc' }),
+    expect.objectContaining({
+      font_path: '/fonts/pingfang.ttc',
+      colormap: 'viridis',
+    }),
     {
       name: '文字蒙版',
       kind: 'text',
@@ -292,8 +324,32 @@ it('预览文字蒙版、调整字号并将同一份内存图片用于词云', a
       glyphs: [{ text: '拾', x: 14, y: 28, png_base64: 'Z2x5cGg=' }],
     },
   );
-  await screen.findByRole('img', { name: '根据博文词频生成的词云' });
-  expect(screen.queryByRole('img', { name: '词云蒙版预览' })).toBeNull();
+  await act(async () => finishRecolor?.({ ok: true, value: 'cmVjb2xvcmVk' }));
+  expect(screen.getByRole('heading', { name: '正在生成词云' })).toBeTruthy();
+  const generationProgress = screen.getByRole('progressbar', {
+    name: '正在生成词云…',
+  });
+  expect(generationProgress.closest('.cloud-stage')).toBeTruthy();
+  expect(generationProgress.hasAttribute('value')).toBe(false);
+  expect(screen.queryByRole('img', { name: '蒙版填充示例' })).toBeNull();
+  await act(async () =>
+    finishGenerate?.({
+      ok: true,
+      value: {
+        png_base64: 'bmV3',
+        width: 420,
+        height: 380,
+        rendered_words: ['海边'],
+      },
+    }),
+  );
+  expect(screen.getByRole('heading', { name: '词云预览' })).toBeTruthy();
+  expect(
+    screen
+      .getByRole('img', { name: '根据博文词频生成的词云' })
+      .getAttribute('src'),
+  ).toBe('data:image/png;base64,bmV3');
+  expect(screen.queryByRole('progressbar')).toBeNull();
   await user.click(zip);
   await screen.findByText('已保存：wordcloud_按字.zip');
   expect(api.saveGlyphZip).toHaveBeenCalledOnce();
@@ -302,7 +358,7 @@ it('预览文字蒙版、调整字号并将同一份内存图片用于词云', a
   expect(api.saveImage).toHaveBeenCalledOnce();
   await user.selectOptions(
     screen.getByRole('combobox', { name: '配色' }),
-    'viridis',
+    'ocean',
   );
   expect(zip.disabled).toBe(true);
 });
@@ -350,7 +406,7 @@ it('展开的配色菜单使用完整键入前缀，关闭后重置搜索', asyn
   fireEvent.keyDown(picker, { key: 'r' });
   expect(rainbow).toHaveBeenCalledOnce();
 });
-it('蒙版填充示例跟随调色盘，导出仍需生成实际词云', async () => {
+it('已有词云时，应用图片蒙版自动显示示例并跟随配色', async () => {
   api.chooseMask.mockResolvedValueOnce({
     ok: true,
     value: {
@@ -364,11 +420,12 @@ it('蒙版填充示例跟随调色盘，导出仍需生成实际词云', async (
   api.previewMask
     .mockImplementationOnce(() => success('b2NlYW4='))
     .mockImplementationOnce(() => success('dmlyaWRpcw=='));
-  const user = userEvent.setup();
-  render(<App />);
-  await user.click(await screen.findByRole('button', { name: '选择图片…' }));
+  const user = await generate();
+  api.generate.mockClear();
+  await user.click(screen.getByRole('button', { name: '选择图片…' }));
   const preview = await screen.findByRole('img', { name: '蒙版填充示例' });
   expect(preview.getAttribute('src')).toBe('data:image/png;base64,b2NlYW4=');
+  expect(api.generate).not.toHaveBeenCalled();
   await user.selectOptions(
     screen.getByRole('combobox', { name: '配色' }),
     'viridis',
@@ -379,13 +436,47 @@ it('蒙版填充示例跟随调色盘，导出仍需生成实际词云', async (
     );
   });
   expect(api.previewMask.mock.calls).toEqual([
-    ['bWFzaw==', '', 'ocean'],
-    ['bWFzaw==', '', 'viridis'],
+    ['bWFzaw==', '/fonts/pingfang.ttc', 'ocean'],
+    ['bWFzaw==', '/fonts/pingfang.ttc', 'viridis'],
   ]);
   expect(
     screen.getByRole<HTMLButtonElement>('button', { name: '导出 PNG…' })
       .disabled,
   ).toBe(true);
+  let finishGenerate: ((reply: Reply<CloudImage>) => void) | undefined;
+  api.generate.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishGenerate = resolve;
+      }),
+  );
+  await user.click(screen.getByRole('button', { name: '重新生成' }));
+  expect(
+    screen
+      .getByRole('progressbar', { name: '正在生成词云…' })
+      .closest('.cloud-stage'),
+  ).toBeTruthy();
+  expect(screen.queryByRole('img', { name: '蒙版填充示例' })).toBeNull();
+  await act(async () =>
+    finishGenerate?.({
+      ok: true,
+      value: {
+        png_base64: 'bmV3',
+        width: 800,
+        height: 450,
+        rendered_words: ['海边'],
+      },
+    }),
+  );
+  expect(
+    screen
+      .getByRole('img', { name: '根据博文词频生成的词云' })
+      .getAttribute('src'),
+  ).toBe('data:image/png;base64,bmV3');
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: '导出 PNG…' })
+      .disabled,
+  ).toBe(false);
 });
 it('未生成词云时显示导入的图片蒙版，移除后恢复空画布', async () => {
   api.chooseMask.mockResolvedValueOnce({

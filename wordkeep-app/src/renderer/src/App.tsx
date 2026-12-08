@@ -194,6 +194,7 @@ function Workbench() {
       kind: TaskKind,
       label: string,
       action: () => Promise<T>,
+      onSuccess?: (result: T) => void,
     ): Promise<T | null> => {
       if (busyRef.current) return null;
       const id = ++operation.current;
@@ -204,7 +205,9 @@ function Workbench() {
       setNotice('');
       try {
         const result = await action();
-        return operation.current === id ? result : null;
+        if (operation.current !== id) return null;
+        onSuccess?.(result);
+        return result;
       } catch (reason) {
         if (operation.current === id)
           setError(
@@ -322,13 +325,15 @@ function Workbench() {
 
   async function generate() {
     if (!settings || !analysisFresh) return;
-    const result = await run('generate', '正在生成词云…', () =>
-      unwrap(window.wordkeep.generate(settings, mask)),
+    await run(
+      'generate',
+      '正在生成词云…',
+      () => unwrap(window.wordkeep.generate(settings, mask)),
+      (result) => {
+        setCloud({ value: result, signature: cloudSignature });
+        setNotice('词云已生成');
+      },
     );
-    if (result) {
-      setCloud({ value: result, signature: cloudSignature });
-      setNotice('词云已生成');
-    }
   }
   async function chooseFont() {
     const result = await run('font', '正在选择字体…', () =>
@@ -915,7 +920,9 @@ function Workbench() {
         </main>
         <footer className="status-bar">
           <div className="status-content" role="status" aria-live="polite">
-            {(busy || preparing) && (
+            {(preparing ||
+              (busy &&
+                (busy.kind !== 'generate' || resultView !== 'cloud'))) && (
               <progress
                 aria-label={status}
                 max={progress?.total}

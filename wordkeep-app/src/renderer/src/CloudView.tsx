@@ -80,12 +80,14 @@ export function CloudView({
   const [sample, setSample] = useState<{
     mask: MaskImage;
     font: string;
-    png: string;
+    png: string | null;
   } | null>(null);
   const previewWork = useRef(Promise.resolve());
   const { font_path: font, colormap } = settings;
+  const textMaskApplied = mask?.kind === 'text';
+  const previewImage = mask && stale ? null : image;
   useEffect(() => {
-    if (!mask || image) {
+    if (!mask || previewImage) {
       setSample(null);
       return;
     }
@@ -96,31 +98,41 @@ export function CloudView({
         const png = await unwrap(
           window.wordkeep.previewMask(mask.base64, font, colormap),
         );
-        if (current) setSample(png ? { mask, font, png } : null);
+        if (current) setSample({ mask, font, png });
       } catch {
-        if (current) setSample(null);
+        if (current) setSample({ mask, font, png: null });
       }
     });
     return () => {
       current = false;
     };
-  }, [mask, image, font, colormap]);
+  }, [mask, previewImage, font, colormap]);
 
   const canvasWidth = mask?.width ?? settings.width;
   const canvasHeight = mask?.height ?? settings.height;
-  const textMaskApplied = mask?.kind === 'text';
   const error = settingsError(settings);
   const outputWidth = Math.floor(canvasWidth * settings.scale);
   const outputHeight = Math.floor(canvasHeight * settings.scale);
-  const visibleSample =
+  const currentSample =
     sample && sample.mask === mask && sample.font === font ? sample : null;
-  const previewSource = image
-    ? `data:image/png;base64,${image.png_base64}`
-    : visibleSample
-      ? `data:image/png;base64,${visibleSample.png}`
-      : mask && `data:${mask.mimeType};base64,${mask.base64}`;
-  const previewWidth = image?.width ?? mask?.width;
-  const previewHeight = image?.height ?? mask?.height;
+  const previewPending = mask !== null && !previewImage && !currentSample;
+  const previewSource =
+    generating || previewPending
+      ? null
+      : previewImage
+        ? `data:image/png;base64,${previewImage.png_base64}`
+        : currentSample?.png
+          ? `data:image/png;base64,${currentSample.png}`
+          : mask && `data:${mask.mimeType};base64,${mask.base64}`;
+  const previewTitle = generating
+    ? '正在生成词云'
+    : previewPending || (!previewImage && currentSample?.png)
+      ? '配色示例'
+      : !previewImage && previewSource
+        ? '蒙版预览'
+        : '词云预览';
+  const previewWidth = previewImage?.width ?? mask?.width;
+  const previewHeight = previewImage?.height ?? mask?.height;
   const numeric = (
     key: 'width' | 'height' | 'max_words' | 'scale',
     value: number,
@@ -150,7 +162,7 @@ export function CloudView({
         first={
           <div className="preview-pane">
             <div className="view-toolbar preview-toolbar">
-              <h1>词云预览</h1>
+              <h1 aria-live="polite">{previewTitle}</h1>
               <label htmlFor="cloud-zoom">
                 <span className="sr-only">预览缩放</span>
                 <ComboField
@@ -169,12 +181,12 @@ export function CloudView({
             >
               {previewSource ? (
                 <img
-                  className={image && stale ? 'stale-image' : undefined}
+                  className={previewImage && stale ? 'stale-image' : undefined}
                   src={previewSource}
                   alt={
-                    image
+                    previewImage
                       ? '根据博文词频生成的词云'
-                      : visibleSample
+                      : currentSample?.png
                         ? '蒙版填充示例'
                         : '词云蒙版预览'
                   }
@@ -186,18 +198,27 @@ export function CloudView({
                 />
               ) : (
                 <div className="empty-canvas">
-                  {!generating && <p>暂无词云</p>}
+                  {generating ? (
+                    <progress
+                      className="cloud-stage-progress"
+                      aria-label="正在生成词云…"
+                    />
+                  ) : (
+                    <p role="status">
+                      {previewPending ? '正在准备配色预览…' : '暂无词云'}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
             {previewSource && (
               <div className="preview-caption">
                 <span>
-                  {image
-                    ? `${stale ? '预览待更新 · ' : ''}${image.rendered_words.length.toLocaleString()} 个词`
-                    : visibleSample
-                      ? '蒙版填充示例'
-                      : '蒙版预览'}
+                  {previewImage
+                    ? `${stale ? '预览待更新 · ' : ''}${previewImage.rendered_words.length.toLocaleString()} 个词`
+                    : currentSample?.png
+                      ? '使用样例词'
+                      : null}
                 </span>
                 <span>
                   {previewWidth} × {previewHeight} px

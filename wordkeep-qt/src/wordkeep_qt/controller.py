@@ -292,7 +292,7 @@ class Workbench(QObject):
 
     @Property("QVariantMap", notify=cloudChanged)
     def cloud(self) -> dict:
-        options, output = self.options, self.output
+        options, output = self.options, self._preview_output()
         mask = options.mask
         mask_image = ""
         if mask is not None:
@@ -329,11 +329,19 @@ class Workbench(QObject):
             maskPreview=f"image://wordkeep/mask-preview/{self._sample_version}"
             if has_sample
             else "",
+            maskPreviewPending=bool(
+                sample
+                and not has_sample
+                and (
+                    self._mask_preview_job is not None or sample != self._sample_request
+                )
+            ),
             target=f"输出 {target_width} × {target_height} px",
             image=f"image://wordkeep/cloud/{self.image_version}" if output else "",
             imageWidth=output.width if output else 0,
             imageHeight=output.height if output else 0,
             wordCount=len(output.rendered_words) if output else 0,
+            hasOutput=self.output is not None,
             stale=bool(output) and not fresh,
             ready=has_terms and bool(options.font),
             exportable=fresh,
@@ -355,9 +363,18 @@ class Workbench(QObject):
         )
 
     def _sample_spec(self) -> tuple[int, str, str] | None:
-        if self.options.mask is None or self.output is not None:
+        if self.options.mask is None or self._preview_output() is not None:
             return None
         return self._mask_version, self.options.font, self.options.colormap
+
+    def _preview_output(self) -> WordCloudResult | None:
+        if (
+            self.output is not None
+            and self.options.mask is not None
+            and not self._cloud_fresh()
+        ):
+            return None
+        return self.output
 
     @Slot()
     def _schedule_mask_preview(self) -> None:

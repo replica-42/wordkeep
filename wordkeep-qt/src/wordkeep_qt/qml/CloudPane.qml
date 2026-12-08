@@ -7,7 +7,8 @@ PaneSplit {
     id: pane
     readonly property var work: api.state
     readonly property var cloud: api.cloud
-    readonly property string previewSource: cloud.image || cloud.maskPreview || cloud.maskImage
+    readonly property bool generating: work.job === "generate"
+    readonly property string previewSource: generating ? "" : cloud.image || cloud.maskPreview || (cloud.maskPreviewPending ? "" : cloud.maskImage)
     readonly property int previewWidth: cloud.image ? cloud.imageWidth : cloud.maskImage ? cloud.width : 0
     readonly property int previewHeight: cloud.image ? cloud.imageHeight : cloud.maskImage ? cloud.height : 0
     signal createTextMask()
@@ -56,8 +57,19 @@ PaneSplit {
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.toolbarHeight
             Label {
+                objectName: "cloudPreviewTitle"
                 Layout.fillWidth: true
-                text: "词云预览"
+                text: {
+                    if (pane.generating)
+                        return "正在生成词云";
+                    if (!pane.cloud.image) {
+                        if (pane.cloud.maskPreview || pane.cloud.maskPreviewPending)
+                            return "配色示例";
+                        if (pane.previewSource)
+                            return "蒙版预览";
+                    }
+                    return "词云预览";
+                }
                 font.pixelSize: Theme.titleSize
                 font.bold: true
                 color: Theme.green
@@ -106,12 +118,26 @@ PaneSplit {
                     Accessible.name: pane.cloud.image ? "根据博文词频生成的词云" : pane.cloud.maskPreview ? "蒙版填充示例" : "词云蒙版预览"
                 }
             }
-            Label {
+            Column {
                 anchors.centerIn: parent
-                visible: !pane.previewSource && pane.work.job !== "generate"
-                text: "暂无词云"
-                color: Theme.muted
-                font.pixelSize: Theme.metaSize
+                visible: !pane.previewSource
+                spacing: 8
+                Label {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: !pane.generating
+                    text: pane.cloud.maskPreviewPending ? "正在准备配色预览…" : "暂无词云"
+                    color: Theme.muted
+                    font.pixelSize: Theme.metaSize
+                }
+                ProgressBar {
+                    objectName: "cloudGenerationProgress"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.max(0, Math.min(180, stage.width - 32))
+                    visible: pane.generating
+                    indeterminate: true
+                    palette.highlight: Theme.green
+                    Accessible.name: "正在生成词云…"
+                }
             }
         }
         RowLayout {
@@ -120,7 +146,7 @@ PaneSplit {
             visible: !!pane.previewSource
             Label {
                 Layout.fillWidth: true
-                text: pane.cloud.image ? (pane.cloud.stale ? "预览待更新 · " : "") + pane.cloud.wordCount + " 个词" : pane.cloud.maskPreview ? "蒙版填充示例" : "蒙版预览"
+                text: pane.cloud.image ? (pane.cloud.stale ? "预览待更新 · " : "") + pane.cloud.wordCount + " 个词" : pane.cloud.maskPreview ? "使用样例词" : ""
                 font.pixelSize: Theme.metaSize
                 color: Theme.muted
             }
@@ -409,7 +435,7 @@ PaneSplit {
                 objectName: "generateCloud"
                 primary: true
                 enabled: !pane.work.busy && pane.cloud.ready
-                text: pane.work.job === "generate" ? "正在生成…" : pane.cloud.image ? "重新生成" : "生成词云"
+                text: pane.work.job === "generate" ? "正在生成…" : pane.cloud.hasOutput ? "重新生成" : "生成词云"
                 onClicked: pane.api.generate()
             }
             ActionButton {

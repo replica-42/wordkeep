@@ -216,7 +216,7 @@ class QmlTest(TestCase):
                 self.assertNotEqual(strip_colors(), ocean)
                 self.assertIsNone(workbench.output)
 
-    def test_mask_sample_updates_without_replacing_original_mask(self) -> None:
+    def test_image_mask_preview_replaces_an_old_cloud_until_generation(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
             mask = root / "mask.png"
@@ -225,6 +225,18 @@ class QmlTest(TestCase):
             self.assertTrue(image.save(str(mask)))
             raw = mask.read_bytes()
             with self.open_window(Preferences(root / "profile")) as (workbench, window):
+                matplotlib = find_spec("matplotlib")
+                font = (
+                    Path(matplotlib.origin).parent
+                    / "mpl-data/fonts/ttf/DejaVuSans-Bold.ttf"
+                )
+                workbench.options.font = str(font)
+                workbench.details.analysis = AnalysisResult(
+                    (Term("i", 5, 1, frozenset(), ()),), 1, 1
+                )
+                workbench.analysis_bounds = workbench.bounds
+                workbench.output_spec = (workbench.options.config(), None)
+                workbench._set_output(WordCloudResult(raw, 40, 30, ("old",)))
 
                 def wait_for_preview() -> str:
                     deadline = monotonic() + 5
@@ -251,8 +263,22 @@ class QmlTest(TestCase):
                     self.assertEqual(canvas.property("source").toString(), changed)
                     self.assertFalse(workbench.cloud["exportable"])
                     self.assertEqual(workbench.options.mask.read_bytes(), raw)
-                    workbench.removeMask()
+                    workbench.generate()
                     self.assertTrue(canvas.property("source").isEmpty())
+                    progress = window.findChild(QObject, "cloudGenerationProgress")
+                    self.assertTrue(progress.property("visible"))
+                    deadline = monotonic() + 5
+                    while workbench.job and monotonic() < deadline:
+                        self.app.processEvents()
+                        sleep(0.01)
+                    self.assertIsNone(workbench.job)
+                    self.assertTrue(
+                        canvas.property("source")
+                        .toString()
+                        .startswith("image://wordkeep/cloud/")
+                    )
+                    self.assertTrue(workbench.cloud["exportable"])
+                    self.assertFalse(progress.property("visible"))
 
     def test_text_mask_preview_applies_png_from_memory(self) -> None:
         with TemporaryDirectory() as directory:
@@ -302,7 +328,31 @@ class QmlTest(TestCase):
                 )
                 self.assertTrue(ready.evaluate()[0])
                 self.assertIsNone(workbench.options.mask)
-                click("applyTextMask")
+                workbench.options.font = str(font)
+                workbench.details.analysis = AnalysisResult(
+                    (Term("i", 5, 1, frozenset(), ()),), 1, 1
+                )
+                workbench.analysis_bounds = workbench.bounds
+                old_png = workbench._text_mask.png
+                workbench.output_spec = (workbench.options.config(), None)
+                workbench._set_output(WordCloudResult(old_png, 420, 380, ("old",)))
+                canvas = window.findChild(QObject, "cloudPreview")
+                self.assertTrue(
+                    canvas.property("source")
+                    .toString()
+                    .startswith("image://wordkeep/cloud/")
+                )
+                with patch.object(
+                    workbench._mask_preview, "render", return_value=old_png
+                ) as preview:
+                    click("applyTextMask")
+                    self.assertFalse(workbench.cloud["image"])
+                    deadline = monotonic() + 5
+                    while workbench._mask_preview_job and monotonic() < deadline:
+                        self.app.processEvents()
+                        sleep(0.01)
+                    self.assertIsNone(workbench._mask_preview_job)
+                    preview.assert_called_once()
                 self.assertEqual(workbench.options.canvas(), (420, 380))
                 self.assertEqual(
                     window.findChild(QObject, "chooseMaskImage").property("text"),
@@ -316,11 +366,10 @@ class QmlTest(TestCase):
                 self.assertTrue(settings["bold"] and settings["italic"])
                 png = workbench.options.mask.read_bytes()
                 self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
-                canvas = window.findChild(QObject, "cloudPreview")
                 self.assertTrue(
                     canvas.property("source")
                     .toString()
-                    .startswith("image://wordkeep/mask/")
+                    .startswith("image://wordkeep/mask-preview/")
                 )
                 canvas_ready = QQmlExpression(
                     QQmlEngine.contextForObject(canvas),
@@ -332,17 +381,28 @@ class QmlTest(TestCase):
                 self.assertFalse(tuple(profile.rglob("*.png")))
                 zip_button = window.findChild(QObject, "exportGlyphZip")
                 self.assertFalse(zip_button.property("enabled"))
-                workbench.setCloud("font", str(font))
-                workbench.details.analysis = AnalysisResult(
-                    (Term("i", 5, 1, frozenset(), ()),), 1, 1
+                generation_progress = window.findChild(
+                    QObject, "cloudGenerationProgress"
                 )
-                workbench.analysis_bounds = workbench.bounds
+                preview_title = window.findChild(QObject, "cloudPreviewTitle")
+                self.assertEqual(preview_title.property("text"), "配色示例")
                 workbench.generate()
+                self.assertEqual(preview_title.property("text"), "正在生成词云")
+                self.assertTrue(canvas.property("source").isEmpty())
+                self.assertTrue(generation_progress.property("visible"))
+                self.assertTrue(generation_progress.property("indeterminate"))
                 deadline = monotonic() + 5
                 while workbench.job and monotonic() < deadline:
                     self.app.processEvents()
                     sleep(0.01)
                 self.assertTrue(zip_button.property("enabled"))
+                self.assertFalse(generation_progress.property("visible"))
+                self.assertEqual(preview_title.property("text"), "词云预览")
+                self.assertTrue(
+                    canvas.property("source")
+                    .toString()
+                    .startswith("image://wordkeep/cloud/")
+                )
                 png_path = profile / "原词云.png"
                 self.assertTrue(
                     workbench.exportPng(QUrl.fromLocalFile(str(png_path)), False)
@@ -377,10 +437,18 @@ class QmlTest(TestCase):
                 file = profile / "导入 蒙版.png"
                 file.write_bytes(png)
                 workbench.chooseMask(QUrl.fromLocalFile(str(file)))
+                deadline = monotonic() + 5
+                while workbench._mask_preview_job and monotonic() < deadline:
+                    self.app.processEvents()
+                    sleep(0.01)
                 self.app.processEvents()
                 self.assertEqual(workbench.options.config().background_color, "white")
                 self.assertEqual(Path(canvas.property("source").toLocalFile()), file)
                 self.assertTrue(canvas_ready.evaluate()[0])
+                workbench.output_spec = (
+                    workbench.options.config(),
+                    workbench.options.mask,
+                )
                 workbench._set_output(WordCloudResult(png, 420, 380, ("WORDKEEP",)))
                 self.assertTrue(
                     canvas.property("source")

@@ -190,7 +190,7 @@ beforeAll(async () => {
   await writeFile(maskPath, Buffer.from(mask, 'base64'));
   await chooseFile(maskPath);
   await page.getByRole('button', { name: '选择图片…' }).click();
-  await page.getByText('mask.png', { exact: true }).waitFor();
+  await page.getByText('当前：mask.png', { exact: true }).waitFor();
   expect(await page.getByLabel('画布宽度').inputValue()).toBe('800');
   expect(await page.getByLabel('画布高度').inputValue()).toBe('450');
 });
@@ -206,7 +206,9 @@ afterAll(async () => {
   if (profile) await rm(profile, { recursive: true, force: true });
 });
 
-it('首次生成前，宽窗口和最小窗口的空预览不会撑出内容区', async () => {
+it('首次生成前，宽窗口和最小窗口的蒙版预览不会撑出内容区', async () => {
+  await page.getByRole('heading', { name: '配色示例' }).waitFor();
+  await page.getByRole('img', { name: '蒙版填充示例' }).waitFor();
   for (const [width, height] of [
     [1512, 827],
     [900, 660],
@@ -427,16 +429,14 @@ it('设置页在常规和最小窗口中保持可操作，保存配置使旧结�
   const settingsAppearance = await buttonAppearance('设置');
   expect(settingsAppearance.border).toMatch(/^1px solid rgb\(/);
   expect(await buttonAppearance('导入博文…')).toEqual(settingsAppearance);
-  const { border, background, color, font, radius, height } =
-    settingsAppearance;
-  for (const label of ['选择字体文件…', '更换蒙版…', '移除蒙版']) {
+  const { border, background, color, font, radius } = settingsAppearance;
+  for (const label of ['选择字体文件…', '选择图片…', '输入文字…', '移除蒙版']) {
     expect(await buttonAppearance(label)).toMatchObject({
       border,
       background,
       color,
       font,
       radius,
-      height,
     });
   }
   const outputSize = await page

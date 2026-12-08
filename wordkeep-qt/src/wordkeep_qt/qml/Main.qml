@@ -185,7 +185,7 @@ ApplicationWindow {
                 ProgressBar {
                     objectName: "workProgress"
                     Layout.preferredWidth: 80
-                    visible: root.work.busy
+                    visible: root.work.busy && (root.work.job !== "generate" || root.work.resultIndex !== 0)
                     indeterminate: root.work.analysisProgress < 0
                     value: Math.max(0, root.work.analysisProgress)
                     Accessible.name: root.work.status
