@@ -11,81 +11,19 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
-    if: ${{ !inputs.macos_qt_release_tag }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            target: mac
-          - runner: windows-2025
-            target: win
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '26.13.1'
-          package-manager-cache: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: '0.13.8'
-      - name: Install release tools
-        run: npx --yes npm@12.2.2 ci
-      - name: Install frontend dependencies
-        working-directory: wordkeep-app
-        run: npx --yes npm@12.2.2 ci
-      - name: Set application version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: >-
-          npx --yes npm@12.2.2 --prefix wordkeep-app version "${RELEASE_TAG#v}"
-          --no-git-tag-version --allow-same-version --ignore-scripts
-      - name: Check build stage reuse and cleanup
-        run: npx --yes npm@12.2.2 run test:build
-      - name: Build installer
-        run: npx --yes npm@12.2.2 run dist:${{ matrix.target }}
-        env:
-          CSC_LINK: ${{ matrix.target == 'mac' && secrets.CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ matrix.target == 'mac' && secrets.CSC_KEY_PASSWORD || '' }}
-          WIN_CSC_LINK: ${{ matrix.target == 'win' && secrets.WIN_CSC_LINK || '' }}
-          WIN_CSC_KEY_PASSWORD: ${{ matrix.target == 'win' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
-          WORDKEEP_CODESIGN_IDENTITY: ${{ matrix.target == 'mac' && secrets.WORDKEEP_CODESIGN_IDENTITY || '' }}
-          APPLE_ID: ${{ matrix.target == 'mac' && secrets.APPLE_ID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.target == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ matrix.target == 'mac' && secrets.APPLE_TEAM_ID || '' }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wordkeep-app-${{ matrix.target }}
-          path: |
-            release/*.dmg
-            release/*.exe
-          if-no-files-found: error
   build-qt:
     if: ${{ !inputs.macos_qt_release_tag }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '26.13.1'
-          package-manager-cache: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: '0.13.8'
-      - name: Install release tools
-        run: npx --yes npm@12.2.2 ci
-      - name: Set application version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: >-
-          npx --yes npm@12.2.2 --prefix wordkeep-app version "${RELEASE_TAG#v}"
-          --no-git-tag-version --allow-same-version --ignore-scripts
+      - name: Install NSIS
+        run: |
+          choco install nsis --yes --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Join-Path ${env:ProgramFiles(x86)} NSIS >> $env:GITHUB_PATH
       - name: Install Qt build environment
         working-directory: wordkeep-qt
         run: uv sync --locked --group packaging
@@ -94,10 +32,34 @@ jobs:
         run: uv run --no-sync python -m unittest discover -s tests
       - name: Build Qt installer
         working-directory: wordkeep-qt
+        shell: bash
         env:
+          RELEASE_TAG: ${{ (github.ref_type == 'tag' && github.ref_name) || '' }}
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        run: uv run --no-sync python packaging/package.py dist
+        run: |
+          if [[ -n "$RELEASE_TAG" ]]; then
+            uv run --no-sync python packaging/package.py dist --version "${RELEASE_TAG#v}"
+          else
+            uv run --no-sync python packaging/package.py dist
+          fi
+      - name: Test installer upgrade
+        working-directory: wordkeep-qt
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem dist/installer/wordkeep-qt-*-win-x64.exe).FullName
+          $destination = Join-Path $env:RUNNER_TEMP 'Wordkeep install test'
+          $profile = Join-Path $env:APPDATA Wordkeep
+          $marker = Join-Path $profile installer-smoke-test.txt
+          $first = Start-Process -FilePath $installer -ArgumentList "/S /D=$destination" -PassThru -Wait
+          if ($first.ExitCode -or !(Test-Path "$destination/wordkeep-app.exe")) { throw 'Install failed' }
+          New-Item -ItemType Directory -Path $profile -Force | Out-Null
+          Set-Content -LiteralPath $marker -Value 'Preserve across upgrades'
+          $second = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru -Wait
+          if ($second.ExitCode -or !(Test-Path $marker) -or !(Test-Path "$destination/wordkeep-app.exe")) { throw 'Upgrade failed' }
+          $uninstaller = (Get-ChildItem -LiteralPath $destination -Filter 'Uninstall *.exe').FullName
+          $removed = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait
+          if ($removed.ExitCode -or (Test-Path $marker) -or (Test-Path "$destination/wordkeep-app.exe")) { throw 'Uninstall failed' }
       - uses: actions/upload-artifact@v7
         with:
           name: wordkeep-qt-win
@@ -116,21 +78,24 @@ jobs:
           git check-ref-format "refs/tags/$RELEASE_TAG"
           git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
           git diff --exit-code FETCH_HEAD HEAD -- wordkeep-qt/src wordkeep-qt/pyproject.toml wordkeep-qt/uv.lock \
-            wordkeep-qt/packaging/entry.py wordkeep-qt/packaging/wordkeep.spec wordkeep-app/resources \
-            wordkeep-backend ':(exclude)wordkeep-backend/tests'
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '26.13.1'
-          package-manager-cache: false
+            wordkeep-qt/packaging/entry.py wordkeep-qt/packaging/licenses \
+            wordkeep-backend ':(exclude)wordkeep-backend/tests' ':(exclude)wordkeep-backend/README.md' \
+            ':(exclude)wordkeep-backend/src/wordkeep_backend/interfaces'
+          icon=wordkeep-qt/packaging/icons/icon.icns
+          published_icon=$(git rev-parse --verify "FETCH_HEAD:$icon" 2>/dev/null ||
+            git rev-parse --verify FETCH_HEAD:wordkeep-app/resources/icon.icns)
+          test "$published_icon" = "$(git rev-parse "HEAD:$icon")"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: '0.13.8'
-      - name: Install release tools
-        run: npx --yes npm@12.2.2 ci
       - name: Install Qt build environment
         working-directory: wordkeep-qt
         run: uv sync --locked --group packaging
+      - name: Test Qt and shared profile
+        working-directory: wordkeep-qt
+        run: uv run --no-sync python -m unittest discover -s tests
       - name: Build Qt DMG
+        working-directory: wordkeep-qt
         shell: bash
         env:
           RELEASE_TAG: ${{ inputs.macos_qt_release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
@@ -142,9 +107,9 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [[ -n "$RELEASE_TAG" ]]; then
-            node wordkeep-qt/packaging/dist.cjs --version "${RELEASE_TAG#v}"
+            uv run --no-sync python packaging/package.py dist --version "${RELEASE_TAG#v}"
           else
-            node wordkeep-qt/packaging/dist.cjs
+            uv run --no-sync python packaging/package.py dist
           fi
       - uses: actions/upload-artifact@v7
         with:
@@ -156,8 +121,8 @@ jobs:
       !cancelled() && needs.build-qt-macos.result == 'success' &&
       (inputs.macos_qt_release_tag ||
        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
-        needs.build.result == 'success' && needs.build-qt.result == 'success'))
-    needs: [build, build-qt, build-qt-macos]
+        needs.build-qt.result == 'success'))
+    needs: [build-qt, build-qt-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -168,7 +133,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          pattern: wordkeep-*-*
+          pattern: wordkeep-qt-*
           path: release
           merge-multiple: true
       - name: Publish installers

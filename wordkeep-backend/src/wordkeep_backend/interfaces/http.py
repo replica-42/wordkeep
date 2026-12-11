@@ -1,4 +1,4 @@
-"""Authenticated loopback HTTP transport for the Electron-owned worker."""
+"""Authenticated loopback HTTP transport for the backend worker."""
 
 import asyncio
 import hmac

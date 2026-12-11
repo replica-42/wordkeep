@@ -1,10 +1,10 @@
 # 拾言 · Wordkeep 使用指南
 
-用拾言把博文做成词云，也可以按年查看发博节奏、年度关键词，并导出分享卡。下面的截图取自 macOS 上的 Electron 开发版，使用虚构博文。Qt 版的操作流程相同。
+用拾言把博文做成词云，也可以按年查看发博节奏、年度关键词，并导出分享卡。下文的 Qt 界面截图使用虚构博文。
 
 ## 安装与打开
 
-在 [Wordkeep Releases](https://github.com/replica-42/wordkeep/releases) 下载适合当前系统的安装包。macOS 打开 `.dmg` 后将拾言拖入「应用程序」，Windows 运行安装程序。Electron 和 Qt 是同一应用的两个桌面版本，任选一种即可。
+在 Wordkeep Releases 下载以 `wordkeep-qt-` 开头的安装包。macOS 打开 `.dmg` 后将拾言拖入「应用程序」，Windows 运行 `.exe` 安装程序。[Wordkeep Releases](https://github.com/replica-42/wordkeep/releases)
 
 ## 1. 导入博文并分析词频
 
