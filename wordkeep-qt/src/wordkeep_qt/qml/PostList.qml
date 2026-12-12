@@ -56,7 +56,7 @@ ColumnLayout {
                 color: Theme.ink
                 selectionColor: Theme.green
                 selectedTextColor: Theme.paper
-                font.pixelSize: panel.reading ? 16 : 14
+                font.pixelSize: panel.reading ? Theme.readingSize : Theme.bodySize
                 font.family: panel.api.readingFamily
                 textFormat: TextEdit.RichText
                 wrapMode: TextEdit.Wrap

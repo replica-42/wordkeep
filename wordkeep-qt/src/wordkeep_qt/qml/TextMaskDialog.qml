@@ -22,12 +22,12 @@ Dialog {
     height: parent ? Math.min(implicitHeight, parent.height - 32) : implicitHeight
     closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape
     Overlay.modal: Rectangle {
-        color: "#60152b21"
+        color: Theme.modalScrim
     }
     background: Rectangle {
         color: Theme.surface
         border.color: Theme.line
-        radius: 4
+        radius: Theme.controlRadius
     }
 
     function showMask() {
@@ -100,7 +100,7 @@ Dialog {
                 background: Rectangle {
                     color: Theme.paper
                     border.color: textInput.activeFocus ? Theme.green : textInput.enabled ? Theme.border : Theme.line
-                    radius: 4
+                    radius: Theme.controlRadius
                 }
             }
         }

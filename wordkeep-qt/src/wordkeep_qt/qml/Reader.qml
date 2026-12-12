@@ -38,7 +38,7 @@ ColumnLayout {
             textFormat: Text.PlainText
             color: Theme.green
             font.family: reader.api.readingFamily
-            font.pixelSize: 24
+            font.pixelSize: Theme.readingTitleSize
             font.bold: true
             elide: Text.ElideRight
         }

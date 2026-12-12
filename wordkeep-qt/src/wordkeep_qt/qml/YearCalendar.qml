@@ -87,13 +87,13 @@ Flickable {
             contentItem: Label {
                 text: month.text
                 leftPadding: 2
-                color: month.selected ? Theme.green : month.enabled ? Theme.muted : "#a2b1a9"
+                color: month.selected ? Theme.green : month.enabled ? Theme.muted : Theme.monthDisabled
                 font.bold: month.selected
                 font.pixelSize: 11
                 verticalAlignment: Text.AlignVCenter
             }
             background: Rectangle {
-                radius: 4
+                radius: Theme.controlRadius
                 color: month.selected || month.hovered ? Theme.selection : "transparent"
                 border.color: month.visualFocus ? Theme.green : "transparent"
             }

@@ -59,7 +59,7 @@ Item {
                 Layout.bottomMargin: 14
                 text: "发博节奏"
                 font.family: pane.api.readingFamily
-                font.pixelSize: 23
+                font.pixelSize: Theme.annualSectionSize
                 font.bold: true
                 color: Theme.green
             }
@@ -114,7 +114,7 @@ Item {
                 text: "年度关键词"
                 color: Theme.green
                 font.family: pane.api.readingFamily
-                font.pixelSize: 23
+                font.pixelSize: Theme.annualSectionSize
                 font.bold: true
             }
             Label {

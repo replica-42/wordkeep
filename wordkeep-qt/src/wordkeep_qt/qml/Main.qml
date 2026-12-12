@@ -56,7 +56,7 @@ ApplicationWindow {
                 implicitHeight: Math.max(40, errorRow.implicitHeight + 8)
                 visible: root.work.error !== ""
                 color: Theme.errorSurface
-                border.color: "#bb8078"
+                border.color: Theme.errorBorder
                 RowLayout {
                     id: errorRow
                     anchors.fill: parent
@@ -259,7 +259,7 @@ ApplicationWindow {
             border.color: Theme.green
             border.width: 2
             radius: 8
-            color: "#f0f4f8f3"
+            color: Theme.dropOverlay
             Label {
                 anchors.centerIn: parent
                 text: "松开以导入博文"

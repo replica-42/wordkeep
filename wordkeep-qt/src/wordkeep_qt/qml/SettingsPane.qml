@@ -188,13 +188,13 @@ ColumnLayout {
                             selectionColor: Theme.selection
                             selectedTextColor: Theme.ink
                             padding: 8
-                            font.pixelSize: 14
+                            font.pixelSize: Theme.bodySize
                             onTextChanged: {
                                 if (activeFocus && pane.settings.draft.text !== undefined && text !== pane.settings.draft.text)
                                     pane.session.edit("text", text);
                             }
                             background: Rectangle {
-                                radius: 4
+                                radius: Theme.controlRadius
                                 color: Theme.paper
                                 border.color: Theme.line
                             }

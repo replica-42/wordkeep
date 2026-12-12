@@ -21,11 +21,23 @@ QtObject {
     readonly property color faint: "#e3e9e3"
     readonly property color warm: "#92522d"
 
+    readonly property color errorBorder: "#bb8078"
+    readonly property color modalScrim: "#60152b21"
+    readonly property color dropOverlay: "#f0f4f8f3"
+    readonly property color menuShadow: "#0c163827"
+    readonly property color hourBar: "#7b9581"
+    readonly property color hourEmpty: "#b7c7bd"
+    readonly property color monthDisabled: "#a2b1a9"
+
     readonly property int toolbarHeight: 44
     readonly property int controlHeight: 32
     readonly property int controlRadius: 4
     readonly property int metaSize: 12
     readonly property int textSize: 13
+    readonly property int bodySize: 14
     readonly property int sectionSize: 16
+    readonly property int readingSize: 16
+    readonly property int readingTitleSize: 24
+    readonly property int annualSectionSize: 23
     readonly property int titleSize: 20
 }

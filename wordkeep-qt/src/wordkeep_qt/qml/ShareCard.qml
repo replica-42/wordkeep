@@ -17,7 +17,7 @@ Dialog {
     width: Math.min(980, parent.width - 48)
     height: Math.min(790, parent.height - 48)
     closePolicy: Popup.CloseOnEscape
-    Overlay.modal: Rectangle { color: "#60152b21" }
+    Overlay.modal: Rectangle { color: Theme.modalScrim }
     background: Rectangle { color: Theme.surface; border.color: Theme.line; radius: 6 }
 
     function showCard() {
@@ -156,7 +156,7 @@ Dialog {
                         color: Theme.ink
                         selectionColor: Theme.green
                         selectedTextColor: Theme.paper
-                        background: Rectangle { color: Theme.paper; radius: 4 }
+                        background: Rectangle { color: Theme.paper; radius: Theme.controlRadius }
                     }
                 }
                 RowLayout {

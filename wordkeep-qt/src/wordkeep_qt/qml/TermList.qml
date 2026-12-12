@@ -398,7 +398,7 @@ PaneSplit {
                     padding: 0
                     color: Theme.ink
                     font.family: panel.api.readingFamily
-                    font.pixelSize: 14
+                    font.pixelSize: Theme.bodySize
                     background: Item {}
                 }
             }

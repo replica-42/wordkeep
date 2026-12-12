@@ -15,7 +15,7 @@ Menu {
             anchors.topMargin: 1
             anchors.bottomMargin: -5
             radius: 11
-            color: "#0c163827"
+            color: Theme.menuShadow
         }
         Rectangle {
             anchors.fill: parent

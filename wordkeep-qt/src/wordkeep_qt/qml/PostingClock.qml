@@ -105,7 +105,7 @@ Item {
                     width: clock.diameter * 0.025
                     height: clock.diameter * (0.016 + 0.10 * hour.modelData / Math.max(1, clock.chart.hours[clock.chart.peak] ?? 1))
                     radius: 3
-                    color: target.hovered || target.visualFocus || clock.currentHour === hour.index ? Theme.green : hour.modelData ? "#7b9581" : "#b7c7bd"
+                    color: target.hovered || target.visualFocus || clock.currentHour === hour.index ? Theme.green : hour.modelData ? Theme.hourBar : Theme.hourEmpty
                 }
                 Keys.onReturnPressed: clock.api.selectPeriod("hour", String(hour.index))
             }

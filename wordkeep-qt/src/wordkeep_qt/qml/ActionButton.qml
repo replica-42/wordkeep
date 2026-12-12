@@ -27,7 +27,7 @@ Button {
     background: Rectangle {
         radius: Theme.controlRadius
         color: !control.enabled ? (control.flat ? "transparent" : Theme.disabled) : control.primary ? (control.hovered ? Theme.darkGreen : Theme.green) : control.down ? Theme.green : control.hovered || control.visualFocus ? Theme.hover : control.flat ? "transparent" : Theme.paper
-        border.color: control.visualFocus ? (control.primary ? Theme.warm : Theme.green) : control.primary || control.flat ? "transparent" : !control.enabled ? Theme.line : control.danger ? "#bb8078" : Theme.border
+        border.color: control.visualFocus ? (control.primary ? Theme.warm : Theme.green) : control.primary || control.flat ? "transparent" : !control.enabled ? Theme.line : control.danger ? Theme.errorBorder : Theme.border
         border.width: control.visualFocus ? 2 : 1
     }
 }

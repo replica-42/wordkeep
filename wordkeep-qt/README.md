@@ -75,6 +75,8 @@ Qt 在同一目录的 `settings.ini` 保存窗口尺寸，并在首次显示相�
 
 ## 界面结构
 
+界面开发、改版和验收遵循[拾言视觉语言规约](../docs/visual-language.md)。
+
 - `src/wordkeep_qt/qml/` 包含工作台、词云、年度回顾、设置、分享卡和文件对话框。共用的颜色、字号和尺寸定义在 `Theme.qml`。
 - `controller.py` 协调工作台、原文阅读和设置。QML 通过 `controller.studio` 操作词云，通过 `controller.settings` 编辑设置。
 - `posts.py` 解析博文，按记录中的本地日期和时间倒序排列。`timeline.py` 分别维护分析范围和回顾年份，年度统计由 `annual.py` 计算。

@@ -29,7 +29,7 @@ DoubleSpinBox {
     }
 
     background: Rectangle {
-        radius: 4
+        radius: Theme.controlRadius
         color: Theme.hover
         Rectangle {
             anchors.bottom: parent.bottom
