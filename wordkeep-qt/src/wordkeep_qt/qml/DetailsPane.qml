@@ -6,7 +6,6 @@ ColumnLayout {
     id: panel
     required property var api
     required property var choosePosts
-    required property var openSettings
     readonly property var work: api.state
     readonly property bool welcome: !work.filename
     readonly property real inset: welcome ? Math.max(14, width * 0.09) : 0
@@ -246,7 +245,6 @@ ColumnLayout {
                 anchors.fill: parent
                 visible: panel.work.analyzed
                 api: panel.api
-                openSettings: panel.openSettings
             }
             EmptyState {
                 visible: !panel.work.analyzed

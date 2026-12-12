@@ -65,6 +65,48 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertIsNone(self.work.job)
         self.assertEqual(self.work.error, error)
 
+    def test_batch_word_changes_are_undoable_and_reanalyze_once(self) -> None:
+        work = self.work
+        self.preferences.dictionary.write_text("回家\n", encoding="utf-8")
+        terms = tuple(
+            Term(word, 2, 1, frozenset(), ())
+            for word in ("朋友", "散步", "回家", "读书")
+        )
+        self.run_analysis.return_value = AnalysisResult(terms, 2, 2)
+        work.analyze()
+        self.finish()
+        work.edits.stage("朋友", "dictionary")
+        work.edits.toggle("散步")
+        work.edits.toggle("回家")
+        work.edits.stage("", "stopwords")
+        work.edits.remove("散步")
+        work.edits.undo()
+        self.assertEqual(len(work.edits.pending), 3)
+        self.assertEqual(self.preferences.stopwords.read_text(), "")
+        self.assertEqual(self.run_analysis.call_count, 1)
+        work.searchTerms("读")
+        work.selectTerm("读书")
+        self.run_analysis.return_value = AnalysisResult((terms[0], terms[3]), 2, 2)
+        self.assertTrue(work.applyWordEdits())
+        self.finish()
+        self.assertEqual(self.run_analysis.call_count, 2)
+        self.assertEqual(self.preferences.dictionary.read_text(), "朋友\n")
+        self.assertEqual(self.preferences.stopwords.read_text(), "散步\n回家\n")
+        self.assertFalse(work.edits.pending)
+        self.assertEqual(work.termPage["query"], "读")
+        self.assertEqual(work.termDetail["word"], "读书")
+        self.assertIn("4 → 2", work.state["changes"])
+
+    def test_conflicting_file_edit_preserves_pending_and_disk(self) -> None:
+        self.work.analyze()
+        self.finish()
+        self.work.edits.stage("朋友", "stopwords")
+        self.preferences.stopwords.write_text("散步\n", encoding="utf-8")
+        self.assertFalse(self.work.applyWordEdits())
+        self.assertIn("词表已更改", self.work.error)
+        self.assertEqual(self.preferences.stopwords.read_text(), "散步\n")
+        self.assertEqual(self.work.edits.pending, {"朋友": "stopwords"})
+
     def test_setting_save_can_reanalyze_or_leave_the_last_picture_for_comparison(
         self,
     ) -> None:

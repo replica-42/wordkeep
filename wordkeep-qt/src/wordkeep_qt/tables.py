@@ -124,7 +124,7 @@ class DetailModels:
             ],
         )
 
-    def term_page(self) -> dict:
+    def term_page(self, dictionary: frozenset[str] = frozenset()) -> dict:
         count = len(self.terms.rows)
         return dict(
             **self.terms.navigation(),
@@ -137,6 +137,7 @@ class DetailModels:
             rows=[
                 dict(
                     word=t.text,
+                    dictionary=t.text in dictionary,
                     count=f"{t.occurrences:,}",
                     docs=f"{t.document_count:,}",
                 )

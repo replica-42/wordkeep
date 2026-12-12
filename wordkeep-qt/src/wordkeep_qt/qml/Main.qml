@@ -98,7 +98,6 @@ ApplicationWindow {
                         anchors.rightMargin: 8
                         api: root.controller
                         choosePosts: () => postsFile.open()
-                        openSettings: (section, word) => root.controller.openSettings(section, word)
                     }
                     Reader {
                         anchors.fill: parent
@@ -224,7 +223,7 @@ ApplicationWindow {
         SettingsPane {
             session: root.controller.settings
             readingFamily: root.controller.readingFamily
-            canAnalyze: root.work.canAnalyze
+            canAnalyze: root.work.canAnalyze && !root.controller.edits.state.pending.length
             onSaveAndAnalyze: root.controller.saveAndAnalyze()
         }
     }

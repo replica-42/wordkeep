@@ -19,6 +19,7 @@ from .studio import CloudStudio
 from .tables import DetailModels, Page
 from .tasks import Job, TaskRunner
 from .timeline import AnnualReview, Timeline
+from .word_edits import WordEdits
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,7 @@ class Workbench(QObject):
         self.timeline = Timeline(self._workspace.get("analysis_range"))
         self.review = AnnualReview()
         self.analysis = AnalysisSession()
+        self._edits = WordEdits(self)
         self.detail_index, self.result_index = 1, 0
         self.details = DetailModels()
         self.reading: Term | None = None
@@ -106,6 +108,31 @@ class Workbench(QObject):
     @Property(QObject, constant=True)
     def settings(self) -> SettingsSession:
         return self.settings_session
+
+    @Property(QObject, constant=True)
+    def edits(self) -> WordEdits:
+        return self._edits
+
+    @Slot(result=bool)
+    def applyWordEdits(self) -> bool:
+        inputs = self.analysis.inputs
+        if (
+            self.job
+            or not inputs
+            or not self._edits.pending
+            or not self._current_analysis()
+        ):
+            return False
+        try:
+            if self.preferences.analysis() != inputs.config:
+                raise ValueError("分析设置已更新，请重新分析后再确认。")
+            self._edits.save()
+        except (OSError, ValueError) as error:
+            self.jobs.report_error(str(error))
+            return False
+        self.setResultTab(0)
+        self.analyze()
+        return True
 
     @Property(str, constant=True)
     def readingFamily(self) -> str:
@@ -168,7 +195,8 @@ class Workbench(QObject):
 
     @Property(dict, notify=termPageChanged)
     def termPage(self) -> dict:
-        return self.details.term_page()
+        inputs = self.analysis.inputs
+        return self.details.term_page(inputs.dictionary if inputs else frozenset())
 
     @Property(dict, notify=termChanged)
     def termDetail(self) -> dict:
@@ -238,6 +266,8 @@ class Workbench(QObject):
             self.filename, self.file_hint = path.name, f"{path} · {size:,} 字节"
             self.timeline.load(posts, self._workspace.get("analysis_range"))
             self.analysis.reset()
+            self._edits.inputs = None
+            self._edits.discard()
             self.details.set_result(None, ())
             self._studio.set_output(None)
             year = self._workspace.get("review_year")
@@ -462,6 +492,8 @@ class Workbench(QObject):
                     period, self.details.analysis if same else None, result
                 )
                 self.details.set_result(result, posts, preserve=same)
+                self._edits.inputs = inputs
+                self._edits.clear_selection()
                 self.detail_index = 0
                 self._studio.set_output(None, keep_previous=True)
                 self.termPageChanged.emit()

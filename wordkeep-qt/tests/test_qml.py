@@ -803,6 +803,51 @@ class QmlTest(TestCase):
                     self.assertEqual(workbench.state["selectionLabel"], "")
                     self.assertEqual(workbench.postPage["count"], 1)
 
+    def test_term_header_alignment_and_pending_divider(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "posts.jsonl"
+            path.write_text(
+                '{"created_at":"2026-04-01","text":"散步"}\n', encoding="utf-8"
+            )
+            with self.open_window(Preferences(root / "profile")) as (work, window):
+                work.openPosts(QUrl.fromLocalFile(str(path)))
+                self.finish_job(work)
+                term = Term("散步", 1, 1, frozenset(), ())
+                with patch.object(
+                    work.backend, "analyze", return_value=AnalysisResult((term,), 1, 1)
+                ):
+                    work.analyze()
+                    self.finish_job(work)
+
+                divider = window.findChild(QQuickItem, "pendingDivider")
+                self.assertFalse(divider.isVisible())
+                work.edits.stage("散步", "stopwords")
+                window.resize(window.minimumSize())
+                QTest.qWait(50)
+                self.assertTrue(divider.isVisible())
+                action = window.findChild(QQuickItem, "reviewWordEdits")
+                action_bottom = action.mapRectToScene(action.boundingRect()).bottom()
+                line = divider.mapRectToScene(divider.boundingRect())
+                self.assertGreater(line.top(), action_bottom)
+                headers = window.findChild(QQuickItem, "termHeaders")
+                buttons = [
+                    item for item in headers.childItems() if item.property("text")
+                ]
+                self.assertEqual(len(buttons), 3)
+                for header in buttons:
+                    bounds = header.mapRectToScene(header.boundingRect())
+                    self.assertGreater(bounds.top(), line.bottom())
+                    row = header.property("contentItem")
+                    for item in row.childItems():
+                        if item.isVisible():
+                            center = item.mapToScene(item.boundingRect().center())
+                            self.assertAlmostEqual(
+                                center.y(), bounds.center().y(), delta=0.5
+                            )
+                work.edits.undo()
+                self.assertFalse(divider.isVisible())
+
     def test_drop_and_read_all_matches_without_changing_analysis(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
