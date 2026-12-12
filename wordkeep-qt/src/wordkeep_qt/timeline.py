@@ -9,24 +9,18 @@ from .posts import AnalysisRange, BlogPost
 
 
 class Timeline:
-    def __init__(self, remembered: object = None) -> None:
+    def __init__(self) -> None:
         self.posts: tuple[BlogPost, ...] = ()
         self.visible: tuple[BlogPost, ...] = ()
         self.years: list[str] = []
-        self.start = remembered["from"] if isinstance(remembered, dict) else ""
-        self.end = remembered["to"] if isinstance(remembered, dict) else ""
+        self.start = self.end = ""
         self.period: AnalysisRange | None = None
         self.selection: Selection | None = None
 
-    def load(self, posts: tuple[BlogPost, ...], remembered: object) -> None:
+    def load(self, posts: tuple[BlogPost, ...]) -> None:
         self.posts = posts
         self.years = sorted({f"{p.day.year:04d}" for p in posts}, reverse=True)
-        if isinstance(remembered, dict) and any(
-            remembered["from"] <= p.day.isoformat() <= remembered["to"] for p in posts
-        ):
-            self.set_dates(remembered["from"], remembered["to"])
-        else:
-            self.show_all()
+        self.show_all()
 
     def show_all(self) -> None:
         self.set_dates(str(self.posts[-1].day), str(self.posts[0].day))

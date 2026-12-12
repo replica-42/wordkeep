@@ -20,21 +20,11 @@ def test_desktop_history_round_trip_keeps_independent_sections(tmp_path: Path):
         bold=True,
         italic=True,
     )
-    days = {"from": "2026-11-01", "to": "2026-11-20"}
-    store.save(
-        {
-            "cloud": cloud,
-            "analysis_range": days,
-            "cloud_zoom": "50",
-            "review_year": "2025",
-        }
-    )
+    store.save({"cloud": cloud, "cloud_zoom": "50"})
     reopened = WorkspaceStore(tmp_path)
     reopened.save({"text_mask": text, "mask": {"kind": "text", "settings": text}})
     assert store.read() == {
         "cloud": cloud,
-        "analysis_range": days,
-        "review_year": "2025",
         "cloud_zoom": "50",
         "text_mask": text,
         "mask": {"kind": "text", "settings": text},
@@ -46,6 +36,19 @@ def test_desktop_history_round_trip_keeps_independent_sections(tmp_path: Path):
     assert store.read()["mask"] == {"kind": "file", "path": str(tmp_path / "蒙版.png")}
     reopened.save({"mask": None})
     assert store.read()["mask"] is None
+
+
+def test_legacy_post_filters_are_ignored(tmp_path: Path):
+    store = WorkspaceStore(tmp_path)
+    store.directory.mkdir()
+    (store.directory / "analysis_range.json").write_text(
+        '{"from":"2026-03-01","to":"2026-03-31"}', encoding="utf-8"
+    )
+    (store.directory / "review_year.json").write_text('"2025"', encoding="utf-8")
+    assert store.read() == {}
+    for key in ("analysis_range", "review_year"):
+        with pytest.raises(ValueError):
+            store.save({key: None})
 
 
 def test_previous_text_mask_settings_restore_as_regular(tmp_path: Path):
@@ -72,9 +75,9 @@ def test_invalid_section_does_not_overwrite_remembered_values(tmp_path: Path):
         store.save(
             {
                 "cloud_zoom": "50",
-                "analysis_range": {"from": "2026-12-31", "to": "2026-01-01"},
+                "text_mask": {"text": 42},
             }
         )
     assert store.read() == {"cloud_zoom": "fit"}
-    (store.directory / "analysis_range.json").write_text("{", encoding="utf-8")
+    (store.directory / "text_mask.json").write_text("{", encoding="utf-8")
     assert store.read() == {"cloud_zoom": "fit"}

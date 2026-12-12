@@ -3,7 +3,6 @@
 import json
 import logging
 from collections.abc import Callable, Mapping
-from datetime import date
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -73,32 +72,9 @@ def _mask(value: object) -> dict[str, object] | None:
     raise ValueError("工作区蒙版类型无效。")
 
 
-def _range(value: object) -> dict[str, str]:
-    fields = _object(value)
-    start, end = fields.get("from"), fields.get("to")
-    if not isinstance(start, str) or not isinstance(end, str):
-        raise ValueError("分析日期必须使用 YYYY-MM-DD 格式。")
-    first, last = date.fromisoformat(start), date.fromisoformat(end)
-    if first > last:
-        raise ValueError("开始日期须早于或等于结束日期。")
-    return {"from": first.isoformat(), "to": last.isoformat()}
-
-
 def _zoom(value: object) -> str:
     if not isinstance(value, str) or value not in ("fit", "100", "50"):
         raise ValueError("词云预览缩放无效。")
-    return value
-
-
-def _review_year(value: object) -> str:
-    if not (
-        isinstance(value, str)
-        and len(value) == 4
-        and value.isascii()
-        and value.isdecimal()
-        and value != "0000"
-    ):
-        raise ValueError("回顾年份必须是四位数字。")
     return value
 
 
@@ -106,8 +82,6 @@ _SECTIONS: Mapping[str, Callable[[object], object]] = {
     "cloud": _cloud,
     "text_mask": _text_mask,
     "mask": _mask,
-    "analysis_range": _range,
-    "review_year": _review_year,
     "cloud_zoom": _zoom,
 }
 

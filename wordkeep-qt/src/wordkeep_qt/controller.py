@@ -61,7 +61,7 @@ class Workbench(QObject):
 
         self.in_settings = False
         self.filename = self.file_hint = self.document_path = ""
-        self.timeline = Timeline(self._workspace.get("analysis_range"))
+        self.timeline = Timeline()
         self.review = AnnualReview()
         self.analysis = AnalysisSession()
         self._edits = WordEdits(self)
@@ -264,17 +264,15 @@ class Workbench(QObject):
             posts, size = data
             self.document_path = str(path)
             self.filename, self.file_hint = path.name, f"{path} · {size:,} 字节"
-            self.timeline.load(posts, self._workspace.get("analysis_range"))
+            self.timeline.load(posts)
             self.analysis.reset()
             self._edits.inputs = None
             self._edits.discard()
             self.details.set_result(None, ())
             self._studio.set_output(None)
-            year = self._workspace.get("review_year")
-            years = self.timeline.years
-            self._load_review_year(int(str(year if year in years else years[0])))
+            self._load_review_year(int(self.timeline.years[0]))
             self.detail_index = 1
-            self._period_changed(remember=False)
+            self._period_changed()
             self.termPageChanged.emit()
             self.termChanged.emit()
             self.jobs.status = "文件已读取"
@@ -315,7 +313,6 @@ class Workbench(QObject):
         ):
             self._load_review_year(int(year))
             self.changed.emit()
-            self._remember(review_year=year)
             self._maybe_annual()
 
     def _load_review_year(self, year: int) -> None:
@@ -324,23 +321,14 @@ class Workbench(QObject):
         self.calendarChanged.emit()
         self.annualChanged.emit()
 
-    def _period_changed(self, *, remember: bool = True) -> None:
+    def _period_changed(self) -> None:
         self.closeReader()
         self.details.posts.replace(self.timeline.visible)
         if not self.job:
             self._post_status()
-        if remember:
-            self._remember_range()
         self.postPageChanged.emit()
         self.changed.emit()
         self._studio.cloudChanged.emit()
-
-    def _remember_range(self) -> None:
-        period = self.timeline.period
-        if period:
-            selected = {"from": str(period.start), "to": str(period.end)}
-            if selected != self._workspace.get("analysis_range"):
-                self._remember(analysis_range=selected)
 
     def _post_status(self) -> None:
         count = len(self.timeline.visible)
@@ -444,7 +432,6 @@ class Workbench(QObject):
     def analyze(self) -> None:
         if self.timeline.visible and not self.job and not self.jobs.closing:
             self.closeReader()
-            self._remember_range()
             self._analyze(self.timeline.visible, annual=False)
 
     def _maybe_annual(self) -> None:

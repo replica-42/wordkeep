@@ -107,6 +107,35 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertEqual(self.preferences.stopwords.read_text(), "散步\n")
         self.assertEqual(self.work.edits.pending, {"朋友": "stopwords"})
 
+    def test_new_import_resets_the_period_and_review_year(self) -> None:
+        work = self.work
+        work.selectPeriod("month", "3")
+        self.assertEqual(len(work.timeline.visible), 1)
+        work.analyze()
+        self.finish()
+        path = self.preferences.profile / "other.jsonl"
+        path.write_text(
+            '{"create_at":"2026-03-05","content":"春游"}\n'
+            '{"create_at":"2026-06-01","content":"海边"}\n'
+            '{"create_at":"2025-03-04","content":"去年"}\n',
+            encoding="utf-8",
+        )
+        work.openPosts(QUrl.fromLocalFile(str(path)))
+        self.finish()
+        self.assertTrue(work.state["fullFile"])
+        self.assertEqual(len(work.timeline.visible), 3)
+        self.assertIsNone(work.timeline.selection)
+        work.setReviewYear("2025")
+        work.setAnalysisYear("2026")
+        self.assertEqual(work.review.year, 2025)
+        work.openPosts(QUrl.fromLocalFile(str(path)))
+        self.finish()
+        self.assertTrue(work.state["fullFile"])
+        self.assertEqual(work.review.year, 2026)
+        workspace = self.preferences.profile / "workspace"
+        self.assertFalse((workspace / "review_year.json").exists())
+        self.assertFalse((workspace / "analysis_range.json").exists())
+
     def test_reimport_uses_saved_word_lists_and_clears_document_state(self) -> None:
         work = self.work
         self.run_analysis.return_value = AnalysisResult(

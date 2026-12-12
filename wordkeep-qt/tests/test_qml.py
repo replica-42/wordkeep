@@ -646,10 +646,10 @@ class QmlTest(TestCase):
                 self.assertIn("mask", restored.images.frames)
                 restored.openPosts(QUrl.fromLocalFile(str(posts)))
                 wait_for_workbench(restored)
-                self.assertEqual(restored.timeline.start, "2020-01-02")
+                self.assertEqual(restored.timeline.start, "2020-01-01")
                 self.assertEqual(restored.timeline.end, "2020-01-02")
                 self.assertEqual(
-                    [post.post.id for post in restored.timeline.visible], ["2"]
+                    [post.post.id for post in restored.timeline.visible], ["2", "1"]
                 )
                 self.assertFalse(tuple(preferences.profile.rglob("*.png")))
 
@@ -999,9 +999,7 @@ class QmlTest(TestCase):
                 self.assertEqual(workbench.annual["year"], 2023)
                 self.assertEqual(workbench.timeline.start, "2025-01-03")
                 self.assertEqual(workbench.timeline.end, "2025-12-31")
-                self.assertEqual(
-                    workbench.workspace_store.read()["review_year"], "2023"
-                )
+                self.assertNotIn("review_year", workbench.workspace_store.read())
 
     def test_shared_layout_and_legacy_qt_layout(self) -> None:
         with TemporaryDirectory() as directory:
