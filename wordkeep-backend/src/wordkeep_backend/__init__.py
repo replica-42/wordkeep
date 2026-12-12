@@ -20,6 +20,7 @@ from wordkeep_backend.core import (
     load_config,
     load_word_list,
     load_wordcloud_config,
+    recolor_wordcloud,
 )
 
 __all__ = [
@@ -37,6 +38,7 @@ __all__ = [
     "export_glyph_zip",
     "generate_text_mask",
     "generate_wordcloud",
+    "recolor_wordcloud",
     "list_colormaps",
     "list_system_fonts",
     "load_config",

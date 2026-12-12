@@ -7,6 +7,7 @@ from wordkeep_backend.core.cloud import (
     generate_wordcloud,
     list_colormaps,
     list_system_fonts,
+    recolor_wordcloud,
 )
 from wordkeep_backend.core.config import (
     AnalysisConfig,
@@ -38,6 +39,7 @@ __all__ = [
     "export_glyph_zip",
     "generate_text_mask",
     "generate_wordcloud",
+    "recolor_wordcloud",
     "list_colormaps",
     "list_system_fonts",
     "load_config",

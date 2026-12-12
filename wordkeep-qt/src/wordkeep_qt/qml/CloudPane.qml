@@ -74,7 +74,7 @@ PaneSplit {
                         return "正在生成词云";
                     if (!pane.cloud.image) {
                         if (pane.cloud.maskPreview || pane.cloud.maskPreviewPending)
-                            return "配色示例";
+                            return "配色示例 · 内置样例词";
                         if (pane.previewSource)
                             return "蒙版预览";
                     }
@@ -96,10 +96,12 @@ PaneSplit {
                 text: {
                     if (pane.generating)
                         return "";
+                    if (pane.work.job === "recolor")
+                        return "保留布局换色中…";
                     if (pane.cloud.image)
                         return (pane.cloud.stale ? "预览待更新 · " : "") + pane.cloud.wordCount + " 个词 · " + pane.previewWidth + " × " + pane.previewHeight + " px";
-                    if (pane.summarized && pane.cloud.mask)
-                        return (pane.width > 600 ? pane.work.scopeLabel + " · " : "") + "已分析 " + pane.work.scopeCount + " 篇 · " + pane.work.numTerms + " 个词";
+                    if (pane.cloud.maskPreview && pane.width > 640)
+                        return "用自己的词生成后可导出";
                     return "";
                 }
             }
@@ -488,7 +490,9 @@ PaneSplit {
                 objectName: "generateCloud"
                 primary: !pane.cloud.exportable
                 enabled: !pane.work.busy && pane.cloud.ready
-                text: pane.generating ? "正在生成…" : pane.cloud.exportable ? "换个布局" : pane.summarized && pane.cloud.mask && pane.width > 480 ? "用我的词生成" : pane.cloud.hasOutput ? "重新生成" : "生成词云"
+                text: pane.generating ? "正在生成…" : pane.cloud.exportable ? "换个布局"
+                    : pane.summarized && pane.cloud.mask ? (pane.width > 510 ? "用我的 " + pane.work.numTerms + " 个词生成" : "用我的词生成")
+                    : pane.cloud.hasOutput ? "重新生成" : "生成词云"
                 onClicked: pane.studio.generate()
             }
             ActionButton {

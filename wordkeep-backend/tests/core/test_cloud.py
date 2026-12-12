@@ -25,6 +25,7 @@ from wordkeep_backend import (
     generate_wordcloud,
     list_colormaps,
     list_system_fonts,
+    recolor_wordcloud,
 )
 from wordkeep_backend.core import mask_preview
 
@@ -46,6 +47,35 @@ def encode(image):
     stream = BytesIO()
     image.save(stream, format="PNG")
     return stream.getvalue()
+
+
+@pytest.mark.parametrize("masked", [True, False])
+def test_recolor_preserves_positions_and_alpha_without_placing_words(
+    config, monkeypatch, masked
+):
+    config = replace(config, background_color=None, colormap="ocean", scale=1.5)
+    mask = (
+        generate_text_mask("WK", config.font_path, 640, 360, bold=True).png
+        if masked
+        else None
+    )
+    first = generate_wordcloud(
+        {"one": 6, "two": 4, "three": 3, "four": 2}, config, mask=mask
+    )
+    monkeypatch.setattr(
+        WordCloud,
+        "generate_from_frequencies",
+        lambda *a, **kw: pytest.fail("palette changes must reuse the layout"),
+    )
+    changed = recolor_wordcloud(
+        first.layout, replace(config, colormap="plasma"), mask=mask
+    )
+    assert first.layout == changed.layout
+    assert first.rendered_words == changed.rendered_words
+    assert first.png != changed.png
+    with Image.open(BytesIO(first.png)) as a, Image.open(BytesIO(changed.png)) as b:
+        assert a.size == b.size
+        assert a.getchannel("A").tobytes() == b.getchannel("A").tobytes()
 
 
 def test_mask_sample_recolors_one_bounded_layout(font_path, monkeypatch):

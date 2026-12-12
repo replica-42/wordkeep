@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from threading import Event
 
@@ -18,6 +19,7 @@ from wordkeep_backend import (
     generate_wordcloud,
     list_colormaps,
     list_system_fonts,
+    recolor_wordcloud,
 )
 from wordkeep_backend.core.analysis import AnalysisProgressCallback
 from wordkeep_backend.core.cloud import colormap_samples
@@ -150,6 +152,7 @@ class CloudStudio(QObject):
             imageHeight=output.height if output else 0,
             wordCount=len(output.rendered_words) if output else 0,
             hasOutput=self.output is not None,
+            recoloring=self.jobs.job_kind == "recolor",
             stale=bool(output) and not fresh,
             ready=has_terms and bool(options.font),
             exportable=fresh,
@@ -170,6 +173,7 @@ class CloudStudio(QObject):
             self.output is not None
             and self.options.mask is not None
             and not self._cloud_fresh()
+            and self.jobs.job_kind != "recolor"
         ):
             return None
         return self.output
@@ -281,9 +285,41 @@ class CloudStudio(QObject):
                 value = int(value)
             elif key == "scale":
                 value = float(value)
+            if getattr(self.options, key) == value:
+                return
             setattr(self.options, key, value)
             self._remember(cloud=self.options.remembered())
+            if key == "colormap":
+                self._recolor()
             self.cloudChanged.emit()
+
+    def _recolor(self) -> None:
+        output, spec = self.output, self.output_spec
+        if not output or not output.layout or not spec or not self._current_analysis():
+            return
+        previous, mask = spec
+        config = replace(previous, colormap=self.options.colormap)
+        if (
+            not self.options.font
+            or config == previous
+            or mask != self.options.mask
+            or config != self.options.config()
+        ):
+            return
+
+        def done(result: WordCloudResult) -> None:
+            self.output_spec = (config, mask)
+            self.set_output(result)
+            self.jobs.status = "已换色 · 保留原布局"
+
+        self.jobs.start(
+            "recolor",
+            "正在保持布局换色…",
+            lambda *_: recolor_wordcloud(
+                output.layout, config, mask=mask.read_bytes() if mask else None
+            ),
+            done,
+        )
 
     @Slot(str)
     def setCloudZoom(self, zoom: str) -> None:

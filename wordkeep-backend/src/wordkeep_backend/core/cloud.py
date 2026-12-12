@@ -26,11 +26,22 @@ class SystemFont:
 
 
 @dataclass(frozen=True, slots=True)
+class Placement:
+    word: str
+    weight: float
+    size: int
+    row: int
+    column: int
+    rotation: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class WordCloudResult:
     png: bytes
     width: int
     height: int
     rendered_words: tuple[str, ...]
+    layout: tuple[Placement, ...] = ()
 
 
 def list_system_fonts() -> tuple[SystemFont, ...]:
@@ -133,6 +144,25 @@ def generate_wordcloud(
             raise ValueError("wordcloud terms must be nonempty strings")
         if type(count) is not int or count < 1:
             raise ValueError(f"frequency for {word!r} must be a positive integer")
+    return _render(config, mask, frequencies=frequencies)
+
+
+def recolor_wordcloud(
+    layout: tuple[Placement, ...], config: WordCloudConfig, *, mask: bytes | None = None
+) -> WordCloudResult:
+    """Paint the stored glyph positions without running word placement again."""
+    if not layout:
+        raise ValueError("no word layout to recolor")
+    return _render(config, mask, layout=layout)
+
+
+def _render(
+    config: WordCloudConfig,
+    mask: bytes | None,
+    *,
+    frequencies: Mapping[str, int] | None = None,
+    layout: tuple[Placement, ...] = (),
+) -> WordCloudResult:
     color = _palette_color_func(config.colormap)
     if not config.font_path.is_file():
         raise FileNotFoundError(f"font file is missing: {config.font_path}")
@@ -155,10 +185,23 @@ def generate_wordcloud(
         background_color=config.background_color,
         mode="RGBA" if transparent else "RGB",
     )
-    ordered = dict(sorted(frequencies.items(), key=lambda item: (-item[1], item[0])))
-    cloud.generate_from_frequencies(ordered)
-    if not cloud.layout_:
-        raise ValueError("no words fit in the canvas or mask")
+    if frequencies is not None:
+        ordered = dict(
+            sorted(frequencies.items(), key=lambda item: (-item[1], item[0]))
+        )
+        cloud.generate_from_frequencies(ordered)
+        if not cloud.layout_:
+            raise ValueError("no words fit in the canvas or mask")
+        layout = tuple(
+            Placement(word, float(weight), int(size), int(row), int(col), rotation)
+            for (word, weight), size, (row, col), rotation, _ in cloud.layout_
+        )
+    else:
+        cloud.layout_ = [
+            ((p.word, p.weight), p.size, (p.row, p.column), p.rotation, "black")
+            for p in layout
+        ]
+        cloud.recolor(color_func=color, random_state=17)
     image = cloud.to_image()
     if transparent and mask_array is not None:
         import numpy as np
@@ -174,5 +217,6 @@ def generate_wordcloud(
         png=output.getvalue(),
         width=image.width,
         height=image.height,
-        rendered_words=tuple(item[0][0] for item in cloud.layout_),
+        rendered_words=tuple(p.word for p in layout),
+        layout=layout,
     )

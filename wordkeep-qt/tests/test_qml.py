@@ -422,7 +422,7 @@ class QmlTest(TestCase):
                     QObject, "cloudGenerationProgress"
                 )
                 preview_title = window.findChild(QObject, "cloudPreviewTitle")
-                self.assertEqual(preview_title.property("text"), "配色示例")
+                self.assertIn("内置样例词", preview_title.property("text"))
                 workbench.studio.generate()
                 self.assertEqual(preview_title.property("text"), "正在生成词云")
                 self.assertTrue(canvas.property("source").isEmpty())
