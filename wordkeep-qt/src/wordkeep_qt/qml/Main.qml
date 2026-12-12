@@ -149,16 +149,6 @@ ApplicationWindow {
                                 onActivated: index => root.controller.setReviewYear(model[index])
                             }
                             ActionButton {
-                                id: saveProject
-                                objectName: "saveProject"
-                                visible: root.work.resultIndex === 0 && root.work.analyzed
-                                enabled: root.work.canSaveProject && !root.controller.edits.state.pending.length
-                                text: parent.width < 425 ? "保存…" : "保存作品…"
-                                ToolTip.visible: hovered
-                                ToolTip.text: "保存原文、分析结果、独立词表和排版"
-                                onClicked: projectInfo.open()
-                            }
-                            ActionButton {
                                 objectName: "openShareCard"
                                 visible: root.work.resultIndex === 1 && root.controller.annual.hasPosts
                                 enabled: !root.work.busy
@@ -256,7 +246,7 @@ ApplicationWindow {
             color: "#f0f4f8f3"
             Label {
                 anchors.centerIn: parent
-                text: "松开以打开博文或作品"
+                text: "松开以导入博文"
                 font.family: root.controller.readingFamily
                 font.pixelSize: 30
                 color: Theme.green
@@ -281,71 +271,9 @@ ApplicationWindow {
     FileDialog {
         id: postsFile
         objectName: "postsFile"
-        title: "导入博文或打开作品"
-        nameFilters: ["博文和作品 (*.jsonl *.ndjson *.wordkeep)", "拾言作品 (*.wordkeep)", "所有文件 (*)"]
+        title: "导入博文"
+        nameFilters: ["博文文件 (*.jsonl *.ndjson)", "所有文件 (*)"]
         onAccepted: root.controller.openPosts(selectedFile)
-    }
-
-    Dialog {
-        id: projectInfo
-        objectName: "projectInfo"
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        modal: true
-        focus: true
-        width: 440
-        padding: 20
-        background: Rectangle { color: Theme.surface; radius: 6 }
-        contentItem: ColumnLayout {
-            spacing: 14
-            Label {
-                text: "保存独立作品"
-                font.family: root.controller.readingFamily
-                font.pixelSize: Theme.titleSize
-                color: Theme.green
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                lineHeight: 1.4
-                text: "作品包含全部 " + root.work.totalPosts + " 篇原文、当前时段的分析结果、词表副本和排版设置" + (root.controller.studio.cloud.exportable ? "，以及当前成图和字词位置。" : "。")
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                lineHeight: 1.4
-                color: Theme.muted
-                text: "打开 .wordkeep 文件后，改词只影响该作品。重新生成时使用本机字体。"
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Item { Layout.fillWidth: true }
-                ActionButton { text: "取消"; onClicked: projectInfo.close() }
-                ActionButton {
-                    text: "选择保存位置…"
-                    primary: true
-                    onClicked: {
-                        projectInfo.close();
-                        projectFile.selectedFile = root.controller.projectDestination();
-                        projectFile.open();
-                    }
-                }
-            }
-        }
-    }
-
-    FileDialog {
-        id: projectFile
-        title: "保存独立作品"
-        fileMode: FileDialog.SaveFile
-        defaultSuffix: "wordkeep"
-        nameFilters: ["拾言作品 (*.wordkeep)"]
-        onAccepted: root.controller.saveProject(selectedFile)
-    }
-    Shortcut {
-        sequences: [StandardKey.Save]
-        enabled: !root.work.settings && !shareCard.opened && !textMask.opened && saveProject.visible && saveProject.enabled
-        onActivated: projectInfo.open()
     }
 
     Shortcut {

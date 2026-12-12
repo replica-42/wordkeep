@@ -435,8 +435,7 @@ PaneSplit {
             }
             Label {
                 Layout.fillWidth: true
-                text: panel.work.project ? "仅修改此作品的词表。重新分析后，点「保存作品」写入文件。"
-                                         : "保存到当前使用的词表，并重新分析所选的 " + panel.work.scopeCount + " 篇博文。"
+                text: "保存到当前使用的词表，并重新分析所选的 " + panel.work.scopeCount + " 篇博文。"
                 color: Theme.muted
                 wrapMode: Text.Wrap
             }
@@ -486,7 +485,7 @@ PaneSplit {
                 ActionButton { text: "返回"; onClicked: review.close() }
                 ActionButton {
                     objectName: "commitWordEdits"
-                    text: panel.work.project ? "应用并重新分析" : "保存并重新分析"
+                    text: "保存并重新分析"
                     primary: true
                     enabled: panel.editable && panel.draft.pending.length > 0
                     onClicked: {

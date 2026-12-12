@@ -3,7 +3,6 @@
 import logging
 from pathlib import Path
 from sys import platform
-from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QPixmapCache
@@ -15,7 +14,6 @@ from .analysis import AnalysisInputs, AnalysisSession, result_summary
 from .annual import excerpt_choices, reading_family, render_card
 from .exports import Images, destination, export_path, save_export
 from .posts import BlogPost, read_posts
-from .projects import Project
 from .settings import Preferences, SettingsSession
 from .studio import CloudStudio
 from .tables import DetailModels, Page
@@ -43,7 +41,6 @@ class Workbench(QObject):
     ) -> None:
         super().__init__()
         self.preferences = preferences
-        self._project_dir: TemporaryDirectory | None = None
         self.workspace_store = WorkspaceStore(preferences.profile)
         self._workspace = self.workspace_store.read()
         self.settings_session = SettingsSession(
@@ -127,7 +124,7 @@ class Workbench(QObject):
         ):
             return False
         try:
-            if self.settings_session.analysis_preferences.analysis() != inputs.config:
+            if self.preferences.analysis() != inputs.config:
                 raise ValueError("分析设置已更新，请重新分析后再确认。")
             self._edits.save()
         except (OSError, ValueError) as error:
@@ -168,8 +165,6 @@ class Workbench(QObject):
             else "",
             changes=self.analysis.changes if fresh else "",
             settings=self.in_settings,
-            project=self._project_dir is not None,
-            canSaveProject=fresh and not self.job and not self.jobs.closing,
             filename=self.filename,
             fileHint=self.file_hint,
             canAnalyze=not self.job
@@ -231,10 +226,9 @@ class Workbench(QObject):
         )
 
     def _remember(self, **changes: object) -> None:
-        self._workspace.update(changes)
         try:
-            if self._project_dir is None:
-                self.workspace_store.save(changes)
+            self.workspace_store.save(changes)
+            self._workspace.update(changes)
         except (OSError, ValueError) as error:
             self.jobs.report_error(f"无法保存工作区设置：{error}")
 
@@ -253,12 +247,9 @@ class Workbench(QObject):
         if (
             len(urls) != 1
             or not urls[0].isLocalFile()
-            or Path(urls[0].toLocalFile()).suffix.lower()
-            not in {".jsonl", ".ndjson", ".wordkeep"}
+            or Path(urls[0].toLocalFile()).suffix.lower() not in {".jsonl", ".ndjson"}
         ):
-            self.jobs.report_error(
-                "请拖入一个本地 JSONL 或 NDJSON 博文文件，或一个 .wordkeep 作品。"
-            )
+            self.jobs.report_error("请拖入一个本地 JSONL 或 NDJSON 博文文件。")
             return False
         self.openPosts(urls[0])
         return True
@@ -268,137 +259,31 @@ class Workbench(QObject):
         if not url.isLocalFile() or self.job or self.in_settings or self.jobs.closing:
             return
         path = Path(url.toLocalFile())
-        if path.suffix.lower() == ".wordkeep":
-            self._open_project(path)
-            return
 
-        restore = self._project_dir is not None
-
-        def read(*_):
-            posts = read_posts(path)
-            workspace = self.workspace_store.read() if restore else None
-            mask = (
-                CloudStudio.restore_mask(workspace.get("mask")) if workspace else None
-            )
-            return posts, path.stat().st_size, workspace, mask
-
-        def loaded(data) -> None:
-            posts, size, workspace, mask = data
-            timeline = Timeline()
-            timeline.load(
-                posts, (workspace if restore else self._workspace).get("analysis_range")
-            )
-            if restore:
-                self._switch_workspace(workspace, None, self.preferences)
-                self._studio.restore(mask, None)
-            self._install_document(path, size, timeline)
-
-        self.jobs.start("import", "正在读取博文…", read, loaded)
-
-    def _switch_workspace(
-        self,
-        workspace: dict,
-        folder: TemporaryDirectory | None,
-        preferences: Preferences,
-    ) -> None:
-        previous = self._project_dir
-        self._project_dir = folder
-        self.settings_session.analysis_preferences = preferences
-        self._workspace.clear()
-        self._workspace.update(workspace)
-        if previous:
-            previous.cleanup()
-
-    def _open_project(self, path: Path) -> None:
-        def read(*_):
-            folder = TemporaryDirectory(prefix="wordkeep-")
-            try:
-                return (
-                    Project.open(path, Path(folder.name)),
-                    path.stat().st_size,
-                    folder,
-                )
-            except Exception:
-                folder.cleanup()
-                raise
-
-        def loaded(data) -> None:
-            project, size, folder = data
-            preferences = Preferences(Path(folder.name))
-            inputs = AnalysisInputs.read(preferences.analysis())
-            self._switch_workspace(project.workspace, folder, preferences)
-            self._install_document(path, size, project.timeline, inputs)
-            self.analysis.display(self.timeline.period, None, project.result)
-            self.analysis.remember(
-                tuple(p.post for p in self.timeline.visible), project.result
-            )
-            self.details.set_result(project.result, self.timeline.visible)
-            self._studio.restore(project.mask, project.output)
+        def loaded(data: tuple[tuple[BlogPost, ...], int]) -> None:
+            posts, size = data
+            self.document_path = str(path)
+            self.filename, self.file_hint = path.name, f"{path} · {size:,} 字节"
+            self.timeline.load(posts, self._workspace.get("analysis_range"))
+            self.analysis.reset()
+            self._edits.inputs = None
+            self._edits.discard()
+            self.details.set_result(None, ())
+            self._studio.set_output(None)
+            year = self._workspace.get("review_year")
+            years = self.timeline.years
+            self._load_review_year(int(str(year if year in years else years[0])))
+            self.detail_index = 1
+            self._period_changed(remember=False)
             self.termPageChanged.emit()
             self.termChanged.emit()
-            self.jobs.status = "作品已打开 · 使用独立词表"
-
-        self.jobs.start("import", "正在打开作品…", read, loaded)
-
-    def _install_document(
-        self,
-        path: Path,
-        size: int,
-        timeline: Timeline,
-        inputs: AnalysisInputs | None = None,
-    ) -> None:
-        self.document_path = str(path)
-        self.filename = f"作品 · {path.name}" if inputs else path.name
-        self.file_hint = f"{path} · {size:,} 字节"
-        self.timeline = timeline
-        self.analysis.reset(inputs)
-        self._edits.inputs = inputs
-        self._edits.discard()
-        self.details.set_result(None, ())
-        self._studio.set_output(None)
-        year = self._workspace.get("review_year")
-        years = timeline.years
-        self._load_review_year(int(str(year if year in years else years[0])))
-        self.detail_index = 0 if inputs else 1
-        if inputs:
-            self.result_index = 0
-        self._period_changed(remember=False)
-        self.termPageChanged.emit()
-        self.termChanged.emit()
-        self.jobs.status = "文件已读取"
-
-    @Slot(result=QUrl)
-    def projectDestination(self) -> QUrl:
-        if self._project_dir:
-            return QUrl.fromLocalFile(self.document_path)
-        return destination(Path(self.document_path).stem + ".wordkeep")
-
-    @Slot(QUrl)
-    def saveProject(self, url: QUrl) -> None:
-        if not url.isLocalFile() or self.job or self.jobs.closing:
-            return
-        if self._edits.pending:
-            self.jobs.report_error("请先确认或撤销待保存的词表改动。")
-            return
-        inputs = self._read_inputs()
-        result = self._current_analysis()
-        if not inputs:
-            return
-        if not result:
-            self.jobs.report_error("请先分析当前时段，再保存作品。")
-            return
-        path = export_path(url, ".wordkeep")
-        project = Project.capture(self.timeline, self.review.year, result, self._studio)
-
-        def done(_):
-            self.jobs.status = f"作品已保存 · {path.name}"
-            if self._project_dir:
-                self.filename = f"作品 · {path.name}"
-                self.document_path = str(path)
-                self.file_hint = str(path)
+            self.jobs.status = "文件已读取"
 
         self.jobs.start(
-            "save", "正在保存作品…", lambda *_: project.save(path, inputs), done
+            "import",
+            "正在读取博文…",
+            lambda *_: (read_posts(path), path.stat().st_size),
+            loaded,
         )
 
     @Slot(str, str)
@@ -577,9 +462,7 @@ class Workbench(QObject):
 
     def _read_inputs(self) -> AnalysisInputs | None:
         try:
-            inputs = AnalysisInputs.read(
-                self.settings_session.analysis_preferences.analysis()
-            )
+            inputs = AnalysisInputs.read(self.preferences.analysis())
         except (OSError, ValueError) as error:
             self.analysis.reset()
             self._reset_analysis_views()
@@ -843,6 +726,3 @@ class Workbench(QObject):
     def shutdown(self) -> None:
         self.jobs.pool.waitForDone()
         self.backend.clear_cache()
-        if self._project_dir:
-            self._project_dir.cleanup()
-            self._project_dir = None

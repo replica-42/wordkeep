@@ -128,13 +128,8 @@ ColumnLayout {
                             font.bold: true
                             Layout.bottomMargin: 8
                         }
-                        Label {
-                            visible: pane.settings.project
-                            text: "此作品使用独立词表。修改后请在工作台保存作品。"
-                            color: Theme.green
-                        }
                         Repeater {
-                            model: pane.settings.project ? [] : [
+                            model: [
                                 {
                                     key: "dictionary",
                                     name: "个人词典文件"
@@ -234,7 +229,7 @@ ColumnLayout {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: pane.settings.project ? "作品内的独立词表" : pane.settings.path ? "当前文件：" + pane.settings.path : "使用默认词表"
+                        text: pane.settings.path ? "当前文件：" + pane.settings.path : "使用默认词表"
                         textFormat: Text.PlainText
                         wrapMode: Text.WrapAnywhere
                         color: Theme.muted
@@ -366,14 +361,14 @@ ColumnLayout {
                     objectName: "saveSettings"
                     enabled: pane.settings.dirty
                     primary: !pane.canSaveAndAnalyze
-                    text: pane.settings.section === 0 || pane.settings.section === 3 ? "保存设置" : pane.settings.project ? "应用词表" : "保存词表"
+                    text: pane.settings.section === 0 || pane.settings.section === 3 ? "保存设置" : "保存词表"
                     onClicked: pane.session.save()
                 }
                 ActionButton {
                     objectName: "saveSettingsAndAnalyze"
                     visible: pane.canSaveAndAnalyze
                     enabled: pane.settings.dirty && !pane.settings.pending
-                    text: pane.settings.project ? "应用并重新分析" : "保存并重新分析"
+                    text: "保存并重新分析"
                     primary: true
                     onClicked: pane.saveAndAnalyze()
                 }

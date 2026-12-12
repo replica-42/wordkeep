@@ -73,7 +73,7 @@ ColumnLayout {
         ActionButton {
             objectName: "importPosts"
             icon.source: "../assets/folder-open.svg"
-            text: panel.welcome ? "导入博文或打开作品" : "打开文件…"
+            text: panel.welcome ? "导入博文" : "导入博文…"
             primary: panel.welcome
             controlHeight: panel.welcome ? 38 : Theme.controlHeight
             leftPadding: panel.welcome ? 16 : 10
@@ -104,7 +104,7 @@ ColumnLayout {
         visible: panel.welcome
         Layout.leftMargin: panel.inset
         Layout.topMargin: 10
-        text: "支持 UTF-8 的 JSONL、NDJSON 博文和 .wordkeep 作品"
+        text: "支持 UTF-8 编码的 JSONL、NDJSON 文件"
         color: Theme.muted
         font.pixelSize: Theme.metaSize
     }
