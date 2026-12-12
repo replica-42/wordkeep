@@ -82,7 +82,7 @@ class WorkbenchAnalysisTest(TestCase):
         work.edits.remove("散步")
         work.edits.undo()
         self.assertEqual(len(work.edits.pending), 3)
-        self.assertEqual(self.preferences.stopwords.read_text(), "")
+        self.assertEqual(self.preferences.stopwords.read_text(encoding="utf-8"), "")
         self.assertEqual(self.run_analysis.call_count, 1)
         work.searchTerms("读")
         work.selectTerm("读书")
@@ -90,8 +90,12 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertTrue(work.applyWordEdits())
         self.finish()
         self.assertEqual(self.run_analysis.call_count, 2)
-        self.assertEqual(self.preferences.dictionary.read_text(), "朋友\n")
-        self.assertEqual(self.preferences.stopwords.read_text(), "散步\n回家\n")
+        self.assertEqual(
+            self.preferences.dictionary.read_text(encoding="utf-8"), "朋友\n"
+        )
+        self.assertEqual(
+            self.preferences.stopwords.read_text(encoding="utf-8"), "散步\n回家\n"
+        )
         self.assertFalse(work.edits.pending)
         self.assertEqual(work.termPage["query"], "读")
         self.assertEqual(work.termDetail["word"], "读书")
@@ -149,7 +153,9 @@ class WorkbenchAnalysisTest(TestCase):
         self.preferences.stopwords.write_text("散步\n", encoding="utf-8")
         self.assertFalse(self.work.applyWordEdits())
         self.assertIn("词表已更改", self.work.error)
-        self.assertEqual(self.preferences.stopwords.read_text(), "散步\n")
+        self.assertEqual(
+            self.preferences.stopwords.read_text(encoding="utf-8"), "散步\n"
+        )
         self.assertEqual(self.work.edits.pending, {"朋友": "stopwords"})
 
     def test_import_checks_file_before_asking_and_keeps_original_on_cancel(self):
@@ -170,15 +176,17 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertIn(path.name, work.state["editsPrompt"]["message"])
         self.assertFalse(work.requestClose())
         work.resolveWordEdits("cancel")
-        self.assertEqual(work.document_path, self.url.toLocalFile())
+        self.assertEqual(Path(work.document_path), Path(self.url.toLocalFile()))
         self.assertIs(work.details.analysis, original)
         self.assertEqual(work.edits.pending, {"朋友": "dictionary"})
-        self.assertFalse(self.preferences.dictionary.read_text())
+        self.assertFalse(self.preferences.dictionary.read_text(encoding="utf-8"))
         work.openPosts(url)
         self.finish()
         work.resolveWordEdits("save")
-        self.assertEqual(work.document_path, str(path))
-        self.assertEqual(self.preferences.dictionary.read_text(), "朋友\n")
+        self.assertEqual(Path(work.document_path), path)
+        self.assertEqual(
+            self.preferences.dictionary.read_text(encoding="utf-8"), "朋友\n"
+        )
         self.assertFalse(work.edits.pending)
         self.assertIsNone(work.details.analysis)
         self.assertEqual(self.run_analysis.call_count, 1)
@@ -443,9 +451,10 @@ class WorkbenchAnalysisTest(TestCase):
         self.finish()
         work.openShare()
         self.assertEqual([item["day"] for item in work.shareChoices()], ["2026-03-04"])
-        work.renderShare(True, 0, "散步", True)
+        # Different lengths keep the images distinct even with fallback glyphs.
+        work.renderShare(True, 0, "朋友散步", True)
         image = work.images.frames["share"]
-        work.renderShare(True, 0, "散步", False)
+        work.renderShare(True, 0, "朋友散步", False)
         self.assertNotEqual(image, work.images.frames["share"])
         work.renderShare(True, 0, "朋友", True)
         self.assertNotEqual(image, work.images.frames["share"])
