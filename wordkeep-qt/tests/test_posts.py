@@ -10,6 +10,50 @@ from wordkeep_qt.posts import read_posts
 
 
 class PostTimeTest(TestCase):
+    def test_only_time_and_body_are_required_and_each_line_is_independent(self) -> None:
+        wwg = {"create_at": "2026-03-04T21:30:00", "content": "朋友散步"}
+        rows = [
+            {**wwg, "id": "line:2"},
+            wwg,
+            wwg,
+            {**wwg, "id": "line:2"},
+            {**wwg, "id": None},
+            {**wwg, "id": "  "},
+            {**wwg, "id": {"other": 1}, "metadata": [1, 2]},
+            {**wwg, "id": 2**64},
+            {**wwg, "text": None, "created_at": "无效"},
+            {"created_at": "2026-03-04", "text": "朋友散步"},
+        ]
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "posts.jsonl"
+            path.write_text(
+                "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+            )
+            posts = read_posts(path)
+            self.assertEqual(posts, read_posts(path))
+        self.assertEqual(len(posts), len(rows))
+        self.assertEqual(len({post.post.id for post in posts}), len(rows))
+        self.assertTrue(all(post.post.text == "朋友散步" for post in posts))
+        self.assertEqual(len(Summary(posts).hours[21]), len(rows) - 1)
+
+    def test_bad_time_or_body_reports_the_line_and_field(self) -> None:
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "posts.ndjson"
+            valid = {"create_at": "2026-03-04", "content": "朋友散步"}
+            for row, field in (
+                ({"content": "朋友"}, "created_at / create_at"),
+                ({**valid, "create_at": "2026-02-30"}, "created_at / create_at"),
+                ({"created_at": "2026-03-04"}, "text / content"),
+                ({**valid, "content": 123}, "text / content"),
+                ({**valid, "content": "   "}, "text / content"),
+            ):
+                with self.subTest(row=row):
+                    path.write_text(
+                        json.dumps(valid) + "\n" + json.dumps(row), encoding="utf-8"
+                    )
+                    with self.assertRaisesRegex(ValueError, f"第 2 行.*{field}"):
+                        read_posts(path)
+
     def test_sort_by_local_clock_and_preserve_original_timestamps(self) -> None:
         timestamps = [
             "2026-03-10T08:15",

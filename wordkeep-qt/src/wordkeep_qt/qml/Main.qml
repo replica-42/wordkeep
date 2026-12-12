@@ -131,6 +131,8 @@ ApplicationWindow {
                                 TabLabel {
                                     objectName: "annualTab"
                                     text: "年度回顾"
+                                    visible: root.controller.annual.hasPosts
+                                    enabled: visible
                                 }
                             }
                             Item {

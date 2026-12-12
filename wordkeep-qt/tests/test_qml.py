@@ -61,6 +61,28 @@ class QmlTest(TestCase):
         self.assertIsNone(workbench.job)
         self.assertFalse(workbench.error)
 
+    def test_annual_tab_requires_successfully_imported_posts(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.open_window(Preferences(root / "profile")) as (work, window):
+                tab = window.findChild(QObject, "annualTab")
+                self.assertFalse(tab.property("visible"))
+                self.assertFalse(tab.property("enabled"))
+                work.setResultTab(1)
+                self.assertEqual(work.state["resultIndex"], 0)
+                path = root / "posts.jsonl"
+                path.write_text(
+                    '{"id":1,"created_at":"2026-03-04","text":"春天来了"}\n',
+                    encoding="utf-8",
+                )
+                work.openPosts(QUrl.fromLocalFile(str(path)))
+                self.finish_job(work)
+                self.assertFalse(work.state["analyzed"])
+                self.assertTrue(tab.property("visible"))
+                self.assertTrue(tab.property("enabled"))
+                work.setDates("2025-01-01", "2025-12-31")
+                self.assertTrue(tab.property("visible"))
+
     def test_workbench_and_settings(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)

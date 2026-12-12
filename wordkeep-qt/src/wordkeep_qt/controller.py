@@ -334,6 +334,8 @@ class Workbench(QObject):
 
     @Slot(int)
     def setResultTab(self, index: int) -> None:
+        if index == 1 and not self.review.posts:
+            return
         if index != self.result_index:
             self.closeReader()
             if index == 1 and self.review.result is not None and not self.job:

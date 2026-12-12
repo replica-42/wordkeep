@@ -37,9 +37,7 @@ def read_posts(path: Path) -> tuple[BlogPost, ...]:
         with path.open(encoding="utf-8-sig") as stream:
             for line_number, line in enumerate(stream, 1):
                 try:
-                    entry = _parse_record(line)
-                    if entry.post.id in ids:
-                        raise ValueError(f"博文 id「{entry.post.id}」重复。")
+                    entry = _parse_record(line, line_number, ids)
                 except ValueError as error:
                     raise ValueError(f"第 {line_number} 行：{error}") from error
                 ids.add(entry.post.id)
@@ -53,7 +51,19 @@ def read_posts(path: Path) -> tuple[BlogPost, ...]:
     return tuple(posts)
 
 
-def _parse_record(line: str) -> BlogPost:
+def _post_id(value: object, line_number: int, used: set[str]) -> str:
+    """Keep existing references when available and give every row its own key."""
+    if type(value) is int or isinstance(value, float) and value.is_integer():
+        value = str(int(value))
+    if isinstance(value, str) and value.strip() and value not in used:
+        return value
+    key = f"line:{line_number}"
+    while key in used:
+        key = "_" + key
+    return key
+
+
+def _parse_record(line: str, line_number: int, used: set[str]) -> BlogPost:
     if not line.strip():
         raise ValueError("空行不是有效的博文记录。")
     try:
@@ -62,21 +72,21 @@ def _parse_record(line: str) -> BlogPost:
         raise ValueError("JSON 格式无效。") from error
     if not isinstance(row, dict):
         raise ValueError("需要一个 JSON 对象。")
-    post_id = row.get("id")
-    if type(post_id) is int or type(post_id) is float:
-        if abs(post_id) <= 2**53 - 1 and post_id == int(post_id):
-            post_id = str(int(post_id))
-    if not isinstance(post_id, str) or not post_id.strip():
-        raise ValueError("id 必须是非空字符串或安全整数。")
-    text = row.get("text", row.get("content"))
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("正文 text / content 不能为空。")
-    created_at = row.get("created_at", row.get("create_at"))
-    if not isinstance(created_at, str) or not _TIMESTAMP.fullmatch(created_at):
-        raise ValueError("日期无效，请使用 YYYY-MM-DD 或 ISO 日期时间。")
-    try:
-        local = datetime.fromisoformat(created_at)
-    except ValueError as error:
-        raise ValueError("日期无效，请检查年月日。") from error
-    clock = local.time() if len(created_at) > 10 else None
-    return BlogPost(Post(post_id, text), created_at, local.date(), clock)
+    for text in (row.get("text"), row.get("content")):
+        if isinstance(text, str) and text.strip():
+            break
+    else:
+        raise ValueError("正文 text / content 必须是非空字符串。")
+    for created_at in (row.get("created_at"), row.get("create_at")):
+        if not isinstance(created_at, str) or not _TIMESTAMP.fullmatch(created_at):
+            continue
+        try:
+            local = datetime.fromisoformat(created_at)
+        except ValueError:
+            continue
+        clock = local.time() if len(created_at) > 10 else None
+        post_id = _post_id(row.get("id"), line_number, used)
+        return BlogPost(Post(post_id, text), created_at, local.date(), clock)
+    raise ValueError(
+        "日期 created_at / create_at 无效，请使用 YYYY-MM-DD 或 ISO 日期时间。"
+    )
