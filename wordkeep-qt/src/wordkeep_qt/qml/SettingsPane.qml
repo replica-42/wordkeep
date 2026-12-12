@@ -103,34 +103,11 @@ ColumnLayout {
                             Layout.bottomMargin: 8
                         }
                         FieldLabel {
-                            text: "分析批量"
-                        }
-                        RowLayout {
-                            NumberField {
-                                objectName: "analysisBatch"
-                                Layout.preferredWidth: 120
-                                to: Number.MAX_SAFE_INTEGER
-                                value: pane.settings.draft.batch ?? 32
-                                Accessible.name: "分析批量"
-                                onValueModified: pane.session.edit("batch", Math.round(value))
-                            }
-                            Label {
-                                text: "句 / 批"
-                                color: Theme.muted
-                                font.pixelSize: Theme.metaSize
-                            }
-                        }
-                        Label {
-                            Layout.bottomMargin: 12
-                            text: "默认 32，内存不足时可调小。"
-                            color: Theme.muted
-                            font.pixelSize: Theme.metaSize
-                        }
-                        FieldLabel {
                             text: "最少出现次数"
                         }
                         RowLayout {
                             NumberField {
+                                objectName: "minimumOccurrences"
                                 Layout.preferredWidth: 120
                                 to: Number.MAX_SAFE_INTEGER
                                 value: pane.settings.draft.minimum ?? 2
@@ -142,6 +119,30 @@ ColumnLayout {
                                 color: Theme.muted
                                 font.pixelSize: Theme.metaSize
                             }
+                        }
+                        FieldLabel {
+                            Layout.topMargin: 12
+                            text: "每批处理句数"
+                        }
+                        RowLayout {
+                            NumberField {
+                                objectName: "analysisBatch"
+                                Layout.preferredWidth: 120
+                                to: Number.MAX_SAFE_INTEGER
+                                value: pane.settings.draft.batch ?? 32
+                                Accessible.name: "每批处理句数"
+                                onValueModified: pane.session.edit("batch", Math.round(value))
+                            }
+                            Label {
+                                text: "句"
+                                color: Theme.muted
+                                font.pixelSize: Theme.metaSize
+                            }
+                        }
+                        Label {
+                            text: "默认 32 句，内存不足时可调小。"
+                            color: Theme.muted
+                            font.pixelSize: Theme.metaSize
                         }
                     }
                 }

@@ -164,7 +164,7 @@ ApplicationWindow {
                                 icon.source: "../assets/settings.svg"
                                 text: "设置"
                                 enabled: !root.work.busy
-                                onClicked: root.controller.openSettings(0, "")
+                                onClicked: root.controller.openSettings(0)
                             }
                         }
                         Divider {
@@ -304,7 +304,7 @@ ApplicationWindow {
             if (root.work.settings)
                 root.controller.settings.navigate(-1);
             else
-                root.controller.openSettings(0, "");
+                root.controller.openSettings(0);
         }
     }
     Shortcut {

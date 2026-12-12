@@ -98,8 +98,6 @@ PaneSplit {
                         return "保留布局换色中…";
                     if (pane.cloud.image)
                         return (pane.cloud.stale ? "预览待更新 · " : "") + pane.cloud.wordCount + " 个词 · " + pane.previewWidth + " × " + pane.previewHeight + " px";
-                    if (pane.cloud.maskPreview && pane.width > 640)
-                        return "用自己的词生成后可导出";
                     return "";
                 }
             }
@@ -362,7 +360,7 @@ PaneSplit {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             visible: !!pane.cloud.mask
-                            text: "当前：" + pane.cloud.mask
+                            text: pane.cloud.mask
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             color: Theme.muted

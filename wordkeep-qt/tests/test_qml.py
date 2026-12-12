@@ -1168,8 +1168,11 @@ class QmlTest(TestCase):
                 )
                 legacy, _ = QQmlExpression(context, split, "saveState()").evaluate()
 
-                workbench.openSettings(0, "")
+                self.click_button(window, "openSettings")
                 self.app.processEvents()
+                self.assertEqual(
+                    window.findChild(QObject, "minimumOccurrences").property("value"), 7
+                )
                 self.assertEqual(
                     window.findChild(QObject, "analysisBatch").property("value"), 1024
                 )

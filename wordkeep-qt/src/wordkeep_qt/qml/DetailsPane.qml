@@ -58,7 +58,7 @@ ColumnLayout {
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "找出高频词，重读原文，生成词云。"
+            text: "点选词语，重读当时的博文。"
             font.pixelSize: 15
             lineHeight: 1.5
             color: Theme.muted
@@ -248,7 +248,7 @@ ColumnLayout {
             }
             EmptyState {
                 visible: !panel.work.analyzed
-                title: "选好时段后，点击「分析 " + panel.work.scopeCount + " 篇」"
+                title: "尚未分析词频"
             }
         }
         Item {

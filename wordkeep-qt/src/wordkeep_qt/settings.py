@@ -112,7 +112,7 @@ class Preferences:
             or type(minimum) is not int
             or not 1 <= minimum <= MAX_SAFE_INTEGER
         ):
-            raise ValueError("分析批量和最少出现次数必须是正整数。")
+            raise ValueError("最少出现次数和每批处理句数必须是正整数。")
         self._update("analysis", dict(batch_size=batch, min_occurrences=minimum))
 
     def log_level(self) -> str:

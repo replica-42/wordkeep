@@ -694,7 +694,7 @@ class Workbench(QObject):
             f"Wordkeep-{self.review.year}.png" if share else "Wordkeep.png"
         )
 
-    @Slot(int, str)
+    @Slot(int)
     def openSettings(self, section: int, word: str = "") -> None:
         if self.job or self.jobs.closing or self._after_edits:
             return

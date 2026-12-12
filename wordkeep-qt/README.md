@@ -3,7 +3,7 @@
 独立的 PySide6 Qt Quick 桌面客户端，沿用拾言的双栏工作台、浅灰绿配色和年度回顾排版。
 客户端使用 `PySide6-Essentials`，直接导入 `wordkeep_backend`，
 在后台运行分析和词云生成。词频和年度关键词都通过共享后端的 `AnalysisRunner`
-并行分析，任务完成后释放 ExecuTorch 子进程。分析批量指每个模型实例接收的句数。
+并行分析，任务完成后释放 ExecuTorch 子进程。「每批处理句数」指每个模型实例一次接收的句数。
 
 ## 启动
 
@@ -59,7 +59,7 @@ NSIS 将应用目录制成 `dist/installer/wordkeep-qt-<版本>-win-x64.exe`。
 安装器沿用现有的安装记录和 `wordkeep-app.exe`，升级时继续使用原安装目录。
 
 Windows 用户数据位于 `%APPDATA%\Wordkeep`，macOS 用户数据位于 `~/Library/Application Support/Wordkeep`。
-应用从 `config.json` 读取分析批量、最少出现次数、日志级别和分栏比例。
+应用从 `config.json` 读取最少出现次数、每批处理句数、日志级别和分栏比例。
 个人词典和停用词固定使用用户数据目录下的 `wordlists/dict.txt` 和 `wordlists/stopwords.txt`。旧版配置的词表路径会被忽略，保存分析设置时清除这两个字段。
 Qt 在同一目录的 `settings.ini` 保存窗口尺寸，并在首次显示相应面板时转换旧 Qt 的分栏状态。
 

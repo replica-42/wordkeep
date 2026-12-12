@@ -469,7 +469,7 @@ PaneSplit {
                     Label { text: modelData.label; color: Theme.green }
                     ActionButton {
                         flat: true
-                        text: "移除"
+                        text: "撤销此项"
                         onClicked: {
                             panel.edits.remove(modelData.word);
                             if (!panel.draft.pending.length)
