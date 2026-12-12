@@ -62,8 +62,8 @@ class Summary:
         for entry in posts:
             self.days[entry.day].append(entry)
             self.months[entry.day.month - 1].append(entry)
-            if len(entry.created_at) > 10:
-                self.hours[int(entry.created_at[11:13])].append(entry)
+            if entry.local_time is not None:
+                self.hours[entry.local_time.hour].append(entry)
 
     def select_period(self, year: int, kind: str, key: str) -> Selection | None:
         index = int(key) if key.isdecimal() else -1
