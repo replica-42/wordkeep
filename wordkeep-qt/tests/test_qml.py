@@ -692,10 +692,15 @@ class QmlTest(TestCase):
                             self.assertEqual(workbench.postPage["count"], 4)
                             self.assertFalse(active.property("visible"))
                             self.assertTrue(workbench.state["stale"])
+                            before = run.call_count
                             workbench.analyze()
                             self.finish_job(workbench)
+                            self.assertEqual(run.call_count, before)
+                            self.assertIs(
+                                workbench.details.analysis, workbench.review.result
+                            )
                             self.assertEqual(
-                                [p.id for p in run.call_args.args[1]],
+                                [p.post.id for p in workbench.details.term_sources],
                                 ["5", "4", "3", "2"],
                             )
 

@@ -1,8 +1,9 @@
-"""Analysis settings, validity and summary for the workbench."""
+"""In-memory analysis results scoped to one import and one analysis configuration."""
 
+from collections import OrderedDict
 from dataclasses import dataclass
 
-from wordkeep_backend import AnalysisConfig, AnalysisResult, load_word_list
+from wordkeep_backend import AnalysisConfig, AnalysisResult, Post, load_word_list
 
 from .posts import AnalysisRange
 
@@ -23,13 +24,22 @@ class AnalysisInputs:
 
 
 class AnalysisSession:
+    """Share immutable results, leaving the two views' selection and paging separate."""
+
+    CACHE_SIZE = 8
+
     def __init__(self) -> None:
         self.inputs: AnalysisInputs | None = None
         self.period: AnalysisRange | None = None
+        self._results: OrderedDict[tuple[Post, ...], AnalysisResult] = OrderedDict()
 
     def reset(self, inputs: AnalysisInputs | None = None) -> None:
         self.inputs = inputs
         self.period = None
+        self.clear_cache()
+
+    def clear_cache(self) -> None:
+        self._results.clear()
 
     def configure(self, inputs: AnalysisInputs) -> bool:
         if inputs == self.inputs:
@@ -41,6 +51,20 @@ class AnalysisSession:
         self, period: AnalysisRange | None, result: AnalysisResult | None
     ) -> bool:
         return period is not None and result is not None and self.period == period
+
+    def lookup(self, entries: tuple[Post, ...]) -> AnalysisResult | None:
+        # The year and a date filter can cover the same posts with different
+        # endpoints. Order matters because it determines which examples are kept.
+        result = self._results.get(entries)
+        if result is not None:
+            self._results.move_to_end(entries)
+        return result
+
+    def remember(self, entries: tuple[Post, ...], result: AnalysisResult) -> None:
+        self._results[entries] = result
+        self._results.move_to_end(entries)
+        if len(self._results) > self.CACHE_SIZE:
+            self._results.popitem(last=False)
 
 
 def result_summary(result: AnalysisResult | None, fresh: bool) -> dict:

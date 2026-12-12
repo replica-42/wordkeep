@@ -77,9 +77,13 @@ Qt 在同一目录的 `settings.ini` 保存窗口尺寸，并在首次显示相�
 - `src/wordkeep_qt/qml/` 包含工作台、词云、年度回顾、设置、分享卡和文件对话框。共用的颜色、字号和尺寸定义在 `Theme.qml`。
 - `controller.py` 协调工作台、原文阅读和设置。QML 通过 `controller.studio` 操作词云，通过 `controller.settings` 编辑设置。
 - `posts.py` 解析博文，按记录中的本地日期和时间倒序排列。`timeline.py` 分别维护分析范围和回顾年份，年度统计由 `annual.py` 计算。
-- `analysis.py` 管理分析配置、词表和结果有效性。`tables.py` 负责词频搜索、排序与分页。
+- `analysis.py` 管理分析配置、词表、结果有效性和复用。`tables.py` 负责词频搜索、排序与分页。
 - `studio.py` 管理词云生成、蒙版预览和按字导出，排版参数由 `cloud.py` 管理。`exports.py` 为词云和分享卡提供图片访问和文件保存。
 - `tasks.py` 调度后台任务，处理进度、取消和退出。
+
+同一次导入中，词频和年度回顾按实际参与分析的博文及其顺序复用结果，各自保留选择状态。
+内存中最多缓存最近使用的 8 份结果。重新导入、更改分析配置或词表、点击「清理缓存」都会清空缓存。
+点击「重新分析」会重新运行模型。取消或失败的任务保留上一次成功的结果。
 
 发行时从 `wordkeep_qt/qml/Main.qml` 加载界面，QML 文件和素材随 Python wheel 一起分发。
 

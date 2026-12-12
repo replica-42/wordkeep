@@ -62,7 +62,6 @@ class Workbench(QObject):
         self.filename = self.file_hint = self.document_path = ""
         self.timeline = Timeline(self._workspace.get("analysis_range"))
         self.review = AnnualReview()
-        self.annual_results: dict[int, AnalysisResult] = {}
         self.analysis = AnalysisSession()
         self.detail_index, self.result_index = 1, 0
         self.details = DetailModels()
@@ -235,7 +234,6 @@ class Workbench(QObject):
             self.filename, self.file_hint = path.name, f"{path} · {size:,} 字节"
             self.timeline.load(posts, self._workspace.get("analysis_range"))
             self.analysis.reset()
-            self.annual_results.clear()
             self.details.set_result(None, ())
             self._studio.set_output(None)
             year = self._workspace.get("review_year")
@@ -290,7 +288,7 @@ class Workbench(QObject):
         self.closeReader()
         self.review.select_year(year, self.timeline.posts)
         self.calendarChanged.emit()
-        self._set_annual(self.annual_results.get(year))
+        self.annualChanged.emit()
 
     def _period_changed(self, *, remember: bool = True) -> None:
         self.closeReader()
@@ -338,6 +336,10 @@ class Workbench(QObject):
     def setResultTab(self, index: int) -> None:
         if index != self.result_index:
             self.closeReader()
+            if index == 1 and self.review.result is not None and not self.job:
+                # A custom dictionary may have changed outside the settings UI.
+                if self._read_inputs() is None:
+                    self.review.attempted = True
         self.result_index = index
         self.changed.emit()
         self._maybe_annual()
@@ -444,9 +446,8 @@ class Workbench(QObject):
         entries = tuple(p.post for p in posts)
         period = self.timeline.period
 
-        def done(result: AnalysisResult) -> None:
+        def present(result: AnalysisResult) -> None:
             if annual:
-                self.annual_results[self.review.year] = result
                 self._set_annual(result)
                 self._post_status()
             else:
@@ -457,6 +458,25 @@ class Workbench(QObject):
                 self.termPageChanged.emit()
                 self.termChanged.emit()
                 self.jobs.status = f"分析完成 · {len(result.terms):,} 个词"
+
+        # The explicit 重新分析 action must still run the model.
+        if annual or self._current_analysis() is None:
+            cached = self.analysis.lookup(entries)
+            if cached is not None:
+                self.jobs.error = ""
+                present(cached)
+                self.changed.emit()
+                return
+
+        def done(result: AnalysisResult) -> None:
+            self.analysis.remember(entries, result)
+            if (
+                not annual
+                and self.review.result is not None
+                and posts == self.review.posts
+            ):
+                self._set_annual(result)
+            present(result)
 
         self.jobs.start(
             "annual" if annual else "analyze",
@@ -556,7 +576,6 @@ class Workbench(QObject):
 
     def _reset_analysis_views(self) -> None:
         self.closeReader()
-        self.annual_results.clear()
         self._set_annual(None)
         self.termChanged.emit()
         self._studio.cloudChanged.emit()
@@ -571,6 +590,7 @@ class Workbench(QObject):
 
     def _clear_cache(self) -> None:
         self.backend.clear_cache()
+        self.analysis.clear_cache()
         QPixmapCache.clear()
         try:
             font_catalog_path(self.preferences.profile).unlink(missing_ok=True)

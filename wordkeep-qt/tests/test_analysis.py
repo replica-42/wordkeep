@@ -1,0 +1,163 @@
+"""Exercise analysis reuse with the real task queue and a counted backend."""
+
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic
+from unittest import TestCase
+from unittest.mock import patch
+
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtTest import QTest
+from wordkeep_backend import AnalysisResult, Post, Term
+
+from wordkeep_qt.analysis import AnalysisSession
+from wordkeep_qt.controller import Workbench
+from wordkeep_qt.settings import Preferences
+
+
+class SessionTest(TestCase):
+    def test_key_includes_post_order_and_eviction_respects_recent_use(self) -> None:
+        session = AnalysisSession()
+        posts = tuple(Post(str(i), "原文") for i in range(session.CACHE_SIZE))
+        result = AnalysisResult((), len(posts), len(posts))
+        session.remember(posts, result)
+        self.assertIsNone(session.lookup(posts[::-1]))
+        for post in posts[:-1]:
+            session.remember((post,), AnalysisResult((), 1, 1))
+        self.assertIs(session.lookup(posts), result)
+        session.remember(posts[-1:], AnalysisResult((), 1, 1))
+        self.assertIsNone(session.lookup(posts[:1]))
+        self.assertIs(session.lookup(posts), result)
+
+
+class WorkbenchAnalysisTest(TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QGuiApplication.instance() or QGuiApplication([])
+
+    def setUp(self) -> None:
+        root = Path(self.enterContext(TemporaryDirectory()))
+        path = root / "posts.jsonl"
+        path.write_text(
+            '{"id":1,"created_at":"2026-03-04","text":"朋友散步"}\n'
+            '{"id":2,"created_at":"2026-05-01","text":"朋友"}\n',
+            encoding="utf-8",
+        )
+        self.url = QUrl.fromLocalFile(str(path))
+        self.preferences = Preferences(root / "profile")
+        self.work = Workbench(self.preferences)
+        self.addCleanup(self.work.shutdown)
+        self.run_analysis = self.enterContext(
+            patch.object(self.work.backend, "analyze")
+        )
+        self.run_analysis.return_value = AnalysisResult((), 2, 2)
+        self.work.openPosts(self.url)
+        self.finish()
+
+    def finish(self, error: str = "") -> None:
+        deadline = monotonic() + 5
+        while self.work.job and monotonic() < deadline:
+            QTest.qWait(10)
+        self.assertIsNone(self.work.job)
+        self.assertEqual(self.work.error, error)
+
+    def test_terms_to_review_keeps_selection_and_explicit_refresh_runs(self) -> None:
+        friends = Term("朋友", 2, 2, frozenset(), (), post_ids=frozenset({"1", "2"}))
+        walk = Term("散步", 1, 1, frozenset(), (), post_ids=frozenset({"1"}))
+        first = AnalysisResult((friends, walk), 2, 2)
+        self.run_analysis.return_value = first
+        work = self.work
+        work.analyze()
+        self.finish()
+        work.searchTerms("散")
+        work.selectTerm("散步")
+        work.setResultTab(1)
+        self.assertIsNone(work.job)
+        self.assertIs(work.review.result, first)
+        work.selectKeyword("朋友")
+        self.assertEqual(work.reader["page"]["count"], 2)
+        work.setResultTab(0)
+        self.assertEqual(work.termPage["query"], "散")
+        self.assertEqual(work.termDetail["word"], "散步")
+        self.assertEqual(work.state["start"], "2026-03-04")
+        self.assertEqual(self.run_analysis.call_count, 1)
+
+        # The selected date range and the calendar year cover the same records.
+        work.setAnalysisYear("2026")
+        work.analyze()
+        self.assertIsNone(work.job)
+        self.assertIs(work.details.analysis, first)
+        refreshed = AnalysisResult((friends,), 2, 2)
+        self.run_analysis.return_value = refreshed
+        work.analyze()
+        self.finish()
+        self.assertEqual(self.run_analysis.call_count, 2)
+        self.assertIs(work.details.analysis, refreshed)
+        self.assertIs(work.review.result, refreshed)
+
+    def test_reimport_and_config_changes_invalidate_even_empty_results(self) -> None:
+        work = self.work
+        work.setResultTab(1)
+        self.finish()
+        work.setResultTab(0)
+        work.analyze()
+        self.assertIsNone(work.job)
+        self.assertTrue(work.state["analyzed"])
+        self.assertEqual(self.run_analysis.call_count, 1)
+
+        work.openPosts(self.url)
+        self.finish()
+        work.analyze()
+        self.finish()
+        self.assertEqual(self.run_analysis.call_count, 2)
+        work.setResultTab(1)
+        work.setResultTab(0)
+        self.preferences.dictionary.write_text("朋友\n", encoding="utf-8")
+        work.setResultTab(1)
+        self.finish()
+        self.assertTrue(work.state["stale"])
+        self.assertEqual(self.run_analysis.call_count, 3)
+
+        work.setResultTab(0)
+        self.preferences.set_analysis(32, 3, dictionary="", stopwords="")
+        work.analyze()
+        self.finish()
+        self.assertEqual(self.run_analysis.call_count, 4)
+        self.assertEqual(self.run_analysis.call_args.args[0].min_occurrences, 3)
+        work.openSettings(2, "朋友")
+        work.settings.save()
+        work.settings.navigate(-1)
+        work.analyze()
+        self.finish()
+        self.assertEqual(self.run_analysis.call_count, 5)
+
+    def test_cancelled_and_failed_jobs_leave_no_reusable_result(self) -> None:
+        work = self.work
+        work.analyze()
+        # Cancel after the worker sends its result, before the GUI processes it.
+        self.assertTrue(work.jobs.pool.waitForDone(2000))
+        work.cancel()
+        self.finish()
+        self.assertFalse(work.state["analyzed"])
+        self.run_analysis.side_effect = ValueError("分析失败")
+        work.setResultTab(1)
+        self.finish(error="分析失败")
+        self.assertIsNone(work.review.result)
+        self.run_analysis.side_effect = None
+        work.analyzeYear()
+        self.finish()
+        self.assertIsNotNone(work.review.result)
+        self.assertEqual(self.run_analysis.call_count, 3)
+
+    def test_switching_tabs_during_analysis_uses_the_pending_result(self) -> None:
+        work = self.work
+        work.analyze()
+        work.setResultTab(1)
+        self.finish()
+        QTest.qWait(20)
+        self.assertIs(work.review.result, work.details.analysis)
+        self.assertIsNotNone(work.review.result)
+        self.assertEqual(self.run_analysis.call_count, 1)
