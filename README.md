@@ -5,7 +5,7 @@
 [阅读使用指南](docs/usage/Usage.md)，了解如何导入博文、生成和导出词云，以及查看年度回顾。
 
 - [wordkeep-qt](wordkeep-qt/README.md) 提供 PySide6 Qt Quick 桌面客户端和 macOS、Windows 安装包构建入口。
-- [wordkeep-backend](wordkeep-backend/README.md) 提供 Python 分词、词频统计、词云生成和 JSON-RPC 接口。
+- [wordkeep-backend](wordkeep-backend/README.md) 提供分词、词频统计和词云生成的 Python API，由 Qt 客户端直接调用。
 
 ## 开发
 

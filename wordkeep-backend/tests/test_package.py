@@ -17,7 +17,7 @@ def test_package_import_does_not_initialize_hanlp(tmp_path) -> None:
     )
 
 
-def test_core_import_remains_independent_of_interfaces_and_model_runtime(tmp_path):
+def test_core_import_remains_independent_of_model_runtime(tmp_path):
     script = """
 import json
 import sys
@@ -25,7 +25,6 @@ from importlib.metadata import distribution
 import wordkeep_backend
 from wordkeep_backend import core
 assert wordkeep_backend.TextAnalyzer is core.TextAnalyzer
-assert "wordkeep_backend.interfaces" not in sys.modules
 assert "hanlp" not in sys.modules
 assert "matplotlib" not in sys.modules
 installed = json.loads(distribution("wordkeep-backend").read_text("direct_url.json"))

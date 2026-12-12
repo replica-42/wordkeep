@@ -14,7 +14,6 @@ dependencies = [
     "numpy>=2.5.4",
     "pillow>=13.0.0",
     "tokenizers>=0.23.3",
-    "uvicorn>=0.54.0",
     "wordcloud>=1.9.6",
 ]
 
@@ -28,10 +27,6 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "ruff>=0.17.5",
-]
-packaging = [
-    "pyinstaller>=6.22.3",
-    "pyinstaller-hooks-contrib>=2026.10",
 ]
 model-export = [
     "executorch==1.6.0",

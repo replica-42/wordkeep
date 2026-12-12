@@ -79,8 +79,7 @@ jobs:
           git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
           git diff --exit-code FETCH_HEAD HEAD -- wordkeep-qt/src wordkeep-qt/pyproject.toml wordkeep-qt/uv.lock \
             wordkeep-qt/packaging/entry.py wordkeep-qt/packaging/licenses \
-            wordkeep-backend ':(exclude)wordkeep-backend/tests' ':(exclude)wordkeep-backend/README.md' \
-            ':(exclude)wordkeep-backend/src/wordkeep_backend/interfaces'
+            wordkeep-backend ':(exclude)wordkeep-backend/tests' ':(exclude)wordkeep-backend/README.md'
           icon=wordkeep-qt/packaging/icons/icon.icns
           published_icon=$(git rev-parse --verify "FETCH_HEAD:$icon" 2>/dev/null ||
             git rev-parse --verify FETCH_HEAD:wordkeep-app/resources/icon.icns)

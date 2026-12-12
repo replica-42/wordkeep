@@ -23,11 +23,9 @@ def builder(tmp_path, monkeypatch, project_root):
     monkeypatch.setattr(module, "ROOT", tmp_path)
     monkeypatch.setattr(module, "BUILD", tmp_path / "build")
     monkeypatch.setattr(module, "DIST", tmp_path / "dist")
-    monkeypatch.setattr(module, "RESOURCES", tmp_path / "dist/wordkeep-backend")
     module.BUILD.mkdir()
     (tmp_path / "LICENSE").write_text("MIT", encoding="utf-8")
     (tmp_path / "data").mkdir()
-    module.RESOURCES.mkdir(parents=True)
     return module
 
 
@@ -42,8 +40,8 @@ def test_release_copies_only_inference_resources(builder, monkeypatch):
         (exported / name).write_bytes(b"test resource")
     (builder.ROOT / "data/model-manifest.json").write_text("[]", encoding="utf-8")
     monkeypatch.setattr(builder, "prepare_inference_models", lambda: exported)
-    builder.prepare_models()
-    bundled = builder.RESOURCES / "data/hanlp/executorch"
+    builder.prepare_models(builder.DIST / "wordkeep-app")
+    bundled = builder.DIST / "wordkeep-app" / "data/hanlp/executorch"
     assert {path.name for path in bundled.iterdir()} == set(REQUIRED_RESOURCES)
 
 
@@ -98,7 +96,7 @@ def test_invalid_extracted_model_aborts_build(builder):
 
 def test_resource_cannot_escape_staging_directory(builder):
     with pytest.raises(ValueError, match="escapes"):
-        builder.checked_path(builder.RESOURCES, "../outside")
+        builder.checked_path(builder.DIST / "wordkeep-app", "../outside")
 
 
 def test_wordcloud_copyright_and_full_license_are_collected(builder, monkeypatch):
@@ -113,9 +111,9 @@ def test_wordcloud_copyright_and_full_license_are_collected(builder, monkeypatch
         builder.sysconfig, "get_path", lambda name: str(builder.ROOT / "python/lib")
     )
 
-    builder.collect_licenses()
+    builder.collect_licenses(builder.DIST / "wordkeep-app")
 
-    target = builder.RESOURCES / "licenses"
+    target = builder.DIST / "wordkeep-app" / "licenses"
     packages = json.loads((target / "packages.json").read_text(encoding="utf-8"))
     assert len(packages) == 1
     package = packages[0]
@@ -130,60 +128,10 @@ def test_wordcloud_copyright_and_full_license_are_collected(builder, monkeypatch
     )
 
 
-@pytest.mark.parametrize("succeed", [False, True])
-def test_release_replaces_previous_resources_only_after_success(
-    builder, monkeypatch, succeed
-):
-    previous = builder.RESOURCES / "previous.txt"
-    previous.write_text("working release", encoding="utf-8")
-    monkeypatch.setattr(builder.sys, "platform", "darwin")
-    monkeypatch.setattr(builder.platform, "machine", lambda: "arm64")
-
-    def build_resources(architecture):
-        assert architecture == "arm64"
-        (builder.RESOURCES / "new.txt").write_text("new release", encoding="utf-8")
-        (builder.RESOURCES / "build-manifest.json").write_text("{}", encoding="utf-8")
-        if not succeed:
-            raise RuntimeError("interrupted backend build")
-
-    monkeypatch.setattr(builder, "build_resources", build_resources)
-    if succeed:
-        builder.publish("arm64", "signature")
-        assert not previous.exists()
-        assert (builder.RESOURCES / "new.txt").read_text(
-            encoding="utf-8"
-        ) == "new release"
-    else:
-        with pytest.raises(RuntimeError, match="interrupted"):
-            builder.publish("arm64", "signature")
-        assert previous.read_text(encoding="utf-8") == "working release"
-        assert not (builder.RESOURCES / "new.txt").exists()
-    assert builder.RESOURCES == builder.DIST / "wordkeep-backend"
-
-
-def test_release_recovers_previous_directory_after_interrupted_publish(
-    builder, monkeypatch
-):
-    (builder.RESOURCES / "previous.txt").write_text("working release", encoding="utf-8")
-    builder.RESOURCES.rename(builder.DIST / "wordkeep-backend.previous")
-    monkeypatch.setattr(builder.sys, "platform", "darwin")
-    monkeypatch.setattr(builder.platform, "machine", lambda: "arm64")
-
-    def fail(architecture):
-        raise RuntimeError("failed")
-
-    monkeypatch.setattr(builder, "build_resources", fail)
-    with pytest.raises(RuntimeError, match="failed"):
-        builder.publish("arm64", "signature")
-    assert (builder.RESOURCES / "previous.txt").read_text(
-        encoding="utf-8"
-    ) == "working release"
-
-
 def test_license_selection_uses_frozen_files_not_development_environment(
     builder, monkeypatch
 ):
-    bundle = builder.RESOURCES / "_internal"
+    bundle = builder.DIST / "wordkeep-app" / "_internal"
     for name in [
         "runtime/__init__.pyc",
         "native/library.dll",
@@ -209,71 +157,19 @@ def test_license_selection_uses_frozen_files_not_development_environment(
     monkeypatch.setattr(
         builder.importlib.metadata, "distributions", lambda: distributions
     )
-    selected = {dist.metadata["Name"] for dist in builder.bundled_distributions()}
+    selected = {
+        dist.metadata["Name"]
+        for dist in builder.bundled_distributions(builder.DIST / "wordkeep-app")
+    }
     assert selected == {"runtime", "native", "metadata-only", "PyInstaller"}
 
 
-def test_license_selection_requires_a_frozen_backend(builder):
-    with pytest.raises(RuntimeError, match="Build the backend"):
-        builder.bundled_distributions()
+def test_license_selection_requires_a_frozen_app(builder):
+    with pytest.raises(RuntimeError, match="Freeze the Qt app"):
+        builder.bundled_distributions(builder.DIST / "wordkeep-app")
 
 
-def fake_release(builder, signature="unchanged"):
-    (builder.RESOURCES / "wordkeep-backend").write_bytes(b"executable")
-    (builder.RESOURCES / "build-manifest.json").write_text(
-        json.dumps(
-            {
-                "fingerprint": signature,
-                "files": {"wordkeep-backend": 10},
-            }
-        ),
-        encoding="utf-8",
-    )
-
-
-def test_existing_release_skips_environment_sync_and_packaging(builder, monkeypatch):
-    fake_release(builder)
-    monkeypatch.setattr(builder, "fingerprint", lambda: "unchanged")
-    monkeypatch.setattr(builder, "architecture", lambda: "arm64")
-
-    def unexpected():
-        pytest.fail("A complete matching release should be reused")
-
-    monkeypatch.setattr(builder, "build_environment", unexpected)
-    builder.main(["build"])
-    assert (builder.RESOURCES / "wordkeep-backend").read_bytes() == b"executable"
-
-
-@pytest.mark.parametrize("change", ["source", "missing", "truncated"])
-def test_stale_or_incomplete_release_requires_build(builder, change):
-    fake_release(builder)
-    if change == "missing":
-        (builder.RESOURCES / "wordkeep-backend").unlink()
-    elif change == "truncated":
-        (builder.RESOURCES / "wordkeep-backend").write_bytes(b"bad")
-    signature = "new source" if change == "source" else "unchanged"
-    assert not builder.reusable(signature)
-
-
-def test_force_uses_isolated_worker_even_with_valid_output(builder, monkeypatch):
-    fake_release(builder)
-    monkeypatch.setattr(builder, "fingerprint", lambda: "unchanged")
-    monkeypatch.setattr(builder, "architecture", lambda: "arm64")
-    python = builder.BUILD / "venv/bin/python"
-    monkeypatch.setattr(builder, "build_environment", lambda: python)
-    calls = []
-    monkeypatch.setattr(
-        builder.subprocess, "run", lambda command, **kw: calls.append((command, kw))
-    )
-    monkeypatch.setenv("PYTHONPATH", "/unrelated/source")
-    builder.main(["build", "--force"])
-    command, options = calls[0]
-    assert command[0] == str(python)
-    assert command[-3:] == ["build", "--worker", "--force"]
-    assert "PYTHONPATH" not in options["env"]
-
-
-def test_isolated_environment_installs_only_runtime_and_packaging(builder, monkeypatch):
+def test_export_environment_and_inference_runtime_are_separate(builder, monkeypatch):
     (builder.ROOT / ".python-version").write_text("3.14.10\n", encoding="utf-8")
     monkeypatch.setenv("VIRTUAL_ENV", str(builder.ROOT / ".venv"))
     monkeypatch.setattr(builder.shutil, "which", lambda command: "/tools/uv")
@@ -281,15 +177,18 @@ def test_isolated_environment_installs_only_runtime_and_packaging(builder, monke
     monkeypatch.setattr(
         builder.subprocess, "run", lambda command, **kw: calls.append((command, kw))
     )
-    python = builder.build_environment()
+    python = builder.model_export_environment()
+    builder.install_runtime(builder.ROOT / ".venv/bin/python")
     command, options = calls[0]
     assert "--locked" in command and "--managed-python" in command
-    assert "--no-default-groups" in command and "--no-editable" in command
-    assert command[command.index("--group") + 1] == "packaging"
+    assert "--no-editable" in command
+    assert command[command.index("--only-group") + 1] == "model-export"
     assert command[command.index("--python") + 1] == "3.14.10"
-    assert options["env"]["UV_PROJECT_ENVIRONMENT"] == str(builder.BUILD / "venv")
+    assert options["env"]["UV_PROJECT_ENVIRONMENT"] == str(
+        builder.BUILD / "model-export-venv"
+    )
     assert "VIRTUAL_ENV" not in options["env"]
-    assert python.is_relative_to(builder.BUILD / "venv")
+    assert python.is_relative_to(builder.BUILD / "model-export-venv")
     runtime, _ = calls[1]
     assert "--no-deps" in runtime
     assert runtime[-1] == f"executorch=={builder.EXECUTORCH_VERSION}"
@@ -301,17 +200,14 @@ def test_clean_preserves_development_environment_and_source_models(
 ):
     keep = [".venv/marker", "data/hanlp/model.pt", "src/wordkeep_backend/module.py"]
     caches = [
-        "build/pyinstaller/cache",
-        "build/frozen/cache",
         "build/downloads/model.zip",
+        "build/model-export-venv/marker",
         "build/uv-cache/cache",
         ".pytest_cache/cache",
         "src/wordkeep_backend/__pycache__/module.pyc",
-        "dist/wordkeep-backend.partial/unfinished",
     ]
     outputs = [
-        "build/venv/marker",
-        "dist/wordkeep-backend/executable",
+        "build/marker",
         "dist/package.whl",
     ]
     for name in keep + caches + outputs:
@@ -322,34 +218,3 @@ def test_clean_preserves_development_environment_and_source_models(
     assert all((builder.ROOT / name).is_file() for name in keep)
     assert all(not (builder.ROOT / name).exists() for name in caches)
     assert all((builder.ROOT / name).exists() != all_outputs for name in outputs)
-
-
-def test_fingerprint_tracks_build_inputs_but_not_generated_bytecode(
-    builder, monkeypatch
-):
-    monkeypatch.delenv("WORDKEEP_CODESIGN_IDENTITY", raising=False)
-    for name in (
-        "pyproject.toml",
-        "uv.lock",
-        ".python-version",
-        "data/model-manifest.json",
-        "data/download_models.py",
-        "data/export_models.py",
-    ):
-        (builder.ROOT / name).write_text("input", encoding="utf-8")
-    src = builder.ROOT / "src/wordkeep_backend"
-    src.mkdir(parents=True)
-    (src / "__init__.py").write_text("version = 1", encoding="utf-8")
-    original = builder.fingerprint()
-    monkeypatch.setenv("WORDKEEP_CODESIGN_IDENTITY", "A" * 40)
-    signed = builder.fingerprint()
-    assert signed != original
-    monkeypatch.setenv("WORDKEEP_CODESIGN_IDENTITY", "B" * 40)
-    assert builder.fingerprint() not in (original, signed)
-    monkeypatch.delenv("WORDKEEP_CODESIGN_IDENTITY")
-    assert builder.fingerprint() == original
-    (src / "__pycache__").mkdir()
-    (src / "__pycache__/bytecode.pyc").write_bytes(b"generated")
-    assert builder.fingerprint() == original
-    (src / "__init__.py").write_text("version = 2", encoding="utf-8")
-    assert builder.fingerprint() != original
