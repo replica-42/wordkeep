@@ -6,14 +6,9 @@ Item {
     id: pane
     required property var api
     required property int windowWidth
-    required property var openShare
     readonly property var work: api.state
     readonly property var report: api.annual
     readonly property int inset: Math.min(56, Math.max(16, Math.round(windowWidth * 0.04)))
-
-    function closeExcerpt() {
-        keywords.closeExcerpt();
-    }
 
     EmptyState {
         visible: !pane.report.hasPosts
@@ -68,6 +63,29 @@ Item {
                 font.bold: true
                 color: Theme.green
             }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.bottomMargin: 8
+                Label {
+                    Layout.fillWidth: true
+                    text: "点选月份、日期或时段查看博文，再点一次回到全年。"
+                    wrapMode: Text.Wrap
+                    font.pixelSize: Theme.metaSize
+                    color: Theme.muted
+                }
+                Label { text: "少"; color: Theme.muted; font.pixelSize: Theme.metaSize }
+                Repeater {
+                    model: pane.api.calendarData.colors
+                    Rectangle {
+                        required property string modelData
+                        implicitWidth: 10
+                        implicitHeight: 10
+                        radius: 2
+                        color: modelData
+                    }
+                }
+                Label { text: "多"; color: Theme.muted; font.pixelSize: Theme.metaSize }
+            }
             YearCalendar {
                 Layout.fillWidth: true
                 api: pane.api
@@ -99,19 +117,21 @@ Item {
                 font.pixelSize: 23
                 font.bold: true
             }
+            Label {
+                visible: pane.report.layout.words.length > 0
+                Layout.fillWidth: true
+                text: pane.report.word ? "正在阅读「" + pane.report.word + "」的 " + pane.report.docs + " 篇原文" : "点选关键词，在左侧阅读相关原文。"
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: Theme.muted
+                font.pixelSize: Theme.metaSize
+            }
             AnnualKeywords {
                 id: keywords
                 api: pane.api
                 visible: pane.report.layout.words.length > 0
                 Layout.preferredWidth: Math.min(article.width, 490)
                 Layout.alignment: Qt.AlignHCenter
-                onReveal: panel => {
-                    Qt.callLater(() => {
-                        const edge = panel.mapToItem(scroller.contentItem, 0, panel.height).y;
-                        if (edge > scroller.contentY + scroller.height)
-                            scroller.contentY = Math.min(scroller.contentHeight - scroller.height, edge - scroller.height + 8);
-                    });
-                }
             }
             Label {
                 visible: pane.work.job === "annual" || (pane.report.attempted && pane.report.layout.words.length === 0)
@@ -123,14 +143,6 @@ Item {
                 enabled: !pane.work.busy
                 text: "分析关键词"
                 onClicked: pane.api.analyzeYear()
-            }
-            ActionButton {
-                objectName: "openShareCard"
-                Layout.alignment: Qt.AlignRight
-                Layout.topMargin: 24
-                enabled: !pane.work.busy
-                text: "分享卡…"
-                onClicked: pane.openShare()
             }
         }
     }

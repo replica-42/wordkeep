@@ -53,9 +53,8 @@ from .annual import (
 )
 from .cloud import CloudOptions, MaskImage
 from .posts import BlogPost, read_posts
-from .review import sources
 from .settings import Preferences, SettingsSession
-from .tables import DetailModels
+from .tables import DetailModels, Page
 from .tasks import Job
 
 logger = logging.getLogger(__name__)
@@ -79,6 +78,7 @@ class Workbench(QObject):
     postPageChanged = Signal()
     termPageChanged = Signal()
     termChanged = Signal()
+    readerChanged = Signal()
     calendarChanged = Signal()
     annualChanged = Signal()
     cloudChanged = Signal()
@@ -122,6 +122,8 @@ class Workbench(QObject):
         self.visible: tuple[BlogPost, ...] = ()
         self.detail_index, self.result_index = 1, 0
         self.details = DetailModels()
+        self.reading: Term | None = None
+        self.matches = Page[BlogPost]()
         self.analysis_bounds: tuple[date, date] | None = None
         self.word_sets: dict[str, frozenset[str]] = {}
         self.selection: Selection | None = None
@@ -218,6 +220,7 @@ class Workbench(QObject):
             status=self.status,
             error=self.error,
             filename=self.filename,
+            scopeLabel=f"{self.start}  –  {self.end}",
             fileHint=self.file_hint,
             start=self.start,
             end=self.end,
@@ -250,7 +253,22 @@ class Workbench(QObject):
 
     @Property("QVariantMap", notify=postPageChanged)
     def postPage(self) -> dict:
-        return self.details.post_page()
+        return self.details.post_page(self.details.posts)
+
+    @Property("QVariantMap", notify=readerChanged)
+    def reader(self) -> dict:
+        word = self.reading.text if self.reading else ""
+        return dict(
+            word=word,
+            annual=self.keyword is not None,
+            countText=(
+                f"{self.reading.occurrences:,} 次 · "
+                f"{self.reading.document_count:,} 篇博文"
+            )
+            if self.reading
+            else "",
+            page=self.details.post_page(self.matches, word),
+        )
 
     @Property("QVariantMap", notify=termPageChanged)
     def termPage(self) -> dict:
@@ -282,16 +300,6 @@ class Workbench(QObject):
             layout=self.keywords,
             word=excerpt.text if excerpt else "",
             docs=excerpt.document_count if excerpt else 0,
-            examples=[
-                dict(
-                    text=text,
-                    day=str(post.day) if post else "",
-                    key=post.post.id if post else "",
-                )
-                for text, post in sources(excerpt, self.year_posts)
-            ]
-            if excerpt
-            else [],
         )
 
     @Property("QVariantMap", notify=cloudChanged)
@@ -666,6 +674,7 @@ class Workbench(QObject):
 
     @Slot()
     def clearSelection(self) -> None:
+        self.closeReader()
         self.selection = None
         self._show_posts()
         self.changed.emit()
@@ -678,11 +687,6 @@ class Workbench(QObject):
             selection = Selection(
                 day, f"{day} · {len(entries):,} 篇博文", tuple(entries)
             )
-        elif kind == "post":
-            entries = tuple(p for p in self.year_posts if p.post.id == key)
-            if not entries:
-                return
-            selection = Selection(f"post:{key}", f"{entries[0].day} · 原文", entries)
         elif kind in ("month", "hour") and key.isdigit():
             index = int(key)
             if kind == "month" and 1 <= index <= 12:
@@ -701,6 +705,7 @@ class Workbench(QObject):
         else:
             return
         if selection.posts:
+            self.closeReader()
             if self.selection == selection:
                 self.clearSelection()
             else:
@@ -715,6 +720,8 @@ class Workbench(QObject):
 
     @Slot(int)
     def setResultTab(self, index: int) -> None:
+        if index != self.result_index:
+            self.closeReader()
         self.result_index = index
         if index == 0 and self.selection is not None:
             self.clearSelection()
@@ -749,12 +756,42 @@ class Workbench(QObject):
         self.termChanged.emit()
 
     @Slot(str)
+    def readTerm(self, word: str) -> None:
+        result = self.details.analysis
+        if not result or not self._fresh():
+            return
+        term = next((t for t in result.terms if t.text == word), None)
+        if term:
+            self._read_posts(term, self.details.term_sources)
+
+    def _read_posts(self, term: Term, posts: tuple[BlogPost, ...]) -> None:
+        self.reading = term
+        self.matches.replace(tuple(p for p in posts if p.post.id in term.post_ids))
+        self.readerChanged.emit()
+
+    @Slot(int)
+    def turnReader(self, step: int) -> None:
+        self.matches.turn(step)
+        self.readerChanged.emit()
+
+    @Slot()
+    def closeReader(self) -> None:
+        if self.reading:
+            self.reading = None
+            self.matches.replace(())
+            if self.keyword:
+                self.keyword = None
+                self.annualChanged.emit()
+            self.readerChanged.emit()
+
+    @Slot(str)
     def copy(self, text: str) -> None:
         QGuiApplication.clipboard().setText(text)
 
     @Slot()
     def analyze(self) -> None:
         if self.visible and not self.job:
+            self.closeReader()
             self._remember_range()
             self._analyze(self.visible, annual=False)
 
@@ -807,6 +844,8 @@ class Workbench(QObject):
         )
 
     def _set_annual(self, result: AnalysisResult | None) -> None:
+        if self.keyword:
+            self.closeReader()
         self.annual_result = result
         self.keyword = None
         self.annual_attempted = result is not None
@@ -817,7 +856,11 @@ class Workbench(QObject):
     def selectKeyword(self, text: str) -> None:
         terms = self.annual_result.terms[:24] if self.annual_result else ()
         term = next((term for term in terms if term.text == text), None)
-        self.keyword = None if self.keyword == term else term
+        if not term or self.keyword == term:
+            self.closeReader()
+            return
+        self.keyword = term
+        self._read_posts(term, self.year_posts)
         self.annualChanged.emit()
 
     @Slot(str, "QVariant")
@@ -1167,6 +1210,7 @@ class Workbench(QObject):
         self._maybe_annual()
 
     def _settings_saved(self) -> None:
+        self.closeReader()
         self.analysis_bounds = None
         self._read_word_lists()
         self.annual_results.clear()

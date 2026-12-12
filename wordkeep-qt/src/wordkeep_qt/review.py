@@ -23,7 +23,10 @@ def sources(
 
 
 def highlight(text: str, word: str) -> str:
-    marker = f'<span style="background-color: #e0eee2;">{escape(word)}</span>'
+    marker = (
+        '<span style="background-color:#dcebdd;color:#1c432e;font-weight:600">'
+        f"{escape(word)}</span>"
+    )
     return marker.join(
         escape(piece).replace("\n", "<br>") for piece in text.split(word)
     )
@@ -38,7 +41,7 @@ def example_html(term: Term, posts: tuple[BlogPost, ...]) -> str:
             else ""
         )
         excerpts.append(
-            '<p style="margin-top:0;margin-bottom:12px;line-height:135%">'
+            '<p style="margin-top:0;margin-bottom:16px;line-height:155%">'
             f"{stamp}<br>{highlight(text, term.text)}</p>"
         )
     return "".join(excerpts)

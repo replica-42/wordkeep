@@ -94,6 +94,7 @@ class Term:
     sources: frozenset[Source]
     examples: tuple[str, ...]
     example_post_ids: tuple[str, ...] = ()
+    post_ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -304,6 +305,7 @@ class TextAnalyzer:
                 frozenset(entry.sources),
                 tuple(entry.examples),
                 tuple(entry.example_post_ids),
+                frozenset(entry.posts),
             )
             for text, entry in sorted(
                 stats.items(),

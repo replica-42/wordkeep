@@ -80,7 +80,8 @@ class Summary:
                 style = f"color:{GREEN}"
                 if tone == "total":
                     style += ";font-size:132%"
-            return f'<strong style="{style}">{escape(text)}</strong>'
+            label = escape(text).replace(" ", "&nbsp;")
+            return f'<strong style="{style}">{label}</strong>'
 
         days = emphasize(f"{len(self.days):,} 天")
         total = emphasize(f"{self.total:,} 篇", "total")
@@ -137,6 +138,7 @@ def calendar(year: int, summary: Summary) -> dict:
                 )
             )
     return dict(
+        colors=list(HEAT_COLORS),
         weeks=math.ceil((len(days) + offset) / 7),
         days=days,
         months=months,

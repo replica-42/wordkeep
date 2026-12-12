@@ -230,6 +230,7 @@ def test_analysis_applies_caller_thresholds_and_example_limit(
     assert result.frequencies == {"猫": 3}
     assert result.terms[0].examples == (first.text, second.text)[:example_limit]
     assert result.terms[0].example_post_ids == ("a", "b")[:example_limit]
+    assert result.terms[0].post_ids == {"a", "b", "c"}
 
 
 def test_frequencies_include_all_retained_terms(analyzer_factory):

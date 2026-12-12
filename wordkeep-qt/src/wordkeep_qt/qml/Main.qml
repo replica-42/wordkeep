@@ -93,11 +93,18 @@ ApplicationWindow {
                     SplitView.minimumWidth: 300
                     SplitView.preferredWidth: workspace.width * 0.43
                     DetailsPane {
+                        visible: !root.controller.reader.word
                         anchors.fill: parent
                         anchors.rightMargin: 8
                         api: root.controller
                         choosePosts: () => postsFile.open()
                         openSettings: (section, word) => root.controller.openSettings(section, word)
+                    }
+                    Reader {
+                        anchors.fill: parent
+                        anchors.rightMargin: 8
+                        api: root.controller
+                        visible: !!root.controller.reader.word
                     }
                 }
 
@@ -131,7 +138,7 @@ ApplicationWindow {
                             }
                             ComboField {
                                 objectName: "reviewYear"
-                                Layout.preferredWidth: 104
+                                Layout.preferredWidth: parent.width < 425 ? 88 : 104
                                 visible: root.work.resultIndex === 1 && count > 1
                                 enabled: !root.work.busy
                                 Accessible.name: "回顾年份"
@@ -141,7 +148,17 @@ ApplicationWindow {
                                 onActivated: index => root.controller.setReviewYear(model[index])
                             }
                             ActionButton {
+                                objectName: "openShareCard"
+                                visible: root.work.resultIndex === 1 && root.controller.annual.hasPosts
+                                enabled: !root.work.busy
+                                text: parent.width < 425 ? "分享…" : "分享卡…"
+                                primary: true
+                                onClicked: shareCard.showCard()
+                            }
+                            ActionButton {
                                 objectName: "openSettings"
+                                square: parent.width < 425
+                                Accessible.name: "设置"
                                 icon.source: "../assets/settings.svg"
                                 text: "设置"
                                 enabled: !root.work.busy
@@ -164,7 +181,6 @@ ApplicationWindow {
                                 id: annual
                                 api: root.controller
                                 windowWidth: root.width
-                                openShare: () => shareCard.showCard()
                             }
                         }
                     }
@@ -286,14 +302,14 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: !shareCard.opened && (root.work.settings || root.work.cancellable || (root.work.resultIndex === 1 && root.controller.annual.word !== ""))
+        enabled: !shareCard.opened && !textMask.opened && (root.work.settings || root.work.cancellable || !!root.controller.reader.word)
         onActivated: {
             if (root.work.settings)
                 root.controller.settings.navigate(-1);
             else if (root.work.cancellable)
                 root.controller.cancel();
             else
-                annual.closeExcerpt();
+                root.controller.closeReader();
         }
     }
 }

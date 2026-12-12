@@ -10,7 +10,7 @@ PaneSplit {
     readonly property var detail: api.termDetail
     layoutName: "terms"
     orientation: Qt.Vertical
-    secondSize: 180
+    secondSize: 230
 
     ColumnLayout {
         SplitView.minimumHeight: 145
@@ -128,7 +128,8 @@ PaneSplit {
                 Accessible.name: text + "，" + modelData.count + " 次，" + modelData.docs + " 篇"
                 background: Rectangle {
                     color: row.highlighted ? Theme.selection : row.hovered || row.visualFocus ? Theme.hover : "transparent"
-                    Divider {
+                    Rectangle {
+                        color: Theme.faint
                         anchors.bottom: parent.bottom
                         width: parent.width
                         height: 1
@@ -149,11 +150,24 @@ PaneSplit {
                         rightPadding: 8
                         text: row.modelData.count
                     }
-                    Label {
+                    AbstractButton {
+                        id: docs
                         Layout.preferredWidth: 76
-                        horizontalAlignment: Text.AlignRight
-                        rightPadding: 8
-                        text: row.modelData.docs
+                        Layout.fillHeight: true
+                        enabled: !panel.work.stale && !panel.work.busy
+                        hoverEnabled: true
+                        Accessible.name: "查看「" + row.modelData.word + "」的 " + row.modelData.docs + " 篇原文"
+                        ToolTip.visible: hovered
+                        ToolTip.text: Accessible.name
+                        contentItem: Label {
+                            horizontalAlignment: Text.AlignRight
+                            verticalAlignment: Text.AlignVCenter
+                            rightPadding: 8
+                            text: row.modelData.docs
+                            color: docs.enabled ? Theme.green : Theme.muted
+                            font.underline: docs.hovered || docs.visualFocus
+                        }
+                        onClicked: panel.api.readTerm(row.modelData.word)
                     }
                 }
                 onClicked: panel.api.selectTerm(text)
@@ -187,7 +201,7 @@ PaneSplit {
 
     Item {
         SplitView.minimumHeight: 130
-        SplitView.preferredHeight: 180
+        SplitView.preferredHeight: 230
 
         ColumnLayout {
             anchors.fill: parent
@@ -199,10 +213,12 @@ PaneSplit {
             Item {
                 id: heading
                 Layout.fillWidth: true
-                implicitHeight: Math.max(title.implicitHeight, subtitle.implicitHeight)
+                implicitHeight: 34
                 Label {
                     id: title
                     width: Math.min(implicitWidth, Math.max(0, heading.width - subtitle.implicitWidth - 12))
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.family: panel.api.readingFamily
                     text: panel.detail.word
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
@@ -210,19 +226,15 @@ PaneSplit {
                     font.bold: true
                     color: Theme.green
                 }
-                Label {
+                ActionButton {
                     id: subtitle
-                    x: title.width + 12
-                    anchors.baseline: title.baseline
-                    text: "原文例句"
-                    color: Theme.muted
-                    font.pixelSize: Theme.metaSize
+                    objectName: "readTerm"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "查看 " + panel.detail.docs + " 篇原文"
+                    enabled: !panel.work.stale && !panel.work.busy
+                    onClicked: panel.api.readTerm(panel.detail.word)
                 }
-            }
-            Label {
-                text: panel.detail.counts
-                font.pixelSize: Theme.metaSize
-                color: Theme.muted
             }
             ScrollView {
                 Layout.fillWidth: true
@@ -237,7 +249,8 @@ PaneSplit {
                     selectByMouse: true
                     padding: 0
                     color: Theme.ink
-                    font.pixelSize: Theme.textSize
+                    font.family: panel.api.readingFamily
+                    font.pixelSize: 15
                     background: Item {}
                 }
             }

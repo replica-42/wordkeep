@@ -1,12 +1,13 @@
 """Paged detail models consumed by the Quick lists."""
 
 from collections.abc import Sequence
+from html import escape
 
 from PySide6.QtCore import QCollator, QLocale
 from wordkeep_backend import AnalysisResult, Term
 
 from .posts import BlogPost
-from .review import example_html
+from .review import example_html, highlight
 
 PAGE_SIZE = 50
 
@@ -72,17 +73,25 @@ class DetailModels:
             terms.sort(key=lambda term: getattr(term, key), reverse=not self.ascending)
         self.terms.replace(terms)
 
-    def post_page(self) -> dict:
-        start = self.posts.index * PAGE_SIZE
-        count = len(self.posts.rows)
+    @staticmethod
+    def post_page(posts: Page[BlogPost], word: str = "") -> dict:
+        start = posts.index * PAGE_SIZE
+        count = len(posts.rows)
         first, last = start + 1 if count else 0, min(start + PAGE_SIZE, count)
         return dict(
-            **self.posts.navigation(),
+            **posts.navigation(),
             label=f"{first}–{last} / {count:,} 篇",
             count=count,
             rows=[
-                dict(day=str(p.day), timestamp=p.created_at, text=p.post.text)
-                for p in self.posts.visible()
+                dict(
+                    day=str(p.day),
+                    timestamp=p.created_at,
+                    text=p.post.text,
+                    marked=highlight(p.post.text, word)
+                    if word
+                    else escape(p.post.text).replace("\n", "<br>"),
+                )
+                for p in posts.visible()
             ],
         )
 
@@ -116,9 +125,10 @@ class DetailModels:
     def current_detail(self) -> dict:
         term = self.current
         if term is None:
-            return dict(word="", counts="", examples="")
+            return dict(word="", counts="", docs=0, examples="")
         return dict(
             word=term.text,
             counts=f"{term.occurrences:,} 次 · {term.document_count:,} 篇博文",
+            docs=term.document_count,
             examples=example_html(term, self.term_sources),
         )

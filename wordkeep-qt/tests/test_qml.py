@@ -607,6 +607,61 @@ class QmlTest(TestCase):
                 self.assertTrue(workbench.state["stale"])
                 self.assertFalse(workbench.cloud["exportable"])
 
+    def test_read_all_matches_without_changing_analysis(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "archive.ndjson"
+            path.write_text(
+                "".join(
+                    f'{{"id":"{i}","created_at":"2026-03-05",'
+                    f'"text":"朋友 <x> & {i}"}}\n'
+                    for i in range(54)
+                ),
+                encoding="utf-8",
+            )
+            with self.open_window(Preferences(root / "profile")) as (workbench, window):
+                workbench.openPosts(QUrl.fromLocalFile(str(path)))
+                self.finish_job(workbench)
+                # One other post contains the same characters but wasn't a token match.
+                ids = frozenset(str(i) for i in range(53))
+                first = Term("朋友", 60, 53, frozenset(), (), post_ids=ids)
+                terms = (first,) + tuple(
+                    Term(f"词语{i}", 1, 1, frozenset(), (), post_ids=frozenset({"1"}))
+                    for i in range(55)
+                )
+                with patch.object(
+                    workbench.backend,
+                    "analyze",
+                    return_value=AnalysisResult(terms, 54, 54),
+                ):
+                    workbench.analyze()
+                    self.finish_job(workbench)
+                    workbench.searchTerms("词语")
+                    workbench.turnPage(True, 1)
+                    workbench.selectTerm(workbench.termPage["rows"][0]["word"])
+                    page, word = workbench.termPage, workbench.termDetail["word"]
+                    workbench.readTerm("朋友")
+                    reader = workbench.reader["page"]
+                    self.assertEqual(reader["count"], 53)
+                    self.assertIn(">朋友</span>", reader["rows"][0]["marked"])
+                    self.assertIn("&lt;x&gt; &amp;", reader["rows"][0]["marked"])
+                    workbench.turnReader(1)
+                    self.assertEqual(len(workbench.reader["page"]["rows"]), 3)
+                    workbench.closeReader()
+                    self.assertEqual(workbench.termPage, page)
+                    self.assertEqual(workbench.termDetail["word"], word)
+                    self.assertEqual(workbench.postPage["count"], 54)
+                    workbench.setResultTab(1)
+                    self.finish_job(workbench)
+                    workbench.selectKeyword("朋友")
+                    self.assertEqual(workbench.reader["page"]["count"], 53)
+                    self.assertTrue(workbench.reader["annual"])
+                    workbench.selectKeyword("词语0")
+                    self.assertEqual(workbench.reader["page"]["count"], 1)
+                    workbench.selectPeriod("month", "3")
+                    self.assertFalse(workbench.reader["word"])
+                    self.assertFalse(workbench.annual["word"])
+
     def test_analysis_and_review_year_controls_are_independent(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
