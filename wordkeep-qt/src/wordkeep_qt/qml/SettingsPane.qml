@@ -32,31 +32,6 @@ ColumnLayout {
     Divider {
         Layout.fillWidth: true
     }
-    Rectangle {
-        Layout.fillWidth: true
-        implicitHeight: 48
-        visible: pane.settings.pending
-        color: Theme.notice
-        RowLayout {
-            anchors.fill: parent
-            anchors.margins: 8
-            Label {
-                Layout.fillWidth: true
-                text: "当前页的修改尚未保存。"
-                color: Theme.noticeInk
-            }
-            ActionButton {
-                text: "继续编辑"
-                onClicked: pane.session.keepEditing()
-            }
-            ActionButton {
-                text: "放弃修改"
-                danger: true
-                onClicked: pane.session.discard()
-            }
-        }
-    }
-
     RowLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true

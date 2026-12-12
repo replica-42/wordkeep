@@ -1,6 +1,7 @@
 """Qt workbench bridge: route QML actions and synchronize the feature models."""
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from sys import platform
 
@@ -20,6 +21,7 @@ from .tables import DetailModels, Page
 from .tasks import Job, TaskRunner
 from .timeline import AnnualReview, Timeline
 from .word_edits import WordEdits
+from .word_lists import WordListChanged, WordListSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +36,7 @@ class Workbench(QObject):
     annualChanged = Signal()
     shareChanged = Signal()
     closeReady = Signal()
+    closeCancelled = Signal()
     resetSplits = Signal()
 
     def __init__(
@@ -47,6 +50,9 @@ class Workbench(QObject):
             preferences, self, can_uninstall=can_uninstall
         )
         self.settings_session.closed.connect(self._leave_settings)
+        self.settings_session.closeCancelled.connect(self.closeCancelled)
+        self.settings_session.wordListRequested.connect(self.openSettings)
+        self.settings_session.wordListsRead.connect(self._sync_word_lists)
         self.settings_session.quitRequested.connect(self._quit_after_settings)
         self.settings_session.analysisSaved.connect(self._settings_saved)
         self.settings_session.reanalyzeRequested.connect(self._reanalyze_saved)
@@ -66,6 +72,8 @@ class Workbench(QObject):
         self.review = AnnualReview()
         self.analysis = AnalysisSession()
         self._edits = WordEdits(self)
+        self._after_edits: Callable[[], None] | None = None
+        self._edits_prompt: dict = {}
         self.detail_index, self.result_index = 1, 0
         self.details = DetailModels()
         self.reading: Term | None = None
@@ -127,13 +135,57 @@ class Workbench(QObject):
         try:
             if self.preferences.analysis() != inputs.config:
                 raise ValueError("分析设置已更新，请重新分析后再确认。")
-            self._edits.save(self.preferences.word_lists)
+            self._save_word_edits()
         except (OSError, ValueError) as error:
             self.jobs.report_error(str(error))
             return False
         self.setResultTab(0)
         self.analyze()
         return True
+
+    def _save_word_edits(self) -> None:
+        try:
+            self._edits.save(self.preferences.word_lists)
+        except WordListChanged as conflict:
+            self._sync_word_lists(conflict.current)
+            raise
+
+    def _confirm_edits(self, message: str, proceed: Callable[[], None]) -> None:
+        if not self._edits.pending:
+            proceed()
+            return
+        self._after_edits = proceed
+        self._edits_prompt = dict(
+            title=f"有 {len(self._edits.pending)} 个词表改动尚未保存",
+            message=message + self._edits.state["cleanup"],
+            other="放弃改动",
+            action="discard",
+        )
+        self.changed.emit()
+
+    @Slot(str)
+    def resolveWordEdits(self, action: str) -> None:
+        proceed = self._after_edits
+        if proceed is None:
+            return
+        if action == "save":
+            try:
+                # Saving before navigation does not depend on the visible date range.
+                self._save_word_edits()
+            except (OSError, ValueError) as error:
+                self._edits_prompt["error"] = str(error)
+                self.changed.emit()
+                return
+        elif action == "discard":
+            self._edits.discard()
+        self._after_edits = None
+        self._edits_prompt = {}
+        self.changed.emit()
+        if action in ("save", "discard"):
+            proceed()
+        else:
+            self.closeCancelled.emit()
+            self._maybe_annual()
 
     @Property(str, constant=True)
     def readingFamily(self) -> str:
@@ -166,6 +218,7 @@ class Workbench(QObject):
             else "",
             changes=self.analysis.changes if fresh else "",
             settings=self.in_settings,
+            editsPrompt=self._edits_prompt,
             filename=self.filename,
             fileHint=self.file_hint,
             canAnalyze=not self.job
@@ -245,7 +298,7 @@ class Workbench(QObject):
 
     @Slot("QVariantList", result=bool)
     def dropPosts(self, urls: list[QUrl]) -> bool:
-        if self.job or self.in_settings or self.jobs.closing:
+        if self.job or self.in_settings or self.jobs.closing or self._after_edits:
             return False
         if (
             len(urls) != 1
@@ -259,12 +312,25 @@ class Workbench(QObject):
 
     @Slot(QUrl)
     def openPosts(self, url: QUrl) -> None:
-        if not url.isLocalFile() or self.job or self.in_settings or self.jobs.closing:
+        if (
+            not url.isLocalFile()
+            or self.job
+            or self.in_settings
+            or self.jobs.closing
+            or self._after_edits
+        ):
             return
         path = Path(url.toLocalFile())
 
         def loaded(data: tuple[tuple[BlogPost, ...], int]) -> None:
-            posts, size = data
+            # Ask only after a successful read. Cancelling keeps the original document.
+            self._post_status()
+            self._confirm_edits(
+                f"导入「{path.name}」前，是否保存这些改动？",
+                lambda: install(*data),
+            )
+
+        def install(posts: tuple[BlogPost, ...], size: int) -> None:
             self.document_path = str(path)
             self.filename, self.file_hint = path.name, f"{path} · {size:,} 字节"
             self.timeline.load(posts)
@@ -279,6 +345,8 @@ class Workbench(QObject):
             self.termPageChanged.emit()
             self.termChanged.emit()
             self.jobs.status = "文件已读取"
+            self.changed.emit()
+            self._maybe_annual()
 
         self.jobs.start(
             "import",
@@ -441,6 +509,8 @@ class Workbench(QObject):
         if (
             self.result_index == 1
             and not self.in_settings
+            and not self._after_edits
+            and not self.jobs.closing
             and not self.review.attempted
         ):
             self.analyzeYear()
@@ -450,10 +520,12 @@ class Workbench(QObject):
         if self.review.posts and not self.job and not self.jobs.closing:
             self._analyze(self.review.posts, annual=True)
 
-    def _read_inputs(self) -> AnalysisInputs | None:
+    def _read_inputs(
+        self, lists: WordListSnapshot | None = None
+    ) -> AnalysisInputs | None:
         try:
             inputs = AnalysisInputs(
-                self.preferences.analysis(), self.preferences.word_lists.read()
+                self.preferences.analysis(), lists or self.preferences.word_lists.read()
             )
             _ = inputs.lists.words
         except (OSError, ValueError) as error:
@@ -622,11 +694,22 @@ class Workbench(QObject):
         )
 
     @Slot(int, str)
-    def openSettings(self, section: int, word: str) -> None:
-        if self.job is None:
+    def openSettings(self, section: int, word: str = "") -> None:
+        if self.job or self.jobs.closing or self._after_edits:
+            return
+
+        def enter() -> None:
             self.in_settings = True
             self.settings_session.open(section, word)
             self.changed.emit()
+
+        if section in (1, 2):
+            self._confirm_edits(
+                "编辑整份词表前，是否保存词频表中的改动？",
+                enter,
+            )
+        else:
+            enter()
 
     def _leave_settings(self) -> None:
         self.in_settings = False
@@ -653,8 +736,14 @@ class Workbench(QObject):
         self._studio.cloudChanged.emit()
 
     def _settings_saved(self) -> None:
-        if self._read_inputs() is not None:
+        if self.settings_session.section == 0:
+            self._read_inputs()
+        if self.analysis.inputs is not None:
             self.jobs.status = "设置已保存"
+        self.changed.emit()
+
+    def _sync_word_lists(self, lists: WordListSnapshot) -> None:
+        self._read_inputs(lists)
         self.changed.emit()
 
     def _reset_splits(self) -> None:
@@ -698,14 +787,27 @@ class Workbench(QObject):
         self.preferences.settings.setValue("quick/height", height)
         self.preferences.settings.sync()
 
+    @property
+    def awaiting_confirmation(self) -> bool:
+        return bool(
+            self._after_edits
+            or self.settings_session.prompt
+            or self.settings_session.pending is not None
+        )
+
     @Slot(result=bool)
     def requestClose(self) -> bool:
+        if self.awaiting_confirmation:
+            return False
         if (
             not self.jobs.closing
             and self.in_settings
             and self.settings_session.draft != self.settings_session.saved
         ):
             self.settings_session.navigate(-2)
+            return False
+        if self._edits.pending:
+            self._confirm_edits("关闭窗口前，是否保存这些改动？", self.closeReady.emit)
             return False
         self.jobs.closing = True
         if self.job is not None:

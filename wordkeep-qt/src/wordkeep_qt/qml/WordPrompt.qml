@@ -9,6 +9,7 @@ Dialog {
     signal choice(string action)
     parent: Overlay.overlay
     anchors.centerIn: parent
+    z: 100
     width: 440
     padding: 20
     modal: true
@@ -45,6 +46,14 @@ Dialog {
             elide: Text.ElideRight
             color: Theme.ink
             lineHeight: 1.35
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: !!dialog.prompt.error
+            text: dialog.prompt.error ?? ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: Theme.error
         }
         RowLayout {
             Layout.fillWidth: true

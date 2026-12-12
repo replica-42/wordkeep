@@ -91,7 +91,7 @@ class Desktop(QObject):
         self.window = roots[0]
         if self.macos:
             controller.changed.connect(self._update_document)
-            controller.settings_session.closeCancelled.connect(self._cancel_quit)
+            controller.closeCancelled.connect(self._cancel_quit)
             controller.settings_session.uninstallRequested.connect(self._uninstall)
         QTimer.singleShot(0, controller, controller.load_resources)
         return True
@@ -151,7 +151,7 @@ class Desktop(QObject):
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if watched is self.app and event.type() == QEvent.Type.Quit:
             if self.window is not None and self.window.isVisible():
-                if not self.quitting:
+                if not self.quitting and not self.controller.awaiting_confirmation:
                     self.quitting = True
                     self.window.close()
                 event.ignore()

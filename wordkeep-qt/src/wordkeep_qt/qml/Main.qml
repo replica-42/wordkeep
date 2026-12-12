@@ -7,6 +7,7 @@ ApplicationWindow {
     id: root
     required property var controller
     readonly property var work: controller.state
+    readonly property bool modalOpen: shareCard.opened || textMask.opened || wordPrompt.visible
     readonly property bool macDesktop: controller.macDesktop
     visible: true
     title: controller.windowTitle
@@ -229,16 +230,22 @@ ApplicationWindow {
     }
 
     WordPrompt {
-        id: settingsPrompt
-        objectName: "settingsPrompt"
-        prompt: root.controller.settings.state.prompt
+        id: wordPrompt
+        objectName: "wordPrompt"
+        readonly property bool staged: !!root.work.editsPrompt.title
+        prompt: staged ? root.work.editsPrompt : root.controller.settings.state.prompt
         readingFamily: root.controller.readingFamily
-        onChoice: action => root.controller.settings.resolvePrompt(action)
+        onChoice: action => {
+            if (staged)
+                root.controller.resolveWordEdits(action);
+            else
+                root.controller.settings.resolvePrompt(action);
+        }
     }
 
     DropArea {
         anchors.fill: parent
-        enabled: !root.work.settings && !root.work.busy && !shareCard.opened && !textMask.opened && !settingsPrompt.visible
+        enabled: !root.work.settings && !root.work.busy && !root.modalOpen
         onEntered: drag => drag.accepted = drag.hasUrls
         onDropped: drop => {
             if (root.controller.dropPosts(drop.urls))
@@ -286,12 +293,12 @@ ApplicationWindow {
 
     Shortcut {
         sequences: [StandardKey.Open]
-        enabled: !root.work.settings && !root.work.busy && !shareCard.opened && !textMask.opened && !settingsPrompt.visible
+        enabled: !root.work.settings && !root.work.busy && !root.modalOpen
         onActivated: postsFile.open()
     }
     Shortcut {
         sequence: "Ctrl+,"
-        enabled: !root.work.busy && !shareCard.opened && !textMask.opened && !settingsPrompt.visible
+        enabled: !root.work.busy && !root.modalOpen
         onActivated: {
             if (root.work.settings)
                 root.controller.settings.navigate(-1);
@@ -301,17 +308,17 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+Return"
-        enabled: root.work.canAnalyze && !root.work.settings && !shareCard.opened && !textMask.opened && !settingsPrompt.visible
+        enabled: root.work.canAnalyze && !root.work.settings && !root.modalOpen
         onActivated: root.controller.analyze()
     }
     Shortcut {
         sequence: "Ctrl+Shift+Return"
-        enabled: !root.work.busy && !root.work.settings && !shareCard.opened && !textMask.opened && !settingsPrompt.visible && root.controller.studio.cloud.ready
+        enabled: !root.work.busy && !root.work.settings && !root.modalOpen && root.controller.studio.cloud.ready
         onActivated: root.controller.studio.generate()
     }
     Shortcut {
         sequence: "Ctrl+Shift+S"
-        enabled: !root.work.settings && !shareCard.opened && !textMask.opened && !settingsPrompt.visible && root.controller.studio.cloud.exportable
+        enabled: !root.work.settings && !root.modalOpen && root.controller.studio.cloud.exportable
         onActivated: cloud.exportCloud()
     }
     Shortcut {
@@ -340,7 +347,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: !shareCard.opened && !textMask.opened && !settingsPrompt.visible && (root.work.settings || root.work.cancellable || !!root.controller.reader.word)
+        enabled: !root.modalOpen && (root.work.settings || root.work.cancellable || !!root.controller.reader.word)
         onActivated: {
             if (root.work.settings)
                 root.controller.settings.navigate(-1);

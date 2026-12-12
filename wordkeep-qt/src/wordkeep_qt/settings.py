@@ -153,6 +153,8 @@ class SettingsSession(QObject):
     changed = Signal()
     analysisSaved = Signal()
     reanalyzeRequested = Signal()
+    wordListRequested = Signal(int)
+    wordListsRead = Signal(object)
     layoutReset = Signal()
     cacheClear = Signal()
     closed = Signal()
@@ -181,7 +183,7 @@ class SettingsSession(QObject):
         text = self.draft.get("text", "")
         return dict(
             section=self.section,
-            prompt=self.prompt,
+            prompt=self.prompt or self._navigation_prompt(),
             cleanup=self._base.cleanup_note if self._base else "",
             sections=list(SECTIONS),
             draft=dict(self.draft),
@@ -222,6 +224,7 @@ class SettingsSession(QObject):
                 base = self.preferences.word_lists.read()
                 self.saved = dict(text=base.cleaned.text(self._kind))
                 self._base = base
+                self.wordListsRead.emit(base)
         except (OSError, ValueError) as error:
             self.error = str(error)
         self.draft = dict(self.saved)
@@ -242,9 +245,19 @@ class SettingsSession(QObject):
             self.notice = self.error = ""
             self.changed.emit()
 
+    def _navigation_prompt(self) -> dict:
+        if self.pending is None:
+            return {}
+        return dict(
+            title=f"「{SECTIONS[self.section]}」有未保存的修改",
+            message="是否保存当前修改后继续？",
+            other="放弃改动",
+            action="discard",
+        )
+
     @Slot(int)
     def navigate(self, section: int) -> None:
-        if section == self.section:
+        if section == self.section or self.prompt or self.pending is not None:
             return
         if self.draft != self.saved:
             self.pending = section
@@ -253,11 +266,13 @@ class SettingsSession(QObject):
             self._follow(section)
 
     def _follow(self, section: int) -> None:
+        self.pending = None
+        self.draft = dict(self.saved)
+        self.changed.emit()
         if section in (-1, -2):
-            self.pending = None
-            self.draft = dict(self.saved)
-            self.changed.emit()
             (self.closed if section == -1 else self.quitRequested).emit()
+        elif section in (1, 2):
+            self.wordListRequested.emit(section)
         else:
             self._load(section)
 
@@ -294,9 +309,12 @@ class SettingsSession(QObject):
         self._retry = None
         if action == "save" and retry:
             retry()
+        elif action == "save" and self.pending is not None:
+            self.save()
+        elif action == "discard":
+            self.discard()
         elif action == "reload":
             self._load(self.section)
-            self.analysisSaved.emit()
         else:
             self.keepEditing()
             self.changed.emit()
@@ -351,6 +369,7 @@ class SettingsSession(QObject):
                 return
         except WordListChanged as conflict:
             current = conflict.current
+            self.wordListsRead.emit(current)
             self._retry = lambda: self._save(current, reanalyze)
             self.prompt = dict(
                 title="词表已被其他程序修改",
@@ -363,15 +382,20 @@ class SettingsSession(QObject):
             self.changed.emit()
             return
         except (OSError, ValueError) as error:
+            self.keepEditing()
             self.error = str(error)
             self.changed.emit()
             return
+        destination = self.pending
+        self.pending = None
         self._load(self.section)
         self.notice = notice
         self.changed.emit()
         if self.section != 3:
             self.analysisSaved.emit()
-        if reanalyze:
+        if destination is not None:
+            self._follow(destination)
+        elif reanalyze:
             self.reanalyzeRequested.emit()
 
     @Slot()

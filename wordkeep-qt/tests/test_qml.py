@@ -1153,9 +1153,32 @@ class QmlTest(TestCase):
                     workbench.settings.keepEditing()
                     self.assertFalse(desktop.quitting)
                     workbench.settings.undo()
+                    workbench.settings.navigate(-1)
 
-                    self.assertTrue(window.close())
+                    with patch.object(
+                        workbench.backend,
+                        "analyze",
+                        return_value=AnalysisResult((), 1, 1),
+                    ):
+                        workbench.analyze()
+                        self.finish_job(workbench)
+                    workbench.edits.stage("朋友", "stopwords")
+                    workbench.openSettings(1, "")
+                    self.app.quit()
                     QTest.qWait(20)
+                    self.assertFalse(desktop.quitting)
+                    workbench.resolveWordEdits("cancel")
+                    self.app.quit()
+                    QTest.qWait(20)
+                    self.assertTrue(desktop.quitting)
+                    self.assertTrue(window.isVisible())
+                    self.assertTrue(workbench.state["editsPrompt"])
+                    workbench.resolveWordEdits("cancel")
+                    self.assertFalse(desktop.quitting)
+                    self.assertFalse(window.close())
+                    workbench.resolveWordEdits("save")
+                    QTest.qWait(20)
+                    self.assertEqual(preferences.stopwords.read_text(), "朋友\n")
                     self.assertIsNone(desktop.window)
                     self.app.applicationStateChanged.emit(
                         Qt.ApplicationState.ApplicationActive
