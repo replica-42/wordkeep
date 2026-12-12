@@ -244,7 +244,7 @@ class QmlTest(TestCase):
                     (Term("i", 5, 1, frozenset(), ()),), 1, 1
                 )
                 workbench.setDates("2026-01-01", "2026-12-31")
-                workbench.analysis_bounds = workbench.bounds
+                workbench.analysis_period = workbench.period
                 workbench.output_spec = (workbench.options.config(), None)
                 workbench._set_output(WordCloudResult(raw, 40, 30, ("old",)))
 
@@ -343,7 +343,7 @@ class QmlTest(TestCase):
                     (Term("i", 5, 1, frozenset(), ()),), 1, 1
                 )
                 workbench.setDates("2026-01-01", "2026-12-31")
-                workbench.analysis_bounds = workbench.bounds
+                workbench.analysis_period = workbench.period
                 old_png = workbench._text_mask.png
                 workbench.output_spec = (workbench.options.config(), None)
                 workbench._set_output(WordCloudResult(old_png, 420, 380, ("old",)))
@@ -607,6 +607,75 @@ class QmlTest(TestCase):
                 self.assertTrue(workbench.state["stale"])
                 self.assertFalse(workbench.cloud["exportable"])
 
+    def test_analyze_selected_period_and_toggle_back_to_review_year(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "posts.jsonl"
+            path.write_text(
+                '{"id":"1","created_at":"2023-03-01","text":"往年"}\n'
+                '{"id":"2","created_at":"2024-02-29T21:30","text":"闰日"}\n'
+                '{"id":"3","created_at":"2024-03-01T21:00","text":"散步"}\n'
+                '{"id":"4","created_at":"2024-03-31T08:00","text":"早晨"}\n'
+                '{"id":"5","created_at":"2024-04-01","text":"春天"}\n',
+                encoding="utf-8",
+            )
+            with self.open_window(Preferences(root / "profile")) as (workbench, window):
+                workbench.openPosts(QUrl.fromLocalFile(str(path)))
+                self.finish_job(workbench)
+                workbench.setAnalysisYear("2023")
+                workbench.options.font = "test.ttf"
+                active = window.findChild(QObject, "activeFilter")
+                term = Term("散步", 1, 1, frozenset(), ())
+
+                def analyze(_config, posts, _cancelled, *, on_progress):
+                    return AnalysisResult((term,), len(posts), len(posts))
+
+                with patch.object(
+                    workbench.backend, "analyze", side_effect=analyze
+                ) as run:
+                    workbench.setResultTab(1)
+                    self.finish_job(workbench)
+                    self.assertEqual(workbench.annual_result.post_count, 4)
+                    for kind, key, ids in (
+                        ("month", "3", ["4", "3"]),
+                        ("day", "2024-02-29", ["2"]),
+                        ("hour", "21", ["3", "2"]),
+                    ):
+                        with self.subTest(kind=kind):
+                            workbench.selectPeriod(kind, key)
+                            self.assertEqual(workbench.postPage["count"], len(ids))
+                            self.assertFalse(workbench.cloud["ready"])
+                            workbench.analyze()
+                            self.finish_job(workbench)
+                            self.assertEqual([p.id for p in run.call_args.args[1]], ids)
+                            self.assertEqual(workbench.state["detailIndex"], 0)
+                            self.assertTrue(active.property("visible"))
+                            workbench.setResultTab(0)
+                            self.assertTrue(workbench.cloud["ready"])
+                            self.assertEqual(workbench.postPage["count"], len(ids))
+                            workbench.setResultTab(1)
+                            workbench.selectPeriod(kind, key)
+                            self.assertEqual(workbench.state["analysisYear"], "2024")
+                            self.assertEqual(workbench.postPage["count"], 4)
+                            self.assertFalse(active.property("visible"))
+                            self.assertTrue(workbench.state["stale"])
+                            workbench.analyze()
+                            self.finish_job(workbench)
+                            self.assertEqual(
+                                [p.id for p in run.call_args.args[1]],
+                                ["5", "4", "3", "2"],
+                            )
+
+                    workbench.selectPeriod("month", "3")
+                    self.assertEqual(workbench.start, "2024-03-01")
+                    self.assertEqual(workbench.end, "2024-03-31")
+                    workbench.clearSelection()
+                    self.assertEqual(workbench.postPage["count"], 4)
+                    workbench.selectPeriod("month", "3")
+                    workbench.setDates("2024-03-31", "2024-03-31")
+                    self.assertEqual(workbench.state["selectionLabel"], "")
+                    self.assertEqual(workbench.postPage["count"], 1)
+
     def test_read_all_matches_without_changing_analysis(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -622,6 +691,11 @@ class QmlTest(TestCase):
             with self.open_window(Preferences(root / "profile")) as (workbench, window):
                 workbench.openPosts(QUrl.fromLocalFile(str(path)))
                 self.finish_job(workbench)
+                self.assertTrue(workbench.state["fullFile"])
+                self.assertEqual(
+                    window.findChild(QObject, "analyzePosts").property("text"),
+                    "分析 54 篇",
+                )
                 # One other post contains the same characters but wasn't a token match.
                 ids = frozenset(str(i) for i in range(53))
                 first = Term("朋友", 60, 53, frozenset(), (), post_ids=ids)
@@ -661,6 +735,9 @@ class QmlTest(TestCase):
                     workbench.selectPeriod("month", "3")
                     self.assertFalse(workbench.reader["word"])
                     self.assertFalse(workbench.annual["word"])
+                    workbench.showAllYears()
+                    self.assertTrue(workbench.state["fullFile"])
+                    self.assertFalse(workbench.state["stale"])
 
     def test_analysis_and_review_year_controls_are_independent(self) -> None:
         with TemporaryDirectory() as directory:

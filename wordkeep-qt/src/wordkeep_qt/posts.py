@@ -22,6 +22,13 @@ class BlogPost:
     day: date
 
 
+@dataclass(frozen=True, slots=True)
+class AnalysisRange:
+    start: date
+    end: date
+    hour: int | None = None
+
+
 def read_posts(path: Path) -> tuple[BlogPost, ...]:
     posts = []
     ids: set[str] = set()

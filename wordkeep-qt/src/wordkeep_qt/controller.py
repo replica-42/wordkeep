@@ -52,7 +52,7 @@ from .annual import (
     render_card,
 )
 from .cloud import CloudOptions, MaskImage
-from .posts import BlogPost, read_posts
+from .posts import AnalysisRange, BlogPost, read_posts
 from .settings import Preferences, SettingsSession
 from .tables import DetailModels, Page
 from .tasks import Job
@@ -117,14 +117,14 @@ class Workbench(QObject):
             remembered_range["from"] if isinstance(remembered_range, dict) else ""
         )
         self.end = remembered_range["to"] if isinstance(remembered_range, dict) else ""
-        self.bounds: tuple[date, date] | None = None
+        self.period: AnalysisRange | None = None
         self.posts: tuple[BlogPost, ...] = ()
         self.visible: tuple[BlogPost, ...] = ()
         self.detail_index, self.result_index = 1, 0
         self.details = DetailModels()
         self.reading: Term | None = None
         self.matches = Page[BlogPost]()
-        self.analysis_bounds: tuple[date, date] | None = None
+        self.analysis_period: AnalysisRange | None = None
         self.word_sets: dict[str, frozenset[str]] = {}
         self.selection: Selection | None = None
         self.years: list[str] = []
@@ -194,9 +194,9 @@ class Workbench(QObject):
 
     def _fresh(self) -> bool:
         return (
-            self.bounds is not None
+            self.period is not None
             and self.details.analysis is not None
-            and self.analysis_bounds == self.bounds
+            and self.analysis_period == self.period
         )
 
     def _cloud_fresh(self) -> bool:
@@ -210,8 +210,26 @@ class Workbench(QObject):
     @Property("QVariantMap", notify=changed)
     def state(self) -> dict:
         result, selection = self.details.analysis, self.selection
+        chart_selection = (
+            selection
+            if selection and selection.period.start.year == self.year
+            else None
+        )
         busy = self.job is not None or self.closing
-        analysis_year = self.start[:4]
+        year = self.start[:4]
+        whole_year = (
+            year in self.years
+            and self.start == f"{year}-01-01"
+            and self.end == f"{year}-12-31"
+        )
+        if selection:
+            scope = selection.label
+        elif whole_year:
+            scope = f"{year} 年"
+        elif self.start == self.end:
+            scope = self.start
+        else:
+            scope = f"{self.start}  –  {self.end}"
         return dict(
             busy=busy,
             job=self.job_kind,
@@ -220,18 +238,20 @@ class Workbench(QObject):
             status=self.status,
             error=self.error,
             filename=self.filename,
-            scopeLabel=f"{self.start}  –  {self.end}",
+            totalPosts=f"{len(self.posts):,}",
+            scopeCount=f"{len(self.visible):,}",
+            fullFile=bool(self.posts)
+            and not self.selection
+            and self.start == str(self.posts[-1].day)
+            and self.end == str(self.posts[0].day),
+            scopeLabel=scope,
             fileHint=self.file_hint,
             start=self.start,
             end=self.end,
             years=self.years,
-            analysisYear=analysis_year
-            if analysis_year in self.years
-            and self.start == f"{analysis_year}-01-01"
-            and self.end == f"{analysis_year}-12-31"
-            else "",
+            analysisYear=year if whole_year else "",
             reviewYear=f"{self.year:04d}",
-            invalid=bool(self.posts) and self.bounds is None,
+            invalid=bool(self.posts) and self.period is None,
             analyzed=result is not None,
             numTerms=f"{len(result.terms):,}" if result else "—",
             hasTerms=bool(result and result.terms),
@@ -244,10 +264,12 @@ class Workbench(QObject):
             ),
             detailIndex=self.detail_index,
             resultIndex=self.result_index,
-            selectionKey=str(selection.key) if selection else "",
-            selectionLabel=selection.label if selection else "",
+            selectionKey=chart_selection.key if chart_selection else "",
+            selectionLabel=f"{scope} · {len(self.visible):,} 篇博文"
+            if selection
+            else "",
             selectionCalendar=bool(
-                selection and isinstance(selection.key, (date, int))
+                chart_selection and chart_selection.period.hour is None
             ),
         )
 
@@ -576,7 +598,7 @@ class Workbench(QObject):
             self.posts, size = data
             self.document_path = str(path)
             self.filename, self.file_hint = path.name, f"{path} · {size:,} 字节"
-            first, last = min(p.day for p in self.posts), max(p.day for p in self.posts)
+            first, last = self.posts[-1].day, self.posts[0].day
             remembered = self._workspace.get("analysis_range")
             if isinstance(remembered, dict) and any(
                 remembered["from"] <= p.day.isoformat() <= remembered["to"]
@@ -586,7 +608,7 @@ class Workbench(QObject):
             else:
                 self.start, self.end = str(first), str(last)
             self.details.set_result(None, ())
-            self.analysis_bounds = None
+            self.analysis_period = None
             self._set_output(None)
             self.years = sorted({f"{p.day.year:04d}" for p in self.posts}, reverse=True)
             remembered_year = self._workspace.get("review_year")
@@ -615,19 +637,27 @@ class Workbench(QObject):
             self.start, self.end = start.strip(), end.strip()
             self._filter_posts()
             self._remember_range()
-            self.changed.emit()
-            self.cloudChanged.emit()
 
     @Slot(str)
     def setAnalysisYear(self, year: str) -> None:
-        if year in self.years:
-            self.setDates(f"{year}-01-01", f"{year}-12-31")
+        if (self.job is None or self.job_kind == "annual") and year in self.years:
+            self.start, self.end = f"{year}-01-01", f"{year}-12-31"
+            self._filter_posts()
+            self._remember_range()
+
+    @Slot()
+    def showAllYears(self) -> None:
+        if self.posts and not self.job:
+            self.start = str(self.posts[-1].day)
+            self.end = str(self.posts[0].day)
+            self._filter_posts()
+            self._remember_range()
 
     @Slot(str)
     def setReviewYear(self, year: str) -> None:
         if self.job is None and year in self.years and int(year) != self.year:
             self._load_review_year(int(year))
-            self.clearSelection()
+            self.changed.emit()
             self._remember(review_year=year)
             self._maybe_annual()
 
@@ -640,78 +670,61 @@ class Workbench(QObject):
         self._set_annual(self.annual_results.get(year))
 
     def _filter_posts(self) -> None:
-        self.bounds = None
+        self.period = None
+        self.selection = None
+        self.visible = ()
         try:
             start, end = date.fromisoformat(self.start), date.fromisoformat(self.end)
             if start <= end:
-                self.bounds = start, end
+                self.period = AnalysisRange(start, end)
+                self.visible = tuple(p for p in self.posts if start <= p.day <= end)
         except ValueError:
             pass
-        self.visible = tuple(
-            p
-            for p in self.posts
-            if self.bounds and self.bounds[0] <= p.day <= self.bounds[1]
-        )
-        self.clearSelection()
+        self._period_changed()
+
+    def _period_changed(self) -> None:
+        self.closeReader()
+        self.details.posts.replace(self.visible)
+        if self.job is None:
+            self._post_status()
+        self.postPageChanged.emit()
+        self.changed.emit()
+        self.cloudChanged.emit()
 
     def _remember_range(self) -> None:
-        if self.bounds:
-            first, last = self.bounds
-            selected = {"from": first.isoformat(), "to": last.isoformat()}
+        if self.period:
+            selected = {
+                "from": self.period.start.isoformat(),
+                "to": self.period.end.isoformat(),
+            }
             if selected != self._workspace.get("analysis_range"):
                 self._remember(analysis_range=selected)
 
     def _post_status(self) -> None:
         self.status = f"{len(self.details.posts.rows):,} 篇博文" if self.posts else ""
 
-    def _show_posts(self) -> None:
-        self.details.posts.replace(
-            self.selection.posts if self.selection else self.visible
-        )
-        if self.job is None:
-            self._post_status()
-        self.postPageChanged.emit()
-
     @Slot()
     def clearSelection(self) -> None:
-        self.closeReader()
-        self.selection = None
-        self._show_posts()
-        self.changed.emit()
+        if self.selection:
+            self.setAnalysisYear(f"{self.selection.period.start.year:04d}")
 
     @Slot(str, str)
     def selectPeriod(self, kind: str, key: str) -> None:
-        if kind == "day":
-            day = date.fromisoformat(key)
-            entries = self.summary.days.get(day, ())
-            selection = Selection(
-                day, f"{day} · {len(entries):,} 篇博文", tuple(entries)
-            )
-        elif kind in ("month", "hour") and key.isdigit():
-            index = int(key)
-            if kind == "month" and 1 <= index <= 12:
-                entries = tuple(self.summary.months[index - 1])
-                selection = Selection(
-                    index,
-                    f"{self.year} 年 {index} 月 · {len(entries):,} 篇博文",
-                    entries,
-                )
-            elif kind == "hour" and 0 <= index < 24:
-                entries = tuple(self.summary.hours[index])
-                label = f"{index:02d}:00–{index + 1:02d}:00 · {len(entries):,} 篇博文"
-                selection = Selection(f"hour:{index}", label, entries)
-            else:
-                return
-        else:
+        if self.job and self.job_kind != "annual":
             return
-        if selection.posts:
-            self.closeReader()
-            if self.selection == selection:
-                self.clearSelection()
-            else:
-                self.selection, self.detail_index = selection, 1
-                self._show_posts()
-                self.changed.emit()
+        selection = self.summary.select_period(self.year, kind, key)
+        if selection is None:
+            return
+        self.detail_index = 1
+        if self.selection and selection.period == self.period:
+            self.setAnalysisYear(f"{self.year:04d}")
+            return
+        self.selection = selection
+        self.period = selection.period
+        self.start, self.end = str(self.period.start), str(self.period.end)
+        self.visible = selection.posts
+        self._period_changed()
+        self._remember_range()
 
     @Slot(int)
     def setDetailTab(self, index: int) -> None:
@@ -723,8 +736,6 @@ class Workbench(QObject):
         if index != self.result_index:
             self.closeReader()
         self.result_index = index
-        if index == 0 and self.selection is not None:
-            self.clearSelection()
         self.changed.emit()
         self._maybe_annual()
 
@@ -816,7 +827,7 @@ class Workbench(QObject):
             self._error(str(error))
             return
         entries = tuple(p.post for p in posts)
-        bounds = self.bounds
+        period = self.period
 
         def done(result: AnalysisResult) -> None:
             if annual:
@@ -825,10 +836,9 @@ class Workbench(QObject):
                 self._post_status()
             else:
                 self.details.set_result(result, posts)
-                self.analysis_bounds = bounds
+                self.analysis_period = period
                 self._read_word_lists()
                 self.detail_index = 0
-                self.clearSelection()
                 self._set_output(None)
                 self.termPageChanged.emit()
                 self.termChanged.emit()
@@ -1211,7 +1221,7 @@ class Workbench(QObject):
 
     def _settings_saved(self) -> None:
         self.closeReader()
-        self.analysis_bounds = None
+        self.analysis_period = None
         self._read_word_lists()
         self.annual_results.clear()
         self._set_annual(None)

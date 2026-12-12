@@ -1,6 +1,7 @@
 """Annual statistics, keyword placement and PNG share-card rendering."""
 
 import math
+from calendar import monthrange
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -23,7 +24,7 @@ from PySide6.QtGui import (
 )
 from wordkeep_backend import Term
 
-from .posts import BlogPost
+from .posts import AnalysisRange, BlogPost
 
 ASSETS = Path(__file__).with_name("assets")
 HEAT_COLORS = ("#e7eeeb", "#d2ddc8", "#aec6a8", "#72957a", "#386348")
@@ -46,9 +47,10 @@ def reading_family() -> str:
 
 @dataclass(frozen=True, slots=True)
 class Selection:
-    key: date | int | str
+    key: str
     label: str
     posts: tuple[BlogPost, ...]
+    period: AnalysisRange
 
 
 class Summary:
@@ -62,6 +64,29 @@ class Summary:
             self.months[entry.day.month - 1].append(entry)
             if len(entry.created_at) > 10:
                 self.hours[int(entry.created_at[11:13])].append(entry)
+
+    def select_period(self, year: int, kind: str, key: str) -> Selection | None:
+        index = int(key) if key.isdecimal() else -1
+        if kind == "day":
+            day = date.fromisoformat(key)
+            posts = self.days.get(day)
+            period = AnalysisRange(day, day)
+            label = str(day)
+        elif kind == "month" and 1 <= index <= 12:
+            posts = self.months[index - 1]
+            last = monthrange(year, index)[1]
+            period = AnalysisRange(date(year, index, 1), date(year, index, last))
+            label = f"{year} 年 {index} 月"
+        elif kind == "hour" and 0 <= index < 24:
+            key = f"hour:{index}"
+            posts = self.hours[index]
+            period = AnalysisRange(date(year, 1, 1), date(year, 12, 31), index)
+            label = f"{year} 年 {index:02d}:00–{index + 1:02d}:00"
+        else:
+            return None
+        if not posts:
+            return None
+        return Selection(key, label, tuple(posts), period)
 
     @staticmethod
     def busiest(groups: Sequence[Sequence[BlogPost]]) -> int | None:
