@@ -1,12 +1,9 @@
 """Stage term-table edits without changing either word list until confirmation."""
 
-from pathlib import Path
-
 from PySide6.QtCore import Property, QObject, Signal, Slot
-from wordkeep_backend import load_word_list
 
 from .analysis import AnalysisInputs
-from .settings import atomic_write
+from .word_lists import WordListStore
 
 
 class WordEdits(QObject):
@@ -82,34 +79,9 @@ class WordEdits(QObject):
         self.history.clear()
         self.clear_selection()
 
-    def save(self) -> None:
+    def save(self, store: WordListStore) -> None:
         if not self.inputs or not self.pending:
             return
-        config = self.inputs.config
-        if AnalysisInputs.read(config) != self.inputs:
-            raise ValueError("词表已更改，请重新分析后再确认。")
-        changes: dict[Path, tuple[str, str]] = {}
-        for kind, path in (
-            ("dictionary", config.dictionary_path),
-            ("stopwords", config.stopwords_path),
-        ):
-            original = path.read_text(encoding="utf-8")
-            additions = [w for w, target in self.pending.items() if target == kind]
-            existing = original.removeprefix("\ufeff").splitlines()
-            lines = [line for line in existing if line.strip() not in self.pending]
-            if additions or len(lines) != len(existing):
-                updated = "".join(line + "\n" for line in lines + additions)
-                if original.startswith("\ufeff"):
-                    updated = "\ufeff" + updated
-                changes[path] = original, updated
-
-        saved: list[Path] = []
-        try:
-            for path, (_, value) in changes.items():
-                atomic_write(path, value, load_word_list)
-                saved.append(path)
-        except OSError, ValueError:
-            for path in saved:
-                atomic_write(path, changes[path][0])
-            raise
+        before = self.inputs.lists
+        store.save(before, before.edited(self.pending))
         self.discard()

@@ -24,6 +24,7 @@ from wordkeep_backend.core.analysis import (
     TextAnalyzer,
 )
 from wordkeep_backend.core.config import AnalysisConfig
+from wordkeep_backend.core.wordlists import WordSets
 
 if TYPE_CHECKING:
     from wordkeep_backend.core.analysis import AnnotatedSentence
@@ -110,14 +111,23 @@ class AnalysisRunner:
         cancelled: Event,
         *,
         on_progress: AnalysisProgressCallback | None = None,
+        word_lists: WordSets | None = None,
     ) -> AnalysisResult:
         check_cancelled(cancelled)
-        return self.prepare(config, cancelled).analyze(posts, on_progress=on_progress)
+        return self.prepare(config, cancelled, word_lists=word_lists).analyze(
+            posts, on_progress=on_progress
+        )
 
-    def prepare(self, config: AnalysisConfig, cancelled: Event) -> TextAnalyzer:
+    def prepare(
+        self,
+        config: AnalysisConfig,
+        cancelled: Event,
+        *,
+        word_lists: WordSets | None = None,
+    ) -> TextAnalyzer:
         workers = self.workers if self._can_spawn else 1
         dispatch = replace(config, batch_size=workers * config.batch_size)
-        return _ParallelAnalyzer(self, dispatch, config, cancelled)
+        return _ParallelAnalyzer(self, dispatch, config, cancelled, word_lists)
 
     def _annotate(
         self,
@@ -219,8 +229,9 @@ class _ParallelAnalyzer(TextAnalyzer):
         dispatch: AnalysisConfig,
         batch_config: AnalysisConfig,
         cancelled: Event,
+        word_lists: WordSets | None,
     ) -> None:
-        super().__init__(dispatch)
+        super().__init__(dispatch, word_lists=word_lists)
         self._runner = runner
         self._batch_config = batch_config
         self._cancelled = cancelled

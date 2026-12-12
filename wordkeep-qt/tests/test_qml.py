@@ -103,7 +103,7 @@ class QmlTest(TestCase):
 
                 finish = Event()
 
-                def analyze(_config, posts, _cancelled, *, on_progress):
+                def analyze(_config, posts, _cancelled, *, on_progress, word_lists):
                     on_progress(32, 80)
                     self.assertTrue(finish.wait(5))
                     return AnalysisResult((), len(posts), 80)
@@ -772,7 +772,7 @@ class QmlTest(TestCase):
                 active = window.findChild(QObject, "activeFilter")
                 term = Term("散步", 1, 1, frozenset(), ())
 
-                def analyze(_config, posts, _cancelled, *, on_progress):
+                def analyze(_config, posts, _cancelled, *, on_progress, word_lists):
                     return AnalysisResult((term,), len(posts), len(posts))
 
                 with patch.object(

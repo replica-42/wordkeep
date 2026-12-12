@@ -72,3 +72,11 @@ def test_cancellation_before_analysis_uses_no_model(app_config_path):
             load_config(app_config_path), (Post("post", "一条博文。"),), cancelled
         )
     assert runner._pool is None
+
+
+def test_runner_uses_the_word_lists_captured_for_analysis(app_config_path):
+    config = load_config(app_config_path)
+    words = frozenset({"图书馆"}), frozenset({"朋友"})
+    config.dictionary_path.write_text("另一个词", encoding="utf-8")
+    analyzer = AnalysisRunner().prepare(config, Event(), word_lists=words)
+    assert (analyzer.dictionary, analyzer.stopwords) == words

@@ -1,14 +1,16 @@
 """UTF-8 word lists supplied by the application."""
 
-from collections.abc import Iterable
+from io import StringIO
 from pathlib import Path
 
+WordSets = tuple[frozenset[str], frozenset[str]]
 
-def _words(values: Iterable[str]) -> frozenset[str]:
+
+def parse_word_list(text: str) -> frozenset[str]:
+    """Validate the same UTF-8 text used by the editor and the analyzer."""
+    values = StringIO(text.removeprefix("\ufeff"), newline=None)
     result = set()
     for number, value in enumerate(values, 1):
-        if not isinstance(value, str):
-            raise ValueError(f"word list entry {number} must be text")
         word = value.strip()
         if any(ord(char) < 32 for char in word):
             raise ValueError(f"word list entry {number} contains a control character")
@@ -19,5 +21,4 @@ def _words(values: Iterable[str]) -> frozenset[str]:
 
 def load_word_list(path: str | Path) -> frozenset[str]:
     """Read UTF-8, one term per line; invalid entries abort loading."""
-    with Path(path).open(encoding="utf-8-sig") as stream:
-        return _words(line.rstrip("\r\n") for line in stream)
+    return parse_word_list(Path(path).read_text(encoding="utf-8"))

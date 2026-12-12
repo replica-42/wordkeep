@@ -3,24 +3,24 @@
 from collections import OrderedDict
 from dataclasses import dataclass
 
-from wordkeep_backend import AnalysisConfig, AnalysisResult, Post, load_word_list
+from wordkeep_backend import AnalysisConfig, AnalysisResult, Post
 
 from .posts import AnalysisRange
+from .word_lists import WordListSnapshot
 
 
 @dataclass(frozen=True, slots=True)
 class AnalysisInputs:
     config: AnalysisConfig
-    dictionary: frozenset[str]
-    stopwords: frozenset[str]
+    lists: WordListSnapshot
 
-    @classmethod
-    def read(cls, config: AnalysisConfig) -> AnalysisInputs:
-        return cls(
-            config,
-            load_word_list(config.dictionary_path),
-            load_word_list(config.stopwords_path),
-        )
+    @property
+    def dictionary(self) -> frozenset[str]:
+        return self.lists.words[0]
+
+    @property
+    def stopwords(self) -> frozenset[str]:
+        return self.lists.words[1]
 
 
 class AnalysisSession:

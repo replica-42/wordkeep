@@ -49,6 +49,7 @@ class Workbench(QObject):
         self.settings_session.closed.connect(self._leave_settings)
         self.settings_session.quitRequested.connect(self._quit_after_settings)
         self.settings_session.analysisSaved.connect(self._settings_saved)
+        self.settings_session.reanalyzeRequested.connect(self._reanalyze_saved)
         self.settings_session.layoutReset.connect(self._reset_splits)
         self.settings_session.cacheClear.connect(self._clear_cache)
         self.backend = AnalysisRunner()
@@ -126,7 +127,7 @@ class Workbench(QObject):
         try:
             if self.preferences.analysis() != inputs.config:
                 raise ValueError("分析设置已更新，请重新分析后再确认。")
-            self._edits.save()
+            self._edits.save(self.preferences.word_lists)
         except (OSError, ValueError) as error:
             self.jobs.report_error(str(error))
             return False
@@ -449,7 +450,10 @@ class Workbench(QObject):
 
     def _read_inputs(self) -> AnalysisInputs | None:
         try:
-            inputs = AnalysisInputs.read(self.preferences.analysis())
+            inputs = AnalysisInputs(
+                self.preferences.analysis(), self.preferences.word_lists.read()
+            )
+            _ = inputs.lists.words
         except (OSError, ValueError) as error:
             self.analysis.reset()
             self._reset_analysis_views()
@@ -512,7 +516,11 @@ class Workbench(QObject):
             "annual" if annual else "analyze",
             "正在整理年度关键词…" if annual else "正在准备分词…",
             lambda cancelled, on_progress: self.backend.analyze(
-                inputs.config, entries, cancelled, on_progress=on_progress
+                inputs.config,
+                entries,
+                cancelled,
+                on_progress=on_progress,
+                word_lists=inputs.lists.words,
             ),
             done,
         )
@@ -628,11 +636,11 @@ class Workbench(QObject):
         session = self.settings_session
         if not self.in_settings or self.job or session.section not in (1, 2):
             return
-        session.save()
-        if session.error or session.draft != session.saved:
-            return
+        session.save(reanalyze=True)
+
+    def _reanalyze_saved(self) -> None:
         self.setResultTab(0)
-        session.navigate(-1)
+        self.settings_session.navigate(-1)
         self.analyze()
 
     def _reset_analysis_views(self) -> None:

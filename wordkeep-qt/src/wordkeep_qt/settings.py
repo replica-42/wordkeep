@@ -5,11 +5,19 @@ import logging
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 from PySide6.QtCore import Property, QLockFile, QObject, QSettings, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
-from wordkeep_backend import AnalysisConfig, load_word_list
+from wordkeep_backend import AnalysisConfig
+
+from .storage import atomic_write
+from .word_lists import (
+    DICTIONARY,
+    STOPWORDS,
+    WordListChanged,
+    WordListSnapshot,
+    WordListStore,
+)
 
 SECTIONS = ("分析设置", "个人词典", "停用词", "应用维护")
 LOG_LEVELS = (
@@ -46,15 +54,9 @@ class Preferences:
             str(self.profile / "settings.ini"), QSettings.Format.IniFormat
         )
         self.legacy_profile = legacy_profile
-        words = self.profile / "wordlists"
-        words.mkdir(exist_ok=True)
-        self.dictionary = words / "dict.txt"
-        self.stopwords = words / "stopwords.txt"
-        for path in (self.dictionary, self.stopwords):
-            try:
-                path.touch(exist_ok=False)
-            except FileExistsError:
-                pass
+        self.word_lists = WordListStore(self.profile / "wordlists")
+        self.dictionary = self.word_lists.paths[DICTIONARY]
+        self.stopwords = self.word_lists.paths[STOPWORDS]
 
     def _config(self) -> dict:
         try:
@@ -146,26 +148,10 @@ class Preferences:
         self._update("layout", dict.fromkeys(PANE_NAMES))
 
 
-def atomic_write(
-    path: Path, text: str, validate: Callable[[Path], object] | None = None
-) -> None:
-    stream = NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=path.parent, delete=False
-    )
-    pending = Path(stream.name)
-    try:
-        with stream:
-            stream.write(text)
-        if validate is not None:
-            validate(pending)
-        pending.replace(path)
-    finally:
-        pending.unlink(missing_ok=True)
-
-
 class SettingsSession(QObject):
     changed = Signal()
     analysisSaved = Signal()
+    reanalyzeRequested = Signal()
     layoutReset = Signal()
     cacheClear = Signal()
     closed = Signal()
@@ -183,7 +169,9 @@ class SettingsSession(QObject):
         self.pending: int | None = None
         self.saved: dict = {}
         self.draft: dict = {}
-        self.path: Path | None = None
+        self._base: WordListSnapshot | None = None
+        self._retry: Callable[[], None] | None = None
+        self.prompt: dict = {}
         self.notice = ""
         self.error = ""
 
@@ -192,6 +180,7 @@ class SettingsSession(QObject):
         text = self.draft.get("text", "")
         return dict(
             section=self.section,
+            prompt=self.prompt,
             sections=list(SECTIONS),
             draft=dict(self.draft),
             pending=self.pending is not None,
@@ -206,7 +195,7 @@ class SettingsSession(QObject):
 
     def open(self, section: int, word: str = "") -> None:
         self._load(section)
-        if word and self.path is not None and not self.error:
+        if word and self._base is not None and not self.error:
             text = self.draft["text"]
             if word not in {line.strip() for line in text.splitlines()}:
                 self.edit(
@@ -218,7 +207,9 @@ class SettingsSession(QObject):
         self.keepEditing()
         self.section = section
         self.notice = self.error = ""
-        self.path = None
+        self._base = None
+        self._retry = None
+        self.prompt = {}
         self.saved = {}
         try:
             if section == 0:
@@ -226,19 +217,21 @@ class SettingsSession(QObject):
             elif section == 3:
                 self.saved = dict(level=self.preferences.log_level())
             else:
-                self.path = (
-                    self.preferences.dictionary
-                    if section == 1
-                    else self.preferences.stopwords
-                )
-                self.saved = dict(text=self.path.read_text(encoding="utf-8-sig"))
+                self._base = self.preferences.word_lists.read()
+                self.saved = dict(text=self._base.text(self._kind))
         except (OSError, ValueError) as error:
             self.error = str(error)
         self.draft = dict(self.saved)
         self.changed.emit()
 
+    @property
+    def _kind(self) -> str:
+        return DICTIONARY if self.section == 1 else STOPWORDS
+
     @Slot(str, "QVariant")
     def edit(self, key: str, value: str | int | float) -> None:
+        if self.prompt:
+            return
         if key in ("batch", "minimum"):
             value = int(value)
         if key in self.draft and self.draft[key] != value:
@@ -285,9 +278,25 @@ class SettingsSession(QObject):
         self._load(self.section)
 
     @Slot()
-    def save(self) -> None:
-        if self.draft == self.saved:
-            return
+    def save(self, *, reanalyze: bool = False) -> None:
+        if self.draft != self.saved and not self.prompt:
+            self._save(self._base, reanalyze)
+
+    @Slot(str)
+    def resolvePrompt(self, action: str) -> None:
+        retry = self._retry
+        self.prompt = {}
+        self._retry = None
+        if action == "save" and retry:
+            retry()
+        elif action == "reload":
+            self._load(self.section)
+            self.analysisSaved.emit()
+        else:
+            self.keepEditing()
+            self.changed.emit()
+
+    def _save(self, base: WordListSnapshot | None, reanalyze: bool) -> None:
         try:
             if self.section == 0:
                 self.preferences.set_analysis(
@@ -300,11 +309,25 @@ class SettingsSession(QObject):
                 self.preferences.set_log_level(level)
                 logging.getLogger().setLevel(level)
                 notice = "日志级别已保存并生效。"
-            elif self.path is not None:
-                atomic_write(self.path, self.draft["text"], load_word_list)
+            elif base is not None:
+                updated = base.with_text(self._kind, self.draft["text"])
+                self.preferences.word_lists.save(base, updated)
                 notice = "词表已保存。重新分析后应用到词频结果。"
             else:
                 return
+        except WordListChanged as conflict:
+            current = conflict.current
+            self._retry = lambda: self._save(current, reanalyze)
+            self.prompt = dict(
+                title="词表已被其他程序修改",
+                message="重新加载会放弃当前草稿。覆盖保存会用当前草稿替换正在编辑的词表。",
+                cancel="继续编辑",
+                other="重新加载",
+                accept="覆盖保存",
+                action="reload",
+            )
+            self.changed.emit()
+            return
         except (OSError, ValueError) as error:
             self.error = str(error)
             self.changed.emit()
@@ -314,6 +337,8 @@ class SettingsSession(QObject):
         self.changed.emit()
         if self.section != 3:
             self.analysisSaved.emit()
+        if reanalyze:
+            self.reanalyzeRequested.emit()
 
     @Slot()
     def resetLayout(self) -> None:

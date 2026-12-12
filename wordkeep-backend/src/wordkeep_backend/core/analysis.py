@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 from wordkeep_backend.core.config import AnalysisConfig
-from wordkeep_backend.core.wordlists import load_word_list
+from wordkeep_backend.core.wordlists import WordSets, load_word_list
 
 # CTB content-word tags and OntoNotes name categories.
 CONTENT_POS = frozenset({"NN", "NR", "VV", "VA", "JJ", "FW"})
@@ -232,10 +232,13 @@ class TextAnalyzer:
         config: AnalysisConfig,
         *,
         annotator: Annotator | None = None,
+        word_lists: WordSets | None = None,
     ) -> None:
         self.config = config
-        self.dictionary = load_word_list(config.dictionary_path)
-        self.stopwords = load_word_list(config.stopwords_path)
+        self.dictionary, self.stopwords = word_lists or (
+            load_word_list(config.dictionary_path),
+            load_word_list(config.stopwords_path),
+        )
         self._lexicon = _Lexicon(self.dictionary | self.stopwords)
         self._annotator = annotator
 
