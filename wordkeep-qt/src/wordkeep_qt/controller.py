@@ -11,7 +11,7 @@ from wordkeep_backend.core.font_catalog import font_catalog_path
 from wordkeep_backend.core.workspace import WorkspaceStore
 
 from .analysis import AnalysisInputs, AnalysisSession, result_summary
-from .annual import reading_family, render_card
+from .annual import excerpt_choices, reading_family, render_card
 from .exports import Images, destination, export_path, save_export
 from .posts import BlogPost, read_posts
 from .settings import Preferences, SettingsSession
@@ -80,6 +80,7 @@ class Workbench(QObject):
         self._studio.stopped.connect(self._complete_close)
         self.share_version = 0
         self.share_term: Term | None = None
+        self.share_choices: list[dict] = []
         self.share_url = ""
         self.share_error = ""
         self._reading_family = reading_family()
@@ -517,17 +518,36 @@ class Workbench(QObject):
     def openShare(self) -> None:
         terms = self.review.terms
         self.share_term = self.review.keyword or (terms[0] if terms else None)
+        self.share_choices = excerpt_choices(self.review.posts, self.share_term)
         self.renderShare(False)
 
-    @Slot(bool)
-    def renderShare(self, include: bool) -> None:
+    @Slot(result="QVariantList")
+    def shareChoices(self) -> list[dict]:
+        return self.share_choices
+
+    @Slot(bool, int, str, bool)
+    def renderShare(
+        self, include: bool, index: int = -1, quote: str = "", show_date: bool = True
+    ) -> None:
         self.share_error = self.share_url = ""
         self.images.frames.pop("share", None)
         try:
+            day = ""
+            if index >= 0:
+                if index >= len(self.share_choices):
+                    raise ValueError("请重新选择博文。")
+                choice = self.share_choices[index]
+                quote = quote.strip() or choice["quote"]
+                if quote not in choice["text"] or len(quote) > 72:
+                    raise ValueError("请从原文中选择不超过 72 个字。")
+                if show_date:
+                    day = choice["day"]
             self.images.frames["share"] = render_card(
                 self.review.year,
                 self.review.summary,
                 self.share_term if include else None,
+                quote if index >= 0 else "",
+                day,
             )
         except ValueError as error:
             self.share_error = str(error)

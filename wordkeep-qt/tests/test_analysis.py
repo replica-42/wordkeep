@@ -64,6 +64,24 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertIsNone(self.work.job)
         self.assertEqual(self.work.error, error)
 
+    def test_share_excerpt_comes_from_selected_original_and_optional_date(self) -> None:
+        work = self.work
+        term = Term("散步", 1, 1, frozenset(), (), post_ids=frozenset({"1"}))
+        self.run_analysis.return_value = AnalysisResult((term,), 2, 2)
+        work.setResultTab(1)
+        self.finish()
+        work.openShare()
+        self.assertEqual([item["day"] for item in work.shareChoices()], ["2026-03-04"])
+        work.renderShare(True, 0, "散步", True)
+        image = work.images.frames["share"]
+        work.renderShare(True, 0, "散步", False)
+        self.assertNotEqual(image, work.images.frames["share"])
+        work.renderShare(True, 0, "朋友", True)
+        self.assertNotEqual(image, work.images.frames["share"])
+        work.renderShare(True, 0, "自拟句", True)
+        self.assertTrue(work.share_error)
+        self.assertNotIn("share", work.images.frames)
+
     def test_terms_to_review_keeps_selection_and_explicit_refresh_runs(self) -> None:
         friends = Term("朋友", 2, 2, frozenset(), (), post_ids=frozenset({"1", "2"}))
         walk = Term("散步", 1, 1, frozenset(), (), post_ids=frozenset({"1"}))

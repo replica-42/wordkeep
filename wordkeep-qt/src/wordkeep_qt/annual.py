@@ -1,6 +1,7 @@
 """Annual statistics, keyword placement and PNG share-card rendering."""
 
 import math
+import re
 from calendar import monthrange
 from collections import defaultdict
 from collections.abc import Sequence
@@ -230,7 +231,33 @@ def keyword_layout(terms: Sequence[Term]) -> dict:
     )
 
 
-def render_card(year: int, summary: Summary, term: Term | None) -> QImage:
+def excerpt_choices(posts: tuple[BlogPost, ...], term: Term | None) -> list[dict]:
+    choices = []
+    for entry in posts:
+        if term and entry.post.id not in term.post_ids:
+            continue
+        text = entry.post.text
+        sentences = re.split(r"(?<=[。！？!?])|[\r\n]+", text)
+        word = term.text if term else ""
+        sentence = next(
+            (s.strip() for s in sentences if s.strip() and word in s), text.strip()
+        )
+        start = max(0, min(sentence.find(word) - 20, len(sentence) - 72))
+        quote = sentence[start : start + 72]
+        choices.append(
+            dict(
+                day=str(entry.day),
+                text=text,
+                quote=quote,
+                label=f"{entry.day}　{quote[:30]}",
+            )
+        )
+    return choices
+
+
+def render_card(
+    year: int, summary: Summary, term: Term | None, quote: str = "", day: str = ""
+) -> QImage:
     art = QImage(str(ASSETS / "annual-card-background.png"))
     if art.isNull():
         raise ValueError("无法读取分享卡背景。")
@@ -262,6 +289,31 @@ def render_card(year: int, summary: Summary, term: Term | None) -> QImage:
     block = cursor.blockFormat()
     block.setLineHeight(64, QTextBlockFormat.LineHeightTypes.FixedHeight.value)
     cursor.setBlockFormat(block)
+    painter.save()
+    scale = min(1.0, 330 / max(1.0, story.size().height()))
+    painter.scale(scale, scale)
     story.drawContents(painter)
+    painter.restore()
+    if quote:
+        painter.translate(0, story.size().height() * scale + 36)
+        painter.setPen(QColor("#985736"))
+        painter.drawLine(0, 0, 48, 0)
+        painter.translate(0, 18)
+        excerpt = QTextDocument()
+        excerpt.setDocumentMargin(0)
+        excerpt.setDefaultFont(reading_font(31))
+        excerpt.setTextWidth(444)
+        excerpt.setHtml(
+            '<p style="color:#203a2c">' + escape(" ".join(quote.split())) + "</p>"
+        )
+        ratio = min(1.0, 220 / max(1.0, excerpt.size().height()))
+        painter.save()
+        painter.scale(ratio, ratio)
+        excerpt.drawContents(painter)
+        painter.restore()
+        if day:
+            painter.setFont(reading_font(25))
+            painter.setPen(QColor("#804426"))
+            painter.drawText(0, round(excerpt.size().height() * ratio) + 40, day)
     painter.end()
     return image

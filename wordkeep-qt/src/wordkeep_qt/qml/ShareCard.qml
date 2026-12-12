@@ -7,89 +7,212 @@ Dialog {
     id: card
     required property var api
     readonly property var share: api.share
+    property var choices: []
+    property string excerpt: ""
+    readonly property var current: choices[posts.currentIndex] || null
     modal: true
     focus: true
-    padding: 16
+    padding: 18
     anchors.centerIn: parent
-    width: parent ? Math.min(450, parent.width - 32) : 450
-    height: parent ? Math.min(implicitHeight, parent.height - 32) : implicitHeight
+    width: Math.min(980, parent.width - 48)
+    height: Math.min(790, parent.height - 48)
     closePolicy: Popup.CloseOnEscape
-    Overlay.modal: Rectangle {
-        color: "#60152b21"
-    }
-    background: Rectangle {
-        color: Theme.surface
-        border.color: Theme.line
-        radius: 4
-    }
+    Overlay.modal: Rectangle { color: "#60152b21" }
+    background: Rectangle { color: Theme.surface; border.color: Theme.line; radius: 6 }
 
     function showCard() {
         include.checked = false;
+        withQuote.checked = false;
+        dated.checked = true;
+        zoom.checked = false;
+        excerpt = "";
         api.openShare();
+        choices = api.shareChoices();
+        posts.currentIndex = choices.length ? 0 : -1;
         open();
     }
 
+    function refresh() {
+        if (opened)
+            api.renderShare(include.checked, withQuote.checked ? posts.currentIndex : -1,
+                            excerpt, dated.checked);
+    }
+
     contentItem: ColumnLayout {
-        spacing: 8
+        spacing: 12
         RowLayout {
-            Layout.fillWidth: true
             Label {
                 Layout.fillWidth: true
-                text: "分享卡"
+                text: "年度分享卡"
                 font.family: card.api.readingFamily
-                font.pixelSize: Theme.sectionSize
+                font.pixelSize: Theme.titleSize
                 font.bold: true
                 color: Theme.green
             }
             ActionButton {
-                text: "关闭"
-                onClicked: card.close()
+                id: zoom
+                objectName: "zoomShare"
+                checkable: true
+                text: checked ? "适应窗口" : "放大至 100%"
+                onToggled: { viewport.contentX = 0; viewport.contentY = 0; }
             }
+            ActionButton { text: "关闭"; onClicked: card.close() }
         }
-        Rectangle {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: 4
-            Layout.bottomMargin: 4
-            Layout.preferredWidth: Math.min(parent.width, 302)
-            Layout.preferredHeight: Math.min(452, (Layout.preferredWidth - 2) * 1.5 + 2)
-            Layout.fillHeight: true
-            color: "#f2e2c6"
-            border.color: "#d6c5a8"
-            Image {
-                objectName: "sharePreview"
-                anchors.fill: parent
-                anchors.margins: 1
-                source: card.share.image
-                cache: false
-                fillMode: Image.PreserveAspectFit
-                Accessible.name: "微博这一年分享卡预览"
-            }
-        }
-        Label {
+        RowLayout {
+            spacing: 24
             Layout.fillWidth: true
-            visible: card.share.error !== ""
-            text: card.share.error
-            wrapMode: Text.Wrap
-            color: Theme.error
-        }
-        CheckBox {
-            id: include
-            objectName: "includeShareTerm"
-            visible: card.share.term !== ""
-            text: "加入「" + card.share.term + "」"
-            onToggled: card.api.renderShare(checked)
-        }
-        ActionButton {
-            Layout.alignment: Qt.AlignRight
-            primary: true
-            enabled: !!card.share.image
-            text: "保存 PNG"
-            onClicked: {
-                save.selectedFile = card.api.pngDestination(true);
-                save.open();
+            Layout.fillHeight: true
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumWidth: 0
+                Layout.minimumHeight: 0
+                color: Theme.mat
+                Flickable {
+                    id: viewport
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    clip: true
+                    contentWidth: Math.max(width, preview.width)
+                    contentHeight: Math.max(height, preview.height)
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+                    ScrollBar.horizontal: ScrollBar {}
+                    Image {
+                        id: preview
+                        objectName: "sharePreview"
+                        width: zoom.checked ? sourceSize.width : Math.min(viewport.width, viewport.height / 1.5)
+                        height: width * 1.5
+                        x: Math.max(0, (viewport.width - width) / 2)
+                        y: Math.max(0, (viewport.height - height) / 2)
+                        source: card.share.image
+                        cache: false
+                        fillMode: Image.PreserveAspectFit
+                        Accessible.name: "微博这一年分享卡预览"
+                    }
+                }
+            }
+            ColumnLayout {
+                Layout.preferredWidth: 326
+                Layout.maximumWidth: 326
+                Layout.fillHeight: true
+                spacing: 10
+                CheckBox {
+                    id: include
+                    objectName: "includeShareTerm"
+                    visible: !!card.share.term
+                    Layout.fillWidth: true
+                    text: "加入「" + card.share.term + "」的统计"
+                    onToggled: card.refresh()
+                }
+                Divider { Layout.fillWidth: true }
+                CheckBox {
+                    id: withQuote
+                    objectName: "includeShareQuote"
+                    enabled: card.choices.length > 0
+                    text: "加入原文摘句"
+                    onToggled: card.refresh()
+                }
+                Label {
+                    Layout.fillWidth: true
+                    color: Theme.muted
+                    wrapMode: Text.Wrap
+                    text: card.share.term ? "从提到「" + card.share.term + "」的 " + card.choices.length + " 篇博文中选择。" : "从当年博文中选择。"
+                    textFormat: Text.PlainText
+                }
+                ComboField {
+                    id: posts
+                    objectName: "sharePost"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    enabled: withQuote.checked
+                    model: card.choices
+                    textRole: "label"
+                    Accessible.name: "选择摘句来源"
+                    onActivated: {
+                        card.excerpt = "";
+                        source.deselect();
+                        card.refresh();
+                    }
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 60
+                    visible: withQuote.checked
+                    contentWidth: availableWidth
+                    TextArea {
+                        id: source
+                        objectName: "shareOriginal"
+                        readOnly: true
+                        selectByMouse: true
+                        persistentSelection: true
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.Wrap
+                        font.family: card.api.readingFamily
+                        font.pixelSize: 17
+                        text: card.current ? card.current.text : ""
+                        readonly property int selectionLength: Array.from(selectedText.trim()).length
+                        color: Theme.ink
+                        selectionColor: Theme.green
+                        selectedTextColor: Theme.paper
+                        background: Rectangle { color: Theme.paper; radius: 4 }
+                    }
+                }
+                RowLayout {
+                    visible: withQuote.checked
+                    Label {
+                        Layout.fillWidth: true
+                        text: source.selectionLength ? "已选 " + source.selectionLength + " / 72 字" : "可划选最多 72 个字"
+                        font.pixelSize: Theme.metaSize
+                        color: source.selectionLength > 72 ? Theme.error : Theme.muted
+                    }
+                    ActionButton {
+                        objectName: "useSelection"
+                        text: "使用选中原文"
+                        enabled: source.selectionLength > 0 && source.selectionLength <= 72
+                        onClicked: {
+                            card.excerpt = source.selectedText.trim();
+                            card.refresh();
+                        }
+                    }
+                }
+                CheckBox {
+                    id: dated
+                    objectName: "includeShareDate"
+                    visible: withQuote.checked
+                    text: "显示发博日期"
+                    onToggled: card.refresh()
+                }
+                Item { visible: !withQuote.checked; Layout.fillHeight: true }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !!card.share.error
+                    text: card.share.error
+                    wrapMode: Text.Wrap
+                    color: Theme.error
+                }
+                Divider { Layout.fillWidth: true }
+                RowLayout {
+                    Label {
+                        Layout.fillWidth: true
+                        text: "900 × 1350 px · 2∶3"
+                        color: Theme.muted
+                    }
+                    ActionButton {
+                        primary: true
+                        enabled: !!card.share.image
+                        text: "保存 PNG"
+                        onClicked: {
+                            save.selectedFile = card.api.pngDestination(true);
+                            save.open();
+                        }
+                    }
+                }
             }
         }
     }
+
     FileDialog {
         id: save
         objectName: "shareSaveFile"
