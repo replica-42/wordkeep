@@ -1,5 +1,9 @@
-name: Test pull requests
-on: pull_request
+name: Test Wordkeep
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,11 +16,33 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: '0.13.8'
-      - name: Test backend
+      - name: Install backend and development tools
+        working-directory: wordkeep-backend
+        run: uv sync --locked
+      - name: Check Python code and formatting with Ruff
         working-directory: wordkeep-backend
         run: |
-          uv sync --locked
-          uv run --no-sync pytest
+          uv run --no-sync ruff check --config 'include = ["*.py", "*.pyi"]' ..
+          uv run --no-sync ruff format --check --config 'include = ["*.py", "*.pyi"]' ..
+      - name: Check backend types with mypy
+        working-directory: wordkeep-backend
+        run: uv run --no-sync mypy src
+      - name: Cache the exported inference model
+        uses: actions/cache@v5
+        with:
+          path: wordkeep-backend/data/hanlp/executorch
+          key: >-
+            e2e-model-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(
+              'wordkeep-backend/data/model-manifest.json',
+              'wordkeep-backend/data/export_models.py',
+              'wordkeep-backend/src/wordkeep_backend/core/hanlp_backend.py',
+              'wordkeep-backend/uv.lock') }}
+      - name: Prepare the inference model and backend runtime
+        working-directory: wordkeep-backend
+        run: uv run --no-sync python packaging/build.py prepare
+      - name: Test backend
+        working-directory: wordkeep-backend
+        run: uv run --no-sync pytest
       - name: Test Qt workbench
         working-directory: wordkeep-qt
         env:
@@ -25,3 +51,21 @@ jobs:
         run: |
           uv sync --locked
           uv run --no-sync python -m unittest discover -s tests
+      - name: Install Qt inference runtime
+        working-directory: wordkeep-qt
+        run: uv pip install --no-deps --index-url https://download.pytorch.org/whl/cpu executorch==1.6.0
+      - name: Test Qt end to end
+        id: e2e
+        working-directory: wordkeep-qt
+        timeout-minutes: 10
+        run: |
+          mkdir -p build/e2e
+          set -o pipefail
+          uv run --no-sync python -m unittest discover -s tests/e2e -v 2>&1 | tee build/e2e/run.log
+      - name: Upload failed Qt workflows
+        if: failure() && steps.e2e.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: wordkeep-qt-e2e
+          path: wordkeep-qt/build/e2e
+          retention-days: 7

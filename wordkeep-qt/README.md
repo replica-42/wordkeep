@@ -96,8 +96,42 @@ Qt 在同一目录的 `settings.ini` 保存窗口尺寸，并在首次显示相�
 发行时从 `wordkeep_qt/qml/Main.qml` 加载界面，QML 文件和素材随 Python wheel 一起分发。
 
 在本目录可运行 `uv run --no-sync python -m unittest discover -s tests`，
-检查 QML 工作台、导入、结果复用和设置交互。拉取请求会通过
-[`test.yml`](../.github/workflows/test.yml) 运行后端和 Qt 测试。
+检查 QML 工作台、导入、结果复用和设置交互。
+
+创建或更新拉取请求、向 `master` 推送时，GitHub Actions 会运行
+[`Test Wordkeep`](../.github/workflows/test.yml)。也可以在仓库的 Actions 页面选中
+`Test Wordkeep`，点击 `Run workflow` 手动运行。工作流先用 Ruff 检查后端和 Qt 的
+Python 代码与格式，用 mypy 严格检查后端源码，再准备模型并运行后端、Qt 常规和界面端到端测试。
+
+## 界面端到端测试
+
+[六条操作流程](tests/e2e/test_workflows.py)独立于常规测试。先按[启动](#启动)准备模型、ExecuTorch 和 Qt 环境，系统需要有可用的中文字体。以下命令在 `wordkeep-qt` 目录运行。
+
+```sh
+# 离屏运行全部流程
+uv run --no-sync python -m unittest discover -s tests/e2e -v
+
+# 在桌面显示操作，每次点击前停留 500 毫秒
+WORDKEEP_E2E_VISIBLE=1 WORDKEEP_E2E_DELAY_MS=500 uv run --no-sync python -m unittest discover -s tests/e2e -v
+
+# 只看换色和导出流程，同时保存各步骤截图
+WORDKEEP_E2E_SCREENSHOTS=1 uv run --no-sync python -m unittest discover -s tests/e2e -v -k recolor
+```
+
+可见模式默认停留 350 毫秒。PowerShell 可先执行 `$env:WORDKEEP_E2E_VISIBLE = "1"`，再运行第一条命令。
+
+| 用例筛选词 | 验证内容 |
+| --- | --- |
+| `import` | 导入 JSONL，选择年份，分析词频，核对命中原文和返回入口 |
+| `recolor` | 换色保留排版，倍率变更与还原同步更新导出按钮，核对 PNG 尺寸和内容 |
+| `text_mask` | 手动预览字形，修改后重新预览，应用蒙版，检查 ZIP 中的透明 PNG |
+| `stopword` | 暂存停用词，确认保存并重算，核对磁盘词表、词频和上次成图，检查源文件保持原样 |
+| `review` | 点选月份再恢复全年，滚动到年度关键词，阅读原文，核对带摘句的分享卡预览与导出图片 |
+| `restart` | 修改两项分析设置并关闭窗口，在新 Python 进程里重新打开设置页核对保存值 |
+
+[测试驱动](tests/e2e/ui.py)通过 `Desktop.open_window()` 加载正式工作台。每条流程使用独立的临时用户目录和虚构博文，复用系统字体扫描缓存。`QTest` 模拟点击和滚动，按键事件直接发给所点击的 Qt 控件。文件选择统一使用 Qt 对话框，由测试指定临时文件并确认，应用执行实际读取、分词、排版和保存。
+
+失败时查看 `build/e2e/<用例名>/failure.log` 中的操作记录和异常堆栈，以及 `failure.png` 中的窗口现场。设置 `WORDKEEP_E2E_ARTIFACTS` 可指定输出目录。GitHub Actions 在 macOS 上离屏运行，失败时上传 `wordkeep-qt-e2e`，保留 7 天。
 
 ## 已接入的功能
 
