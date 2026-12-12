@@ -7,7 +7,12 @@ Dialog {
     required property var api
     readonly property var studio: api.studio
     readonly property var preview: studio.textMask
-    readonly property bool busy: api.state.busy
+    readonly property bool busy: api.state.busy && api.state.job !== "text-mask"
+    readonly property bool valid: !!textInput.text.trim() && !!fontInput.currentValue
+        && widthInput.acceptableInput && heightInput.acceptableInput
+        && (sizeInput.text === "" || sizeInput.acceptableInput)
+    readonly property bool rendering: api.state.job === "text-mask"
+    property bool adjustingSize: false
     modal: true
     focus: true
     padding: 16
@@ -39,22 +44,28 @@ Dialog {
         fontInput.currentIndex = index >= 0 ? index : (fontInput.count > 0 ? 0 : -1);
         open();
         textInput.forceActiveFocus();
+        textInput.selectAll();
     }
     function edited() {
+        if (!opened || adjustingSize)
+            return;
         studio.clearTextMaskPreview();
-        if (opened && widthInput.acceptableInput && heightInput.acceptableInput
+        if (widthInput.acceptableInput && heightInput.acceptableInput
                 && (sizeInput.text === "" || sizeInput.acceptableInput))
             studio.rememberTextMask(textInput.text, fontInput.currentValue || "",
-                                 Number(widthInput.text), Number(heightInput.text), Number(sizeInput.text),
-                                 boldInput.checked, italicInput.checked);
+                                    Number(widthInput.text), Number(heightInput.text),
+                                    Number(sizeInput.text), boldInput.checked, italicInput.checked);
     }
     onClosed: studio.clearTextMaskPreview()
 
     Connections {
         target: dialog.studio
         function onTextMaskChanged() {
-            if (dialog.preview.image && sizeInput.text !== "")
+            if (dialog.preview.image && sizeInput.text !== "") {
+                dialog.adjustingSize = true;
                 sizeInput.text = String(dialog.preview.fontSize);
+                dialog.adjustingSize = false;
+            }
         }
     }
 
@@ -92,19 +103,20 @@ Dialog {
         FieldLabel {
             text: "蒙版字体"
         }
-        ComboField {
-            id: fontInput
-            objectName: "textMaskFont"
+        RowLayout {
             Layout.fillWidth: true
             enabled: !dialog.busy
-            Accessible.name: "蒙版字体"
-            model: dialog.studio.cloud.fonts
-            textRole: "name"
-            valueRole: "path"
-            onActivated: dialog.edited()
-        }
-        RowLayout {
-            enabled: !dialog.busy
+            ComboField {
+                id: fontInput
+                objectName: "textMaskFont"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Accessible.name: "蒙版字体"
+                model: dialog.studio.cloud.fonts
+                textRole: "name"
+                valueRole: "path"
+                onCurrentValueChanged: dialog.edited()
+            }
             ActionButton {
                 id: boldInput
                 objectName: "textMaskBold"
@@ -112,7 +124,7 @@ Dialog {
                 checkable: true
                 primary: checked
                 font.bold: true
-                onToggled: dialog.edited()
+                onCheckedChanged: dialog.edited()
             }
             ActionButton {
                 id: italicInput
@@ -121,7 +133,7 @@ Dialog {
                 checkable: true
                 primary: checked
                 font.italic: true
-                onToggled: dialog.edited()
+                onCheckedChanged: dialog.edited()
             }
         }
         RowLayout {
@@ -137,7 +149,7 @@ Dialog {
                     Accessible.name: "宽度（px）"
                     inputMethodHints: Qt.ImhDigitsOnly
                     validator: IntValidator { bottom: 1; top: 65535 }
-                    onTextEdited: dialog.edited()
+                    onTextChanged: dialog.edited()
                 }
             }
             ColumnLayout {
@@ -150,7 +162,7 @@ Dialog {
                     Accessible.name: "高度（px）"
                     inputMethodHints: Qt.ImhDigitsOnly
                     validator: IntValidator { bottom: 1; top: 65535 }
-                    onTextEdited: dialog.edited()
+                    onTextChanged: dialog.edited()
                 }
             }
             ColumnLayout {
@@ -164,14 +176,14 @@ Dialog {
                     placeholderText: "自动贴合"
                     inputMethodHints: Qt.ImhDigitsOnly
                     validator: IntValidator { bottom: 1; top: 65535 }
-                    onTextEdited: dialog.edited()
+                    onTextChanged: dialog.edited()
                 }
             }
         }
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.preferredHeight: 180
+            Layout.preferredHeight: 208
             Layout.minimumHeight: 1
             color: Theme.hover
             border.color: Theme.line
@@ -187,15 +199,19 @@ Dialog {
             }
             Label {
                 anchors.centerIn: parent
-                visible: !dialog.preview.image
-                text: dialog.busy ? "正在预览形状…" : "预览形状后即可应用蒙版"
+                visible: !dialog.preview.image && !dialog.preview.error
+                text: dialog.rendering ? "正在预览字形…" : !textInput.text.trim() ? "请输入蒙版文字"
+                      : !fontInput.currentValue ? "请选择蒙版字体" : !dialog.valid ? "请检查尺寸和字号"
+                      : "点击「预览形状」查看文字轮廓"
                 color: Theme.muted
                 font.pixelSize: Theme.metaSize
             }
         }
         Label {
+            objectName: "textMaskFit"
             visible: !!dialog.preview.image
-            text: "字号 " + dialog.preview.fontSize + " px · 最大 " + dialog.preview.maxFontSize + " px"
+            text: sizeInput.text === "" ? "已贴合 · " + dialog.preview.fontSize + " px"
+                                        : "字号 " + dialog.preview.fontSize + " px · 最大 " + dialog.preview.maxFontSize + " px"
             color: Theme.muted
             font.pixelSize: Theme.metaSize
         }
@@ -216,18 +232,17 @@ Dialog {
             ActionButton {
                 objectName: "renderTextMask"
                 text: "预览形状"
-                enabled: !dialog.busy && !!textInput.text.trim() && !!fontInput.currentValue
-                         && widthInput.acceptableInput && heightInput.acceptableInput
-                         && (sizeInput.text === "" || sizeInput.acceptableInput)
+                primary: !dialog.preview.image
+                enabled: dialog.valid && !dialog.api.state.busy
                 onClicked: dialog.studio.previewTextMask(textInput.text, fontInput.currentValue,
-                                                       Number(widthInput.text), Number(heightInput.text),
-                                                       Number(sizeInput.text), boldInput.checked, italicInput.checked)
+                                                         Number(widthInput.text), Number(heightInput.text),
+                                                         Number(sizeInput.text), boldInput.checked, italicInput.checked)
             }
             ActionButton {
                 objectName: "applyTextMask"
-                primary: true
+                primary: !!dialog.preview.image
                 text: "应用蒙版"
-                enabled: !dialog.busy && !!dialog.preview.image
+                enabled: dialog.valid && !dialog.rendering && !dialog.busy && !!dialog.preview.image
                 onClicked: {
                     if (dialog.studio.applyTextMask())
                         dialog.close();

@@ -68,6 +68,7 @@ class CloudStudio(QObject):
         self.output: WordCloudResult | None = None
         self.output_spec: tuple[WordCloudConfig, MaskImage | None] | None = None
         self.image_version = 0
+        self._text_request = 0
         self._mask_version = 0
         self._mask_preview = MaskCloudPreview()
         self._mask_preview_job: Job | None = None
@@ -372,6 +373,7 @@ class CloudStudio(QObject):
 
     @Slot()
     def clearTextMaskPreview(self) -> None:
+        self._text_request += 1
         if self._text_mask is not None or self._text_mask_error:
             self._text_mask = None
             self._text_mask_recipe = None
@@ -384,7 +386,7 @@ class CloudStudio(QObject):
         width, height = self.options.canvas()
         saved = self._workspace.get("text_mask")
         defaults = dict(
-            text="",
+            text="拾言",
             font_path=self.options.font,
             width=width,
             height=height,
@@ -431,6 +433,7 @@ class CloudStudio(QObject):
         if self.jobs.job or self.jobs.closing:
             return
         self.clearTextMaskPreview()
+        request = self._text_request
         self.rememberTextMask(text, font_path, width, height, font_size, bold, italic)
 
         def render(
@@ -450,6 +453,9 @@ class CloudStudio(QObject):
                 return str(error)
 
         def done(result: TextMaskResult | str) -> None:
+            if request != self._text_request:
+                self.jobs.restoreStatus.emit()
+                return
             if isinstance(result, str):
                 self._text_mask_error = result
                 self.jobs.restoreStatus.emit()

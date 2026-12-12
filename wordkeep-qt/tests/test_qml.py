@@ -314,6 +314,76 @@ class QmlTest(TestCase):
                     self.assertTrue(workbench.studio.cloud["exportable"])
                     self.assertFalse(progress.property("visible"))
 
+    def test_text_mask_requires_manual_preview_after_each_edit(self) -> None:
+        from wordcloud.wordcloud import FONT_PATH
+        from wordkeep_backend import generate_text_mask
+
+        with TemporaryDirectory() as directory:
+            with self.open_window(Preferences(Path(directory))) as (work, window):
+                work.studio.options.add_font("Test", Path(FONT_PATH))
+                work.studio.cloudChanged.emit()
+                button = window.findChild(QObject, "createTextMask")
+                QQmlExpression(
+                    QQmlEngine.contextForObject(button), button, "clicked()"
+                ).evaluate()
+                field = window.findChild(QObject, "textMaskText")
+                self.assertEqual(field.property("text"), "拾言")
+                apply_button = window.findChild(QObject, "applyTextMask")
+                preview_button = window.findChild(QObject, "renderTextMask")
+                started, finish = Event(), Event()
+
+                def preview(text, *args, **kwargs):
+                    if text == "A":
+                        started.set()
+                        self.assertTrue(finish.wait(5))
+                    return generate_text_mask(text, *args, **kwargs)
+
+                with patch(
+                    "wordkeep_qt.studio.generate_text_mask", side_effect=preview
+                ) as render:
+                    field.setProperty("text", "A")
+                    window.findChild(QObject, "textMaskWidth").setProperty(
+                        "text", "480"
+                    )
+                    window.findChild(QObject, "textMaskHeight").setProperty(
+                        "text", "240"
+                    )
+                    QTest.qWait(400)
+                    render.assert_not_called()
+                    self.assertFalse(apply_button.property("enabled"))
+                    self.assertTrue(preview_button.property("enabled"))
+                    preview_button.click()
+                    deadline = monotonic() + 5
+                    while not started.is_set() and monotonic() < deadline:
+                        QTest.qWait(10)
+                    self.assertTrue(started.is_set())
+                    try:
+                        self.assertTrue(field.property("enabled"))
+                        field.setProperty("text", "AB")
+                        field.setProperty("text", "ABC")
+                        self.assertFalse(apply_button.property("enabled"))
+                    finally:
+                        finish.set()
+                    self.finish_job(work)
+                    QTest.qWait(400)
+                    self.assertEqual(render.call_count, 1)
+                    self.assertFalse(apply_button.property("enabled"))
+                    self.assertFalse(work.studio.textMask["image"])
+                    preview_button.click()
+                    self.finish_job(work)
+                    self.assertTrue(apply_button.property("enabled"))
+                    self.assertEqual(
+                        [call.args[0] for call in render.call_args_list], ["A", "ABC"]
+                    )
+                    self.assertIn(
+                        "已贴合",
+                        window.findChild(QObject, "textMaskFit").property("text"),
+                    )
+                    self.assertTrue(work.studio.applyTextMask())
+                    self.assertEqual(
+                        work.workspace_store.read()["mask"]["settings"]["text"], "ABC"
+                    )
+
     def test_text_mask_preview_applies_png_from_memory(self) -> None:
         with TemporaryDirectory() as directory:
             profile = Path(directory)
@@ -346,10 +416,7 @@ class QmlTest(TestCase):
                 window.findChild(QObject, "textMaskBold").setProperty("checked", True)
                 window.findChild(QObject, "textMaskItalic").setProperty("checked", True)
                 click("renderTextMask")
-                deadline = monotonic() + 5
-                while workbench.job and monotonic() < deadline:
-                    self.app.processEvents()
-                    sleep(0.01)
+                self.finish_job(workbench)
                 self.assertIsNone(workbench.job)
                 self.assertFalse(workbench.studio.textMask["error"])
                 self.assertEqual(workbench.studio.textMask["fontSize"], 32)
