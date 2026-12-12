@@ -52,6 +52,14 @@ class QmlTest(TestCase):
             engine.deleteLater()
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
+    def finish_job(self, workbench: Workbench) -> None:
+        deadline = monotonic() + 5
+        while workbench.job and monotonic() < deadline:
+            self.app.processEvents()
+            sleep(0.01)
+        self.assertIsNone(workbench.job)
+        self.assertFalse(workbench.error)
+
     def test_workbench_and_settings(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -234,6 +242,7 @@ class QmlTest(TestCase):
                 workbench.details.analysis = AnalysisResult(
                     (Term("i", 5, 1, frozenset(), ()),), 1, 1
                 )
+                workbench.setDates("2026-01-01", "2026-12-31")
                 workbench.analysis_bounds = workbench.bounds
                 workbench.output_spec = (workbench.options.config(), None)
                 workbench._set_output(WordCloudResult(raw, 40, 30, ("old",)))
@@ -332,6 +341,7 @@ class QmlTest(TestCase):
                 workbench.details.analysis = AnalysisResult(
                     (Term("i", 5, 1, frozenset(), ()),), 1, 1
                 )
+                workbench.setDates("2026-01-01", "2026-12-31")
                 workbench.analysis_bounds = workbench.bounds
                 old_png = workbench._text_mask.png
                 workbench.output_spec = (workbench.options.config(), None)
@@ -541,6 +551,61 @@ class QmlTest(TestCase):
                 self.assertEqual([post.post.id for post in restored.visible], ["2"])
                 self.assertFalse(tuple(preferences.profile.rglob("*.png")))
 
+    def test_invalid_dates_cannot_reactivate_exports_after_word_list_change(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "posts.jsonl"
+            path.write_text(
+                '{"id":"1","created_at":"2026-03-01","text":"coffee"}\n',
+                encoding="utf-8",
+            )
+            font = Path(find_spec("matplotlib").origin).parent / "mpl-data/fonts/ttf"
+            with self.open_window(Preferences(root / "profile")) as (workbench, window):
+                workbench.openPosts(QUrl.fromLocalFile(str(path)))
+                self.finish_job(workbench)
+                workbench.options.font = str(font / "DejaVuSans-Bold.ttf")
+                term = Term("coffee", 1, 1, frozenset(), ())
+                with patch.object(
+                    workbench.backend,
+                    "analyze",
+                    return_value=AnalysisResult((term,), 1, 1),
+                ):
+                    workbench.analyze()
+                    self.finish_job(workbench)
+                workbench.previewTextMask("W", workbench.options.font, 400, 300, 0)
+                self.finish_job(workbench)
+                self.assertTrue(workbench.applyTextMask())
+                workbench.generate()
+                self.finish_job(workbench)
+                self.assertTrue(workbench.cloud["exportable"])
+                self.assertTrue(
+                    window.findChild(QObject, "exportGlyphZip").property("enabled")
+                )
+
+                workbench.openSettings(2, "coffee")
+                workbench.settings.save()
+                workbench.settings.navigate(-1)
+                self.assertFalse(workbench.cloud["exportable"])
+                workbench.setDates("2026-03-01", "")
+                self.assertTrue(workbench.state["invalid"])
+                self.assertTrue(workbench.state["stale"])
+                for button in ("generateCloud", "exportCloud", "exportGlyphZip"):
+                    self.assertFalse(
+                        window.findChild(QObject, button).property("enabled")
+                    )
+                png, archive = root / "old.png", root / "old.zip"
+                self.assertFalse(
+                    workbench.exportPng(QUrl.fromLocalFile(str(png)), False)
+                )
+                workbench.exportGlyphZip(QUrl.fromLocalFile(str(archive)))
+                self.assertIsNone(workbench.job)
+                self.assertFalse(png.exists() or archive.exists())
+                workbench.setDates("2026-03-01", "2026-03-01")
+                self.assertTrue(workbench.state["stale"])
+                self.assertFalse(workbench.cloud["exportable"])
+
     def test_analysis_and_review_year_controls_are_independent(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -551,16 +616,8 @@ class QmlTest(TestCase):
                 encoding="utf-8",
             )
             with self.open_window(Preferences(root / "profile")) as (workbench, window):
-
-                def finish_job() -> None:
-                    deadline = monotonic() + 5
-                    while workbench.job and monotonic() < deadline:
-                        self.app.processEvents()
-                        sleep(0.01)
-                    self.assertIsNone(workbench.job)
-
                 workbench.openPosts(QUrl.fromLocalFile(str(post_file)))
-                finish_job()
+                self.finish_job(workbench)
                 self.assertEqual(workbench.annual["year"], 2025)
 
                 def choose(name: str, index: int) -> QObject:
@@ -586,9 +643,9 @@ class QmlTest(TestCase):
                     workbench.backend, "analyze", return_value=AnalysisResult((), 1, 1)
                 ) as analyze:
                     workbench.setResultTab(1)
-                    finish_job()
+                    self.finish_job(workbench)
                     review = choose("reviewYear", 1)
-                    finish_job()
+                    self.finish_job(workbench)
                     self.assertEqual(
                         [post.id for post in analyze.call_args.args[1]], ["2"]
                     )

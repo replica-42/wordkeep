@@ -191,7 +191,11 @@ class Workbench(QObject):
         return "" if self.in_settings else self.document_path
 
     def _fresh(self) -> bool:
-        return self.details.analysis is not None and self.analysis_bounds == self.bounds
+        return (
+            self.bounds is not None
+            and self.details.analysis is not None
+            and self.analysis_bounds == self.bounds
+        )
 
     def _cloud_fresh(self) -> bool:
         return (
