@@ -13,6 +13,7 @@ Dialog {
         && (sizeInput.text === "" || sizeInput.acceptableInput)
     readonly property bool rendering: api.state.job === "text-mask"
     property bool adjustingSize: false
+    property bool needsPreview: false
     modal: true
     focus: true
     padding: 16
@@ -31,6 +32,7 @@ Dialog {
 
     function showMask() {
         const saved = studio.textMaskDefaults();
+        needsPreview = false;
         studio.clearTextMaskPreview();
         textInput.text = saved.text;
         widthInput.text = String(saved.width);
@@ -49,6 +51,8 @@ Dialog {
     function edited() {
         if (!opened || adjustingSize)
             return;
+        if (preview.image || rendering)
+            needsPreview = true;
         studio.clearTextMaskPreview();
         if (widthInput.acceptableInput && heightInput.acceptableInput
                 && (sizeInput.text === "" || sizeInput.acceptableInput))
@@ -198,11 +202,12 @@ Dialog {
                 Accessible.name: "文字蒙版形状"
             }
             Label {
+                objectName: "textMaskHint"
                 anchors.centerIn: parent
                 visible: !dialog.preview.image && !dialog.preview.error
                 text: dialog.rendering ? "正在预览字形…" : !textInput.text.trim() ? "请输入蒙版文字"
                       : !fontInput.currentValue ? "请选择蒙版字体" : !dialog.valid ? "请检查尺寸和字号"
-                      : "点击「预览形状」查看文字轮廓"
+                      : dialog.needsPreview ? "字形已更改，请重新预览" : "在此预览文字轮廓"
                 color: Theme.muted
                 font.pixelSize: Theme.metaSize
             }

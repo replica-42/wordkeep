@@ -2,11 +2,21 @@
 
 from collections.abc import Callable
 from concurrent.futures import CancelledError
+from enum import StrEnum
 from threading import Event
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal, Slot
 from wordkeep_backend.core.analysis import AnalysisProgressCallback
 from wordkeep_backend.core.inference import check_cancelled
+
+
+class StatusKind(StrEnum):
+    IDLE = "idle"
+    RUNNING = "running"
+    CANCELLING = "cancelling"
+    ERROR = "error"
+    NOTICE = "notice"
+    STALE = "stale"
 
 
 class JobSignals(QObject):
@@ -40,7 +50,6 @@ class TaskRunner(QObject):
     changed = Signal()
     finished = Signal()
     stopped = Signal()
-    restoreStatus = Signal()
 
     def __init__(self, parent: QObject) -> None:
         super().__init__(parent)
@@ -51,18 +60,52 @@ class TaskRunner(QObject):
         self.job_kind = ""
         self.analysis_progress = -1.0
         self.closing = False
-        self.status = self.error = ""
+        self._progress_text = self._notice = self.error = ""
+        self._timeout = QTimer(self)
+        self._timeout.setSingleShot(True)
+        self._timeout.timeout.connect(self.clear_notice)
+
+    def notify(self, message: str, duration_ms: int = 3000) -> None:
+        self._notice = message
+        self._timeout.start(duration_ms)
+        self.changed.emit()
+
+    def _reset_notice(self) -> None:
+        self._timeout.stop()
+        self._notice = ""
+
+    def clear_notice(self) -> None:
+        if self._notice:
+            self._reset_notice()
+            self.changed.emit()
 
     def report_error(self, message: str) -> None:
+        self._reset_notice()
         self.error = message
         self.changed.emit()
 
-    def state(self) -> dict:
+    def _status(self, stale_hint: str) -> tuple[StatusKind, str]:
+        """Derive the visible state from the task and document. Only notices expire."""
+        if self.job is not None:
+            if self.job.cancelled.is_set():
+                return StatusKind.CANCELLING, "正在取消，等待当前操作结束…"
+            return StatusKind.RUNNING, self._progress_text
+        if self.error:
+            return StatusKind.ERROR, ""  # The dismissible banner owns the error.
+        if self._notice:
+            return StatusKind.NOTICE, self._notice
+        if stale_hint:
+            return StatusKind.STALE, stale_hint
+        return StatusKind.IDLE, ""
+
+    def state(self, stale_hint: str = "") -> dict:
+        kind, message = self._status(stale_hint)
         return dict(
             busy=self.job is not None or self.closing,
             job=self.job_kind,
             analysisProgress=self.analysis_progress,
-            status=self.status,
+            status=message,
+            statusKind=kind.value,
             error=self.error,
             cancellable=bool(
                 self.job
@@ -80,8 +123,9 @@ class TaskRunner(QObject):
     ) -> None:
         if self.job or self.closing:
             return
+        self._reset_notice()
         self.error = ""
-        self.job_kind, self.status, self.completed = kind, status, done
+        self.job_kind, self._progress_text, self.completed = kind, status, done
         self.job = Job(action)
         self.job.signals.progress.connect(
             self._analysis_progress, Qt.ConnectionType.QueuedConnection
@@ -98,10 +142,12 @@ class TaskRunner(QObject):
             return
         self.analysis_progress = completed / total
         if completed == total:
-            self.status = "分词完成，正在整理结果…"
+            self._progress_text = "分词完成，正在整理结果…"
         else:
             percent = completed * 100 // total
-            self.status = f"正在分词 · 已处理 {completed:,} / {total:,} 句 · {percent}%"
+            self._progress_text = (
+                f"正在分词 · 已处理 {completed:,} / {total:,} 句 · {percent}%"
+            )
         self.changed.emit()
 
     @Slot(object, object)
@@ -110,22 +156,20 @@ class TaskRunner(QObject):
         cancelled = self.job.cancelled.is_set() or isinstance(error, CancelledError)
         done = self.completed
         self.job = self.completed = None
-        self.job_kind = ""
+        self.job_kind = self._progress_text = ""
         self.analysis_progress = -1.0
         if self.closing:
             self.stopped.emit()
             return
         try:
             if cancelled:
-                self.status = "已取消，已完成的结果仍保留。"
+                self.notify("已取消，已完成的结果仍保留。")
             elif error:
-                self.restoreStatus.emit()
                 self.error = str(error)
             else:
                 done(result)
         except (OSError, ValueError) as failure:
             self.error = str(failure)
-            self.restoreStatus.emit()
         self.changed.emit()
         QTimer.singleShot(0, self, self.finished.emit)
 
@@ -134,5 +178,4 @@ class TaskRunner(QObject):
         if self.job is not None:
             self.job.cancelled.set()
             self.analysis_progress = -1.0
-            self.status = "正在取消，等待当前操作结束…"
             self.changed.emit()

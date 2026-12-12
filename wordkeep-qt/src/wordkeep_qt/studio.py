@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
+from typing import NamedTuple
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QImage
@@ -31,6 +32,11 @@ from .exports import Images, destination, export_path, save_export
 from .tasks import Job, TaskRunner
 
 logger = logging.getLogger(__name__)
+
+
+class OutputStatus(NamedTuple):
+    exportable: bool
+    hint: str = ""
 
 
 class CloudStudio(QObject):
@@ -93,29 +99,49 @@ class CloudStudio(QObject):
 
     @property
     def export_png(self) -> bytes | None:
-        return self.output.png if self.output and self._cloud_fresh() else None
-
-    def _cloud_fresh(self) -> bool:
         return (
-            self.output_spec is not None
-            and self._current_analysis() is not None
-            and bool(self.options.font)
-            and self.output_spec == (self.options.config(), self.options.mask)
+            self.output.png if self.output and self.output_status.exportable else None
         )
+
+    @property
+    def output_status(self) -> OutputStatus:
+        """A stale analysis has its own prompt and must be resolved before layout."""
+        if (
+            self.output is None
+            or self.output_spec is None
+            or self._current_analysis() is None
+            or not self.options.font
+        ):
+            return OutputStatus(False)
+        previous, mask = self.output_spec
+        current = self.options.config()
+        if mask == self.options.mask:
+            if current == previous:
+                return OutputStatus(True)
+            if current == replace(previous, scale=current.scale):
+                return OutputStatus(
+                    False, f"导出倍率已改为 {current.scale:g} 倍，请重新生成词云。"
+                )
+        return OutputStatus(False, "排版已更改，请重新生成词云。")
+
+    def _layout_changed(self) -> None:
+        self.jobs.clear_notice()
+        self.cloudChanged.emit()
 
     @Property(dict, notify=cloudChanged)
     def cloud(self) -> dict:
-        options, output = self.options, self._preview_output()
+        options = self.options
+        status = self.output_status
+        sample = self._sample_spec(status)
+        output = None if sample else self.output
         mask = options.mask
         mask_image = f"image://wordkeep/mask/{self._mask_version}" if mask else ""
-        sample = self._sample_spec()
         has_sample = bool(
             sample and self._sample_ready and sample[:2] == self._sample_ready[:2]
         )
         width, height = options.canvas()
-        target_width = int(width * options.scale)
-        target_height = int(height * options.scale)
-        fresh = self._cloud_fresh()
+        target = int(width * options.scale), int(height * options.scale)
+        preview_size = (output.width, output.height) if output else None
         result = self._current_analysis()
         has_terms = bool(result and result.terms)
         return dict(
@@ -142,17 +168,19 @@ class CloudStudio(QObject):
                     self._mask_preview_job is not None or sample != self._sample_request
                 )
             ),
-            target=f"输出 {target_width} × {target_height} px",
+            target=f"输出 {target[0]} × {target[1]} px"
+            if target not in ((width, height), preview_size)
+            else "",
             image=f"image://wordkeep/cloud/{self.image_version}" if output else "",
             imageWidth=output.width if output else 0,
             imageHeight=output.height if output else 0,
             wordCount=len(output.rendered_words) if output else 0,
             hasOutput=self.output is not None,
-            previous=self.previous_image,
+            previous=self._previous_image(status),
             recoloring=self.jobs.job_kind == "recolor",
-            stale=bool(output) and not fresh,
+            stale=bool(output) and not status.exportable,
             ready=has_terms and bool(options.font),
-            exportable=fresh,
+            exportable=status.exportable,
             hint=(
                 "请选择系统字体或导入字体文件。"
                 if has_terms and not options.font
@@ -160,32 +188,25 @@ class CloudStudio(QObject):
             ),
         )
 
-    @property
-    def previous_image(self) -> str:
-        if self.output is not None and not self._cloud_fresh():
+    def _previous_image(self, status: OutputStatus) -> str:
+        if self.output is not None and not status.exportable:
             return f"image://wordkeep/cloud/{self.image_version}"
         if self.output is None and "previous" in self.images.frames:
             return f"image://wordkeep/previous/{self.previous_version}"
         return ""
 
-    def _sample_spec(self) -> tuple[int, str, str] | None:
-        if self.options.mask is None or self._preview_output() is not None:
+    def _sample_spec(self, status: OutputStatus) -> tuple[int, str, str] | None:
+        if self.options.mask is None:
+            return None
+        if self.output is not None and (
+            status.exportable or self.jobs.job_kind == "recolor"
+        ):
             return None
         return self._mask_version, self.options.font, self.options.colormap
 
-    def _preview_output(self) -> WordCloudResult | None:
-        if (
-            self.output is not None
-            and self.options.mask is not None
-            and not self._cloud_fresh()
-            and self.jobs.job_kind != "recolor"
-        ):
-            return None
-        return self.output
-
     @Slot()
     def _schedule_mask_preview(self) -> None:
-        mask, spec = self.options.mask, self._sample_spec()
+        mask, spec = self.options.mask, self._sample_spec(self.output_status)
         if spec is None or mask is None:
             self._sample_request = self._sample_ready = None
             self.images.frames.pop("mask-preview", None)
@@ -218,7 +239,7 @@ class CloudStudio(QObject):
         if self.jobs.closing:
             self.stopped.emit()
             return
-        spec = self._sample_spec()
+        spec = self._sample_spec(self.output_status)
         if spec is not None and spec == self._sample_request:
             self._sample_ready = spec if png else None
             self.images.frames.pop("mask-preview", None)
@@ -290,7 +311,7 @@ class CloudStudio(QObject):
             self._remember(cloud=self.options.remembered())
             if key == "colormap":
                 self._recolor()
-            self.cloudChanged.emit()
+            self._layout_changed()
 
     def _recolor(self) -> None:
         output, spec = self.output, self.output_spec
@@ -309,7 +330,7 @@ class CloudStudio(QObject):
         def done(result: WordCloudResult) -> None:
             self.output_spec = (config, mask)
             self.set_output(result)
-            self.jobs.status = "已换色 · 保留原布局"
+            self.jobs.notify("已换色 · 保留原布局")
 
         self.jobs.start(
             "recolor",
@@ -334,7 +355,7 @@ class CloudStudio(QObject):
             self.options.add_font(path.stem, path)
             self.options.font = str(path)
             self._remember(cloud=self.options.remembered())
-            self.cloudChanged.emit()
+            self._layout_changed()
 
     @Slot(QUrl)
     def chooseMask(self, url: QUrl) -> None:
@@ -357,7 +378,7 @@ class CloudStudio(QObject):
         self._mask_version += 1
         if self._workspace.get("mask") is not None:
             self._remember(mask=None)
-        self.cloudChanged.emit()
+        self._layout_changed()
 
     @Slot()
     def removeMask(self) -> None:
@@ -365,7 +386,7 @@ class CloudStudio(QObject):
         self._mask_version += 1
         self._remember(mask=None)
         self.images.frames.pop("mask", None)
-        self.cloudChanged.emit()
+        self._layout_changed()
 
     @Property(dict, notify=textMaskChanged)
     def textMask(self) -> dict:
@@ -462,11 +483,9 @@ class CloudStudio(QObject):
 
         def done(result: TextMaskResult | str) -> None:
             if request != self._text_request:
-                self.jobs.restoreStatus.emit()
                 return
             if isinstance(result, str):
                 self._text_mask_error = result
-                self.jobs.restoreStatus.emit()
             else:
                 self._text_mask = result
                 self._text_mask_recipe = dict(
@@ -482,7 +501,6 @@ class CloudStudio(QObject):
                     self._remember(text_mask=self._text_mask_recipe)
                 self._text_mask_version += 1
                 self.images.frames["text-mask"] = QImage.fromData(result.png)
-                self.jobs.status = "文字蒙版已预览"
             self.textMaskChanged.emit()
 
         self.jobs.start("text-mask", "正在生成文字蒙版预览…", render, done)
@@ -498,9 +516,7 @@ class CloudStudio(QObject):
         self._remember(mask={"kind": "text", "settings": recipe})
         self.images.frames["mask"] = self.images.frames["text-mask"]
         self.clearTextMaskPreview()
-        self.jobs.status = "文字蒙版已应用"
-        self.cloudChanged.emit()
-        self.jobs.changed.emit()
+        self._layout_changed()
         return True
 
     @Slot()
@@ -524,7 +540,7 @@ class CloudStudio(QObject):
         def done(output: WordCloudResult) -> None:
             self.output_spec = (config, mask)
             self.set_output(output)
-            self.jobs.status = "词云已生成"
+            self.jobs.notify("词云已生成")
 
         self.jobs.start("generate", "正在生成词云…", render, done)
 
@@ -556,7 +572,7 @@ class CloudStudio(QObject):
             not url.isLocalFile()
             or output is None
             or spec is None
-            or not self._cloud_fresh()
+            or not self.output_status.exportable
         ):
             return
         config, mask = spec
@@ -569,6 +585,6 @@ class CloudStudio(QObject):
 
         def done(data: bytes) -> None:
             save_export(path, data)
-            self.jobs.status = f"已保存 · {path.name}"
+            self.jobs.notify(f"已保存 · {path.name}")
 
         self.jobs.start("export", "正在按字导出 ZIP…", pack, done)

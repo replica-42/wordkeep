@@ -62,7 +62,6 @@ class Workbench(QObject):
 
         self.jobs = TaskRunner(self)
         self.jobs.changed.connect(self.changed)
-        self.jobs.restoreStatus.connect(self._post_status)
         self.jobs.finished.connect(self._maybe_annual)
         self.jobs.stopped.connect(self._complete_close)
 
@@ -89,6 +88,7 @@ class Workbench(QObject):
             self._current_analysis,
         )
         self._studio.stopped.connect(self._complete_close)
+        self._studio.cloudChanged.connect(self.changed)
         self.share_version = 0
         self.share_term: Term | None = None
         self.share_choices: list[dict] = []
@@ -112,7 +112,15 @@ class Workbench(QObject):
 
     @property
     def status(self) -> str:
-        return self.jobs.status
+        return self._task_state()["status"]
+
+    def _task_state(self) -> dict:
+        hint = (
+            self._studio.output_status.hint
+            if self.result_index == 0 and not self.job
+            else ""
+        )
+        return self.jobs.state(hint)
 
     @Property(QObject, constant=True)
     def settings(self) -> SettingsSession:
@@ -211,14 +219,13 @@ class Workbench(QObject):
         result = self.details.analysis
         fresh = self._current_analysis() is not None
         return dict(
-            **self.jobs.state(),
+            **self._task_state(),
             **self.timeline.state(self.review.year),
             analyzed=result is not None,
             numTerms=f"{len(result.terms):,}" if result else "—",
             hasTerms=bool(result and result.terms),
             stale=result is not None and not fresh,
             staleReason=self.analysis.stale_reason() if result and not fresh else "",
-            changes=self.analysis.changes if fresh else "",
             settings=self.in_settings,
             editsPrompt=self._edits_prompt,
             filename=self.filename,
@@ -326,7 +333,6 @@ class Workbench(QObject):
 
         def loaded(data: tuple[tuple[BlogPost, ...], int]) -> None:
             # Ask only after a successful read. Cancelling keeps the original document.
-            self._post_status()
             self._confirm_edits(
                 f"导入「{path.name}」前，是否保存这些改动？",
                 lambda: install(*data),
@@ -346,8 +352,7 @@ class Workbench(QObject):
             self._period_changed()
             self.termPageChanged.emit()
             self.termChanged.emit()
-            self.jobs.status = "文件已读取"
-            self.changed.emit()
+            self.jobs.notify("文件已读取")
             self._maybe_annual()
 
         self.jobs.start(
@@ -397,15 +402,9 @@ class Workbench(QObject):
     def _period_changed(self) -> None:
         self.closeReader()
         self.details.posts.replace(self.timeline.visible)
-        if not self.job:
-            self._post_status()
+        self.jobs.clear_notice()
         self.postPageChanged.emit()
-        self.changed.emit()
         self._studio.cloudChanged.emit()
-
-    def _post_status(self) -> None:
-        count = len(self.timeline.visible)
-        self.jobs.status = f"{count:,} 篇博文" if self.timeline.posts else ""
 
     @Slot()
     def clearSelection(self) -> None:
@@ -432,6 +431,7 @@ class Workbench(QObject):
         if index == 1 and not self.review.posts:
             return
         if index != self.result_index:
+            self.jobs.clear_notice()
             self.closeReader()
             if index == 1 and self.review.result is not None and not self.job:
                 # A custom dictionary may have changed outside the settings UI.
@@ -552,10 +552,9 @@ class Workbench(QObject):
         def present(result: AnalysisResult) -> None:
             if annual:
                 self._set_annual(result)
-                self._post_status()
             else:
                 same = self.details.term_sources == posts
-                self.analysis.display(
+                changes = self.analysis.display(
                     period, self.details.analysis if same else None, result
                 )
                 self.details.set_result(result, posts, preserve=same)
@@ -565,9 +564,10 @@ class Workbench(QObject):
                 self._studio.set_output(None, keep_previous=True)
                 self.termPageChanged.emit()
                 self.termChanged.emit()
-                self.jobs.status = (
-                    self.analysis.changes or f"分析完成 · {len(result.terms):,} 个词"
-                )
+                if changes:
+                    self.jobs.notify(changes, duration_ms=8000)
+                else:
+                    self.jobs.notify(f"分析完成 · {len(result.terms):,} 个词")
 
         # The explicit 重新分析 action must still run the model.
         if annual or self._current_analysis() is None:
@@ -685,8 +685,7 @@ class Workbench(QObject):
             else:
                 self.jobs.report_error(message)
             return False
-        self.jobs.status = f"已保存 · {path.name}"
-        self.changed.emit()
+        self.jobs.notify(f"已保存 · {path.name}")
         return True
 
     @Slot(bool, result=QUrl)
@@ -701,6 +700,7 @@ class Workbench(QObject):
             return
 
         def enter() -> None:
+            self.jobs.clear_notice()
             self.in_settings = True
             self.settings_session.open(section, word)
             self.changed.emit()
@@ -740,8 +740,6 @@ class Workbench(QObject):
     def _settings_saved(self) -> None:
         if self.settings_session.section == 0:
             self._read_inputs()
-        if self.analysis.inputs is not None:
-            self.jobs.status = "设置已保存"
         self.changed.emit()
 
     def _sync_word_lists(self, lists: WordListSnapshot) -> None:

@@ -205,11 +205,12 @@ ApplicationWindow {
                     Accessible.name: root.work.status
                 }
                 Label {
+                    objectName: "workStatus"
                     Layout.fillWidth: true
-                    text: root.work.status + (root.work.changes && !root.work.busy && root.work.status !== root.work.changes ? "　·　" + root.work.changes : "")
+                    text: root.work.status
                     textFormat: Text.PlainText
                     font.pixelSize: Theme.metaSize
-                    color: Theme.muted
+                    color: root.work.statusKind === "stale" ? Theme.warm : Theme.muted
                     elide: Text.ElideRight
                 }
                 ActionButton {

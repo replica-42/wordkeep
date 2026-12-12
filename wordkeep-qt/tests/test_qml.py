@@ -61,6 +61,14 @@ class QmlTest(TestCase):
         self.assertIsNone(workbench.job)
         self.assertFalse(workbench.error)
 
+    def finish_mask_preview(self, workbench: Workbench) -> str:
+        deadline = monotonic() + 5
+        while workbench.studio._mask_preview_job and monotonic() < deadline:
+            self.app.processEvents()
+            sleep(0.01)
+        self.assertIsNone(workbench.studio._mask_preview_job)
+        return workbench.studio.cloud["maskPreview"]
+
     def test_annual_tab_requires_successfully_imported_posts(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -363,19 +371,11 @@ class QmlTest(TestCase):
                 workbench.studio.output_spec = (workbench.studio.options.config(), None)
                 workbench.studio.set_output(WordCloudResult(raw, 40, 30, ("old",)))
 
-                def wait_for_preview() -> str:
-                    deadline = monotonic() + 5
-                    while workbench.studio._mask_preview_job and monotonic() < deadline:
-                        self.app.processEvents()
-                        sleep(0.01)
-                    self.assertIsNone(workbench.studio._mask_preview_job)
-                    return workbench.studio.cloud["maskPreview"]
-
                 with patch.object(
                     workbench.studio._mask_preview, "render", return_value=raw
                 ) as render:
                     workbench.studio.chooseMask(QUrl.fromLocalFile(str(mask)))
-                    first = wait_for_preview()
+                    first = self.finish_mask_preview(workbench)
                     self.assertFalse((root / "profile/workspace/mask.json").exists())
                     self.assertTrue(image.scaled(80, 60).save(str(mask)))
                     self.assertEqual(
@@ -383,7 +383,7 @@ class QmlTest(TestCase):
                     )
                     self.assertTrue(first.startswith("image://wordkeep/mask-preview/"))
                     workbench.studio.setCloud("colormap", "viridis")
-                    changed = wait_for_preview()
+                    changed = self.finish_mask_preview(workbench)
                     self.assertNotEqual(first, changed)
                     self.assertEqual(
                         [call.args[-1] for call in render.call_args_list],
@@ -429,6 +429,8 @@ class QmlTest(TestCase):
                 ).evaluate()
                 field = window.findChild(QObject, "textMaskText")
                 self.assertEqual(field.property("text"), "拾言")
+                hint = window.findChild(QObject, "textMaskHint")
+                self.assertEqual(hint.property("text"), "在此预览文字轮廓")
                 apply_button = window.findChild(QObject, "applyTextMask")
                 preview_button = window.findChild(QObject, "renderTextMask")
                 started, finish = Event(), Event()
@@ -470,6 +472,8 @@ class QmlTest(TestCase):
                     self.assertEqual(render.call_count, 1)
                     self.assertFalse(apply_button.property("enabled"))
                     self.assertFalse(work.studio.textMask["image"])
+                    self.assertIn("请重新预览", hint.property("text"))
+                    self.assertEqual(work.state["statusKind"], "idle")
                     preview_button.click()
                     self.finish_job(work)
                     self.assertTrue(apply_button.property("enabled"))
@@ -480,6 +484,16 @@ class QmlTest(TestCase):
                         "已贴合",
                         window.findChild(QObject, "textMaskFit").property("text"),
                     )
+                    self.assertFalse(hint.property("visible"))
+                    window.findChild(QObject, "textMaskBold").setProperty(
+                        "checked", True
+                    )
+                    self.assertTrue(hint.property("visible"))
+                    self.assertIn("请重新预览", hint.property("text"))
+                    self.assertFalse(apply_button.property("enabled"))
+                    self.assertEqual(work.status, "")
+                    preview_button.click()
+                    self.finish_job(work)
                     self.assertTrue(work.studio.applyTextMask())
                     self.assertEqual(
                         work.workspace_store.read()["mask"]["settings"]["text"], "ABC"
@@ -552,11 +566,7 @@ class QmlTest(TestCase):
                 ) as preview:
                     click("applyTextMask")
                     self.assertFalse(workbench.studio.cloud["image"])
-                    deadline = monotonic() + 5
-                    while workbench.studio._mask_preview_job and monotonic() < deadline:
-                        self.app.processEvents()
-                        sleep(0.01)
-                    self.assertIsNone(workbench.studio._mask_preview_job)
+                    self.finish_mask_preview(workbench)
                     preview.assert_called_once()
                 self.assertEqual(workbench.studio.options.canvas(), (420, 380))
                 self.assertEqual(
@@ -608,6 +618,28 @@ class QmlTest(TestCase):
                     .toString()
                     .startswith("image://wordkeep/cloud/")
                 )
+                status = window.findChild(QObject, "workStatus")
+                target = window.findChild(QObject, "targetSize")
+                export = window.findChild(QObject, "exportCloud")
+                self.assertEqual(status.property("text"), "词云已生成")
+                self.assertFalse(target.property("visible"))
+                with patch.object(
+                    workbench.studio._mask_preview, "render", return_value=old_png
+                ):
+                    workbench.studio.setCloud("scale", 2)
+                    self.assertTrue(self.finish_mask_preview(workbench))
+                    self.assertIn("内置样例词", preview_title.property("text"))
+                    self.assertIn("导出倍率已改为 2 倍", status.property("text"))
+                    self.assertEqual(target.property("text"), "输出 840 × 760 px")
+                    self.assertTrue(target.property("visible"))
+                    self.assertFalse(export.property("enabled"))
+                    self.assertFalse(zip_button.property("enabled"))
+                    workbench.studio.setCloud("scale", 1)
+                    self.assertEqual(status.property("text"), "")
+                    self.assertEqual(preview_title.property("text"), "词云预览")
+                    self.assertFalse(target.property("visible"))
+                    self.assertTrue(export.property("enabled"))
+                    self.assertTrue(zip_button.property("enabled"))
                 png_path = profile / "原词云.png"
                 self.assertTrue(
                     workbench.exportPng(QUrl.fromLocalFile(str(png_path)), False)
@@ -642,10 +674,7 @@ class QmlTest(TestCase):
                 file = profile / "导入 蒙版.png"
                 file.write_bytes(png)
                 workbench.studio.chooseMask(QUrl.fromLocalFile(str(file)))
-                deadline = monotonic() + 5
-                while workbench.studio._mask_preview_job and monotonic() < deadline:
-                    self.app.processEvents()
-                    sleep(0.01)
+                self.finish_mask_preview(workbench)
                 self.app.processEvents()
                 self.assertEqual(
                     workbench.studio.options.config().background_color, "white"

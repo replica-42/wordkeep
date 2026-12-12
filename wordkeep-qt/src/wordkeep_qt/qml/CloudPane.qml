@@ -220,7 +220,8 @@ PaneSplit {
                 color: Theme.green
             }
             Label {
-                visible: !pane.cloud.exportable
+                objectName: "targetSize"
+                visible: !!pane.cloud.target
                 text: pane.cloud.target
                 font.pixelSize: Theme.metaSize
                 color: Theme.muted

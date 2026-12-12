@@ -31,14 +31,12 @@ class AnalysisSession:
     def __init__(self) -> None:
         self.inputs: AnalysisInputs | None = None
         self.display_inputs: AnalysisInputs | None = None
-        self.changes = ""
         self.period: AnalysisRange | None = None
         self._results: OrderedDict[tuple[Post, ...], AnalysisResult] = OrderedDict()
 
     def reset(self, inputs: AnalysisInputs | None = None) -> None:
         self.inputs = inputs
         self.period = None
-        self.changes = ""
         self.clear_cache()
 
     def clear_cache(self) -> None:
@@ -77,12 +75,12 @@ class AnalysisSession:
         period: AnalysisRange | None,
         previous: AnalysisResult | None,
         result: AnalysisResult,
-    ) -> None:
+    ) -> str:
+        """Record the displayed inputs and return feedback for this analysis only."""
         self.period = period
         self.display_inputs = self.inputs
-        self.changes = ""
         if previous is None:
-            return
+            return ""
         old, new = previous.frequencies, result.frequencies
         added, removed = new.keys() - old.keys(), old.keys() - new.keys()
         parts = []
@@ -97,7 +95,7 @@ class AnalysisSession:
         if changes := sum(old[w] != new[w] for w in old.keys() & new.keys()):
             parts.append(f"{changes} 个词次数变化")
         parts.append(f"{len(old):,} → {len(new):,} 个词" if parts else "词频无变化")
-        self.changes = " · ".join(parts)
+        return " · ".join(parts)
 
     def lookup(self, entries: tuple[Post, ...]) -> AnalysisResult | None:
         # The year and a date filter can cover the same posts with different

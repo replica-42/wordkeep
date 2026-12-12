@@ -95,7 +95,9 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertFalse(work.edits.pending)
         self.assertEqual(work.termPage["query"], "读")
         self.assertEqual(work.termDetail["word"], "读书")
-        self.assertIn("4 → 2", work.state["changes"])
+        self.assertIn("4 → 2", work.status)
+        work.jobs.clear_notice()
+        self.assertEqual(work.status, "")
 
     def test_move_or_remove_historical_duplicates_and_undo(self) -> None:
         work = self.work
@@ -333,6 +335,72 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertNotEqual(studio.output.png, original.png)
         self.assertEqual(studio.export_png, studio.output.png)
         self.assertEqual(self.run_analysis.call_count, 1)
+        self.assertIn("已换色", work.status)
+        studio.setCloud("scale", 2.0)
+        self.assertEqual(work.state["statusKind"], "stale")
+        self.assertIn("导出倍率已改为 2 倍", work.status)
+        self.assertIsNone(studio.export_png)
+        studio.setCloud("words", 200)
+        self.assertIn("排版已更改", work.status)
+        studio.setCloud("scale", 1.0)
+        self.assertEqual(work.state["statusKind"], "stale")
+        work.setResultTab(1)
+        self.finish()
+        self.assertEqual(work.status, "")
+        work.setResultTab(0)
+        self.assertIn("排版已更改", work.status)
+        studio.setCloud("words", 400)
+        self.assertEqual(work.state["statusKind"], "idle")
+        self.assertEqual(studio.export_png, studio.output.png)
+
+    def test_status_expires_and_a_new_task_supersedes_old_notices(self):
+        work = self.work
+        self.assertEqual(work.state["statusKind"], "notice")
+        work.jobs.notify("文件已读取", duration_ms=10)
+        QTest.qWait(50)
+        self.assertEqual(work.state["statusKind"], "idle")
+        self.assertEqual(work.status, "")
+        work.jobs.notify("已保存", duration_ms=10)
+        work.jobs.notify("已换色")
+        QTest.qWait(50)
+        self.assertEqual(work.status, "已换色")
+        work.analyze()
+        self.assertEqual(work.state["statusKind"], "running")
+        self.finish()
+        self.assertEqual(work.state["statusKind"], "notice")
+        work.setDates("2026-01-01", "2026-04-30")
+        self.assertEqual(work.status, "")
+        self.assertTrue(work.state["stale"])
+
+    def test_error_banner_clears_feedback_and_dismissal_restores_layout_hint(self):
+        work = self.work
+        self.run_analysis.return_value = AnalysisResult(
+            (Term("walk", 2, 1, frozenset(), ()),), 2, 2
+        )
+        work.analyze()
+        self.finish()
+        studio = work.studio
+        studio.options.font = FONT_PATH
+        studio.options.width, studio.options.height = 240, 160
+        studio.generate()
+        self.finish()
+        self.assertEqual(work.status, "词云已生成")
+        studio.setCloud("width", 480)
+        self.assertEqual(work.state["statusKind"], "stale")
+        with patch(
+            "wordkeep_qt.studio.generate_wordcloud", side_effect=ValueError("失败")
+        ):
+            studio.generate()
+            self.assertEqual(work.state["statusKind"], "running")
+            self.finish(error="失败")
+        self.assertEqual(work.state["statusKind"], "error")
+        self.assertFalse(work.status)
+        work.dismissError()
+        self.assertIn("请重新生成", work.status)
+        self.assertFalse(studio.cloud["exportable"])
+        work.setDates("2026-01-01", "2026-04-30")
+        self.assertTrue(work.state["stale"])
+        self.assertFalse(work.status)
 
     def test_setting_save_can_reanalyze_or_leave_the_last_picture_for_comparison(
         self,
@@ -457,7 +525,9 @@ class WorkbenchAnalysisTest(TestCase):
         # Cancel after the worker sends its result, before the GUI processes it.
         self.assertTrue(work.jobs.pool.waitForDone(2000))
         work.cancel()
+        self.assertEqual(work.state["statusKind"], "cancelling")
         self.finish()
+        self.assertIn("已取消", work.status)
         self.assertFalse(work.state["analyzed"])
         self.run_analysis.side_effect = ValueError("分析失败")
         work.setResultTab(1)
