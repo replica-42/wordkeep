@@ -824,5 +824,5 @@ class Workbench(QObject):
             QTimer.singleShot(0, self, self.closeReady.emit)
 
     def shutdown(self) -> None:
-        self.jobs.pool.waitForDone()
+        self.jobs.shutdown()
         self.backend.clear_cache()

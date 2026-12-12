@@ -353,6 +353,12 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertEqual(work.state["statusKind"], "idle")
         self.assertEqual(studio.export_png, studio.output.png)
 
+    def test_shutdown_stops_the_notice_timer(self) -> None:
+        self.work.jobs.notify("文件已读取")
+        self.assertTrue(self.work.jobs._timeout.isActive())
+        self.work.shutdown()
+        self.assertFalse(self.work.jobs._timeout.isActive())
+
     def test_status_expires_and_a_new_task_supersedes_old_notices(self):
         work = self.work
         self.assertEqual(work.state["statusKind"], "notice")

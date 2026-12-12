@@ -79,6 +79,11 @@ class TaskRunner(QObject):
             self._reset_notice()
             self.changed.emit()
 
+    def shutdown(self) -> None:
+        # Stop the Qt timer on the GUI thread before releasing the workbench.
+        self._reset_notice()
+        self.pool.waitForDone()
+
     def report_error(self, message: str) -> None:
         self._reset_notice()
         self.error = message
