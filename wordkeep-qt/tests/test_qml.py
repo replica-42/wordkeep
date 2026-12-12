@@ -144,6 +144,97 @@ class QmlTest(TestCase):
                     "上海图书馆",
                 )
 
+    def click_button(self, window, name: str) -> None:
+        QTest.qWait(35)
+        button = window.findChild(QQuickItem, name)
+        self.assertTrue(button.isVisible() and button.isEnabled(), name)
+        position = button.mapToScene(button.boundingRect().center()).toPoint()
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, position)
+        QTest.qWait(35)
+
+    def test_word_actions_and_prompt_on_entering_settings(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            prefs = Preferences(root / "profile")
+            prefs.dictionary.write_text("上海图书馆\n", encoding="utf-8")
+            prefs.stopwords.write_text("上海图书馆\n", encoding="utf-8")
+            path = root / "posts.jsonl"
+            path.write_text(
+                '{"created_at":"2026-02-03","text":"上海图书馆"}', encoding="utf-8"
+            )
+            with self.open_window(prefs) as (work, window):
+                work.openPosts(QUrl.fromLocalFile(str(path)))
+                self.finish_job(work)
+                term = Term("上海图书馆", 1, 1, frozenset(), ())
+                with patch.object(
+                    work.backend, "analyze", return_value=AnalysisResult((term,), 1, 1)
+                ):
+                    work.analyze()
+                    self.finish_job(work)
+                for name, label in (
+                    ("stageStopwords", "移至停用词"),
+                    ("stageDictionary", "移出个人词典"),
+                ):
+                    self.assertEqual(
+                        window.findChild(QObject, name).property("text"), label
+                    )
+                self.click_button(window, "stageDictionary")
+                self.assertEqual(work.edits.pending, {"上海图书馆": "normal"})
+                self.click_button(window, "undoWordEdits")
+                self.click_button(window, "stageStopwords")
+                work.openSettings(2, "")
+                prompt = window.findChild(QObject, "wordPrompt")
+                QTest.qWait(50)
+                self.assertTrue(prompt.property("visible"))
+                QTest.keyClick(window, Qt.Key_Escape)
+                QTest.qWait(50)
+                self.assertFalse(prompt.property("visible"))
+                self.assertFalse(work.in_settings)
+                self.assertEqual(work.edits.pending, {"上海图书馆": "stopwords"})
+                self.assertTrue(prefs.word_lists.read().duplicates)
+                work.openSettings(2, "")
+                self.click_button(window, "wordPromptSave")
+                self.assertTrue(work.in_settings)
+                self.assertFalse(work.edits.pending)
+                self.assertFalse(prefs.word_lists.read().duplicates)
+                self.assertEqual(prefs.word_lists.read().words, (set(), {"上海图书馆"}))
+                self.assertEqual(
+                    window.findChild(QObject, "wordEditor").property("text"),
+                    "上海图书馆\n",
+                )
+
+    def test_editor_conflict_reload_and_confirm_move_before_leaving(self) -> None:
+        with TemporaryDirectory() as directory:
+            prefs = Preferences(Path(directory) / "profile")
+            prefs.dictionary.write_text("书店\n", encoding="utf-8")
+            with self.open_window(prefs) as (work, window):
+                work.openSettings(2, "海边")
+                prefs.stopwords.write_text("散步\n", encoding="utf-8")
+                self.click_button(window, "saveSettings")
+                self.assertEqual(
+                    window.findChild(QObject, "wordPromptSave").property("text"),
+                    "覆盖保存",
+                )
+                self.click_button(window, "wordPromptCancel")
+                editor = window.findChild(QObject, "wordEditor")
+                self.assertEqual(editor.property("text"), "海边\n")
+                self.click_button(window, "saveSettings")
+                self.click_button(window, "wordPromptOther")
+                self.assertEqual(editor.property("text"), "散步\n")
+                work.settings.edit("text", "散步\n书店\n")
+                work.settings.navigate(-1)
+                self.click_button(window, "wordPromptSave")
+                self.assertTrue(work.in_settings)
+                self.assertEqual(
+                    window.findChild(QObject, "wordPromptSave").property("text"),
+                    "确认移动并保存",
+                )
+                self.click_button(window, "wordPromptSave")
+                self.assertFalse(work.in_settings)
+                self.assertEqual(
+                    prefs.word_lists.read().words, (set(), {"散步", "书店"})
+                )
+
     def test_dropdown_placement_and_multiletter_search(self) -> None:
         with TemporaryDirectory() as directory:
             with self.open_window(Preferences(Path(directory))) as (workbench, window):

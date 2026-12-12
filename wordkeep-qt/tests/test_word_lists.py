@@ -74,6 +74,18 @@ class WordListTest(TestCase):
         self.assertEqual(self.prefs.dictionary.read_bytes(), b"\xef\xbb\xbfrun\r\n")
         self.assertEqual(self.store.read().words, ({"run"}, {"walk"}))
 
+    def test_staged_edits_preserve_unrelated_lines_and_already_applied_changes(self):
+        self.prefs.dictionary.write_bytes(b"\xef\xbb\xbfwalk\r\nrun\nread")
+        self.prefs.stopwords.write_bytes(b"  keep  \r\nrest\n")
+        before = self.store.read()
+        after = before.edited({"walk": STOPWORDS, "keep": STOPWORDS})
+        self.store.save(before, after)
+        self.assertEqual(self.prefs.dictionary.read_bytes(), b"\xef\xbb\xbfrun\nread")
+        self.assertEqual(
+            self.prefs.stopwords.read_bytes(), b"  keep  \r\nrest\nwalk\r\n"
+        )
+        self.assertEqual(after.edited({"walk": STOPWORDS}), after)
+
     def test_validate_before_changing_either_file(self):
         before = self.store.read()
         invalid = before.edited({"walk": STOPWORDS, "bad\x00word": "dictionary"})
@@ -82,7 +94,8 @@ class WordListTest(TestCase):
         self.assertEqual(self.store.read(), before)
 
     def test_historical_duplicates_are_cleaned_only_after_confirmation(self):
-        self.prefs.dictionary.write_text("公园\n书店\n", encoding="utf-8")
+        original = "公园\r\n书店\n".encode()
+        self.prefs.dictionary.write_bytes(original)
         self.prefs.stopwords.write_text(" 书店 \n附近\n", encoding="utf-8")
         before = self.store.read()
         self.assertEqual(before.words, ({"公园", "书店"}, {"附近"}))
@@ -92,10 +105,12 @@ class WordListTest(TestCase):
         self.assertIn("书店", self.session.prompt["message"])
         self.session.resolvePrompt("cancel")
         self.assertEqual(self.store.read(), before)
+        self.session.open(1)
         self.session.save()
         self.session.resolvePrompt("save")
         self.assertFalse(self.store.read().duplicates)
         self.assertEqual(self.store.read().words, before.words)
+        self.assertEqual(self.prefs.dictionary.read_bytes(), original)
 
     def test_editor_moves_words_in_either_direction_with_consent(self):
         self.prefs.dictionary.write_text("书店\n散步\n", encoding="utf-8")

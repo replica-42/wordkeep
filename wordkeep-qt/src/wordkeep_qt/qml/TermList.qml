@@ -446,7 +446,7 @@ PaneSplit {
             }
             Label {
                 Layout.fillWidth: true
-                text: "保存后重新分析所选的 " + panel.work.scopeCount + " 篇博文。" + panel.draft.cleanup
+                text: "保存后重新分析所选的 " + panel.work.scopeCount + " 篇博文。" + (panel.draft.cleanup ? "\n" + panel.draft.cleanup : "")
                 color: Theme.muted
                 wrapMode: Text.Wrap
             }

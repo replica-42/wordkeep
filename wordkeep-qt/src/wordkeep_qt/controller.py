@@ -156,8 +156,8 @@ class Workbench(QObject):
             return
         self._after_edits = proceed
         self._edits_prompt = dict(
-            title=f"有 {len(self._edits.pending)} 个词表改动尚未保存",
-            message=message + self._edits.state["cleanup"],
+            title=f"有 {len(self._edits.pending)} 个词待保存",
+            message="\n".join(filter(None, [message, self._edits.state["cleanup"]])),
             other="放弃改动",
             action="discard",
         )

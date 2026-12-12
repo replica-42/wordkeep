@@ -342,22 +342,16 @@ class SettingsSession(QObject):
                     examples = "、".join(sorted(words)[:8])
                     if len(words) > 8:
                         examples += "……"
+                    detail = (
+                        f"将以下词语从{other}移至{NAMES[self._kind]}。\n{examples}"
+                        if moves
+                        else f"重复词包括「{examples}」。"
+                    )
                     self.prompt = dict(
                         title=f"有 {len(moves)} 个词已在{other}中"
                         if moves
                         else "清理历史重复词",
-                        message="\n".join(
-                            filter(
-                                None,
-                                [
-                                    f"这些词将从{other}移至{NAMES[self._kind]}。"
-                                    if moves
-                                    else "",
-                                    base.cleanup_note,
-                                    examples,
-                                ],
-                            )
-                        ),
+                        message="\n".join(filter(None, [detail, base.cleanup_note])),
                         accept="确认移动并保存" if moves else "清理并保存",
                     )
                     self._retry = lambda: self._save(base, reanalyze, confirmed=True)
@@ -372,8 +366,8 @@ class SettingsSession(QObject):
             self.wordListsRead.emit(current)
             self._retry = lambda: self._save(current, reanalyze)
             self.prompt = dict(
-                title="词表已被其他程序修改",
-                message="重新加载会放弃当前草稿。覆盖保存会用当前草稿替换正在编辑的词表。",
+                title="编辑期间词表已更改",
+                message=f"重新加载会放弃草稿。\n覆盖保存会用草稿替换磁盘上的{NAMES[self._kind]}。",
                 cancel="继续编辑",
                 other="重新加载",
                 accept="覆盖保存",

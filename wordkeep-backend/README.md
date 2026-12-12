@@ -82,7 +82,9 @@ Qt 桌面客户端直接调用 Python 的 `AnalysisRunner` 并行标注多批句
 
 直接构造配置时路径使用绝对 `Path`。`AnalysisConfig.from_mapping(values, base_dir=...)`
 按指定根目录解析路径；`load_config(path)` 以 JSON 文件所在目录为基准。
-词表每行一个条目，支持空文件。Qt 客户端传入应用管理的两份词表路径。
+词表每行一个条目，支持空文件。默认按配置路径读取词表。
+Qt 客户端调用 `AnalysisRunner.analyze` 时通过 `word_lists` 传入本次分析的词表快照，
+按个人词典、停用词的顺序提供两个 `frozenset[str]`。界面和分析任务使用同一份内容。
 
 ```python
 from pathlib import Path

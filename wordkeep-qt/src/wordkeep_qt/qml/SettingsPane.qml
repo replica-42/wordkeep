@@ -156,6 +156,8 @@ ColumnLayout {
                         color: Theme.green
                     }
                     Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
                         text: pane.settings.cleanup || "每行一个词。加入另一张词表时，会先请你确认移动。"
                         color: Theme.muted
                         font.pixelSize: Theme.metaSize

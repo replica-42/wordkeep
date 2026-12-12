@@ -49,7 +49,7 @@ class WordListSnapshot:
     def cleanup_note(self) -> str:
         if not self.duplicates:
             return ""
-        return f"保存时会从停用词表清理 {len(self.duplicates)} 个历史重复词。"
+        return f"保存时清理 {len(self.duplicates)} 个重复词，未调整的词保留在个人词典。"
 
     def text(self, kind: str) -> str:
         return (
@@ -60,6 +60,8 @@ class WordListSnapshot:
         )
 
     def with_text(self, kind: str, text: str) -> WordListSnapshot:
+        if text == self.text(kind):
+            return self
         original = getattr(self, kind)
         value = text.removeprefix(BOM)
         if "\r\n" in original:
@@ -71,9 +73,12 @@ class WordListSnapshot:
     def without(self, kind: str, words: frozenset[str]) -> WordListSnapshot:
         if not words:
             return self
-        lines = self.text(kind).splitlines(keepends=True)
+        original = getattr(self, kind)
+        lines = original.removeprefix(BOM).splitlines(keepends=True)
         kept = "".join(line for line in lines if line.strip() not in words)
-        return self.with_text(kind, kept)
+        if original.startswith(BOM):
+            kept = BOM + kept
+        return replace(self, **{kind: kept})
 
     @property
     def cleaned(self) -> WordListSnapshot:
@@ -89,16 +94,23 @@ class WordListSnapshot:
 
     def edited(self, changes: dict[str, str]) -> WordListSnapshot:
         result = self.cleaned
-        affected = frozenset(changes)
+        # A reanalysis can pick up changes already made in another editor.
+        changed = {
+            word: kind
+            for word, kind in changes.items()
+            if self.membership(word) != kind
+        }
+        affected = frozenset(changed)
         for kind in NAMES:
             result = result.without(kind, affected)
-            additions = [word for word, target in changes.items() if target == kind]
+            additions = [word for word, target in changed.items() if target == kind]
             if additions:
-                kept = result.text(kind)
-                if kept and not kept.endswith("\n"):
-                    kept += "\n"
-                result = result.with_text(
-                    kind, kept + "".join(w + "\n" for w in additions)
+                kept = getattr(result, kind)
+                newline = "\r\n" if "\r\n" in kept else "\n"
+                if kept.removeprefix(BOM) and not kept.endswith(("\n", "\r")):
+                    kept += newline
+                result = replace(
+                    result, **{kind: kept + "".join(w + newline for w in additions)}
                 )
         return result
 
