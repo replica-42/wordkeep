@@ -18,6 +18,7 @@ Item {
 
     Flickable {
         id: scroller
+        objectName: "annualScroll"
         anchors.fill: parent
         visible: pane.report.hasPosts
         clip: true

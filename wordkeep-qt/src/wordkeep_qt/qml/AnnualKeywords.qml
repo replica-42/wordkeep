@@ -16,6 +16,7 @@ Item {
         delegate: AbstractButton {
             id: word
             required property var modelData
+            objectName: "reviewKeyword-" + modelData.word
             x: modelData.x * cloud.scaleFactor - width / 2
             y: modelData.y * cloud.scaleFactor - height / 2
             width: ink.implicitWidth + 4

@@ -200,6 +200,7 @@ Dialog {
                         color: Theme.muted
                     }
                     ActionButton {
+                        objectName: "saveShareCard"
                         primary: true
                         enabled: !!card.share.image
                         text: "保存 PNG"

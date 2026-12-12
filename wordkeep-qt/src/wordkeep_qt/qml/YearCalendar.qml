@@ -75,6 +75,7 @@ Flickable {
         delegate: ActionButton {
             id: month
             required property var modelData
+            objectName: "reviewMonth-" + modelData.month
             x: grid.dayLeft + modelData.column * grid.step
             y: 4
             width: Math.min(4 * grid.step - grid.gap, grid.contentWidth - x)
