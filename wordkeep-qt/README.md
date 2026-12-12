@@ -69,7 +69,7 @@ Qt 在同一目录的 `settings.ini` 保存窗口尺寸，并在首次显示相�
 - Windows 使用 `WIN_CSC_LINK` 和 `WIN_CSC_KEY_PASSWORD`，通过 Windows SDK 的 SignTool 签署应用、安装器和卸载器。
 - 两个平台的证书均支持本地 PFX/P12 路径、HTTPS 地址或 Base64 内容。
 
-本地构建默认读取 `pyproject.toml` 的应用版本，可用 `--version 0.4.1` 指定版本。
+本地构建默认读取 `pyproject.toml` 的应用版本，可用 `--version 0.4.2` 指定版本。
 推送 `v` 开头的版本 tag 后，GitHub Actions 的 **Build installers** 使用 tag 中的版本号构建 Qt DMG 和 EXE，并将它们上传到对应的 GitHub Release。发布说明读取 `release-notes/<tag>.md`。
 手动运行时可下载工作流产物。填写 `macos_qt_release_tag` 可为与当前构建源码一致的已发布 tag 补充 macOS DMG。
 

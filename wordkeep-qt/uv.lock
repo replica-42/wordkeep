@@ -628,7 +628,7 @@ wheels = [
 
 [[package]]
 name = "wordkeep-backend"
-version = "0.4.1"
+version = "0.4.2"
 source = { editable = "../wordkeep-backend" }
 dependencies = [
     { name = "matplotlib" },
@@ -663,7 +663,7 @@ model-export = [
 
 [[package]]
 name = "wordkeep-qt"
-version = "0.4.1"
+version = "0.4.2"
 source = { editable = "." }
 dependencies = [
     { name = "pyside6-essentials" },
