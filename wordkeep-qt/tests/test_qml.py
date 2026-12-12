@@ -15,6 +15,7 @@ from zipfile import ZipFile
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
+from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from wordkeep_backend import AnalysisResult, Term, WordCloudResult
@@ -720,8 +721,35 @@ class QmlTest(TestCase):
                 click(window, "acceptUninstall")
                 self.assertEqual(requested, [True])
 
+    def test_zoom_keys_leave_minimum_window_layout_unchanged(self) -> None:
+        with TemporaryDirectory() as directory:
+            with self.open_window(Preferences(Path(directory))) as (workbench, window):
+                window.resize(window.minimumSize())
+
+                def check_controls(*names: str) -> None:
+                    QTest.qWait(30)
+                    bounds = window.contentItem().boundingRect()
+                    rects = {}
+                    for name in names:
+                        item = window.findChild(QQuickItem, name)
+                        rects[item] = item.mapRectToScene(item.boundingRect())
+                        self.assertTrue(
+                            item.isVisible() and bounds.contains(rects[item]), name
+                        )
+                    for key in (Qt.Key_Equal, Qt.Key_Plus, Qt.Key_Minus, Qt.Key_0):
+                        QTest.keyClick(window, key, Qt.ControlModifier)
+                        QTest.qWait(20)
+                        for item, rect in rects.items():
+                            self.assertEqual(
+                                item.mapRectToScene(item.boundingRect()), rect
+                            )
+
+                check_controls("openSettings", "exportCloud")
+                workbench.openSettings(0, "")
+                check_controls("saveSettings")
+
     @skipUnless(sys.platform == "darwin", "macOS lifecycle")
-    def test_mac_title_zoom_dock_reopen_and_explicit_quit(self) -> None:
+    def test_mac_title_dock_reopen_and_explicit_quit(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
             preferences = Preferences(root / "profile")
@@ -749,24 +777,6 @@ class QmlTest(TestCase):
                     self.assertEqual(window.filePath(), "")
                     workbench.settings.navigate(-1)
                     self.assertEqual(window.filePath(), str(post_file))
-
-                    width = window.width()
-                    QTest.keyClick(
-                        window, Qt.Key.Key_Equal, Qt.KeyboardModifier.ControlModifier
-                    )
-                    self.assertAlmostEqual(window.property("zoomFactor"), 1.2)
-                    self.assertEqual(window.width(), width)
-                    QTest.keyClick(
-                        window, Qt.Key.Key_Minus, Qt.KeyboardModifier.ControlModifier
-                    )
-                    self.assertAlmostEqual(window.property("zoomFactor"), 1.0)
-                    QTest.keyClick(
-                        window, Qt.Key.Key_Equal, Qt.KeyboardModifier.ControlModifier
-                    )
-                    QTest.keyClick(
-                        window, Qt.Key.Key_0, Qt.KeyboardModifier.ControlModifier
-                    )
-                    self.assertAlmostEqual(window.property("zoomFactor"), 1.0)
 
                     workbench.openSettings(3, "")
                     workbench.settings.edit("level", "INFO")

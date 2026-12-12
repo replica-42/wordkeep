@@ -8,8 +8,6 @@ ApplicationWindow {
     required property var controller
     readonly property var work: controller.state
     readonly property bool macDesktop: controller.macDesktop
-    property int zoomLevel: 0
-    readonly property real zoomFactor: Math.max(0.25, Math.min(5, Math.pow(1.2, zoomLevel)))
     visible: true
     title: controller.windowTitle
     minimumWidth: 900
@@ -44,11 +42,9 @@ ApplicationWindow {
     }
 
     StackLayout {
-        x: 12 * root.zoomFactor
-        width: root.width / root.zoomFactor - 24
-        height: root.height / root.zoomFactor
-        scale: root.zoomFactor
-        transformOrigin: Item.TopLeft
+        anchors.fill: parent
+        anchors.leftMargin: 12
+        anchors.rightMargin: 12
         currentIndex: root.work.settings ? 1 : 0
 
         ColumnLayout {
@@ -167,7 +163,7 @@ ApplicationWindow {
                             AnnualPane {
                                 id: annual
                                 api: root.controller
-                                windowWidth: root.width / root.zoomFactor
+                                windowWidth: root.width
                                 openShare: () => shareCard.showCard()
                             }
                         }
@@ -217,7 +213,6 @@ ApplicationWindow {
         objectName: "shareCard"
         parent: Overlay.overlay
         api: root.controller
-        scale: root.zoomFactor
     }
 
     TextMaskDialog {
@@ -225,7 +220,6 @@ ApplicationWindow {
         objectName: "textMaskDialog"
         parent: Overlay.overlay
         api: root.controller
-        scale: root.zoomFactor
     }
 
     FileDialog {
@@ -289,21 +283,6 @@ ApplicationWindow {
             else
                 root.showFullScreen();
         }
-    }
-    Shortcut {
-        sequences: ["Ctrl+=", "Ctrl++"]
-        enabled: root.macDesktop
-        onActivated: root.zoomLevel = Math.min(9, root.zoomLevel + 1)
-    }
-    Shortcut {
-        sequence: "Ctrl+-"
-        enabled: root.macDesktop
-        onActivated: root.zoomLevel = Math.max(-8, root.zoomLevel - 1)
-    }
-    Shortcut {
-        sequence: "Ctrl+0"
-        enabled: root.macDesktop
-        onActivated: root.zoomLevel = 0
     }
     Shortcut {
         sequence: "Escape"
