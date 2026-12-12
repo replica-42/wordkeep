@@ -3,8 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtGui import QImageReader
-from wordkeep_backend import SystemFont, TextMaskGlyph, WordCloudConfig
+from wordkeep_backend import SystemFont, TextMaskGlyph, TextMaskResult, WordCloudConfig
 
 CHINESE_FONT_NAMES = (
     "pingfang",
@@ -20,26 +19,20 @@ class MaskImage:
     name: str
     width: int
     height: int
-    source: Path | bytes
+    data: bytes
+    is_text: bool = False
     glyphs: tuple[TextMaskGlyph, ...] = ()
 
     @classmethod
-    def from_file(cls, path: Path) -> MaskImage:
-        size = QImageReader(str(path)).size()
-        if size.isEmpty() or max(size.width(), size.height()) > 65_535:
-            raise ValueError(
-                "无法读取蒙版尺寸，请选择有效的 PNG、JPEG、BMP 或 WebP 图片。"
-            )
-        return cls(path.name, size.width(), size.height(), path)
-
-    def read_bytes(self) -> bytes:
-        return (
-            self.source.read_bytes() if isinstance(self.source, Path) else self.source
+    def from_text(cls, image: TextMaskResult) -> MaskImage:
+        return cls(
+            "文字蒙版",
+            image.width,
+            image.height,
+            image.png,
+            is_text=True,
+            glyphs=image.glyphs,
         )
-
-    @property
-    def is_text(self) -> bool:
-        return isinstance(self.source, bytes)
 
 
 class CloudOptions:
@@ -77,9 +70,6 @@ class CloudOptions:
     def add_font(self, name: str, path: Path) -> None:
         if not any(entry["path"] == str(path) for entry in self.fonts):
             self.fonts.append(dict(name=name, path=str(path)))
-
-    def set_mask(self, path: Path) -> None:
-        self.mask = MaskImage.from_file(path)
 
     def restore(self, settings: dict) -> None:
         self.width = settings["width"]

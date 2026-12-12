@@ -1,4 +1,4 @@
-"""Last-used workspace settings shared by the desktop clients."""
+"""Word cloud and text mask preferences for the desktop app."""
 
 import json
 import logging
@@ -21,10 +21,8 @@ def _object(value: object) -> Mapping[str, object]:
     return value
 
 
-def _path(value: object, *, empty: bool = False) -> str:
-    if not isinstance(value, str) or not (
-        (empty and value == "") or Path(value).is_absolute()
-    ):
+def _font_path(value: object) -> str:
+    if not isinstance(value, str) or (value and not Path(value).is_absolute()):
         raise ValueError("工作区资源必须使用绝对路径。")
     return value
 
@@ -32,7 +30,7 @@ def _path(value: object, *, empty: bool = False) -> str:
 def _cloud(value: object) -> dict[str, object]:
     fields = _object(value)
     return {
-        "font_path": _path(fields.get("font_path"), empty=True),
+        "font_path": _font_path(fields.get("font_path")),
         "width": _positive_integer(fields.get("width"), "width"),
         "height": _positive_integer(fields.get("height"), "height"),
         "max_words": _positive_integer(fields.get("max_words"), "max_words"),
@@ -52,7 +50,7 @@ def _text_mask(value: object) -> dict[str, object]:
         raise ValueError("粗体和斜体设置必须为布尔值。")
     return {
         "text": text,
-        "font_path": _path(fields.get("font_path"), empty=True),
+        "font_path": _font_path(fields.get("font_path")),
         "width": _positive_integer(fields.get("width"), "width"),
         "height": _positive_integer(fields.get("height"), "height"),
         "font_size": None if size is None else _positive_integer(size, "font_size"),
@@ -66,7 +64,7 @@ def _mask(value: object) -> dict[str, object] | None:
         return None
     fields = _object(value)
     if fields.get("kind") == "file":
-        return {"kind": "file", "path": _path(fields.get("path"))}
+        return None  # Older profiles stored a path to the last image.
     if fields.get("kind") == "text":
         return {"kind": "text", "settings": _text_mask(fields.get("settings"))}
     raise ValueError("工作区蒙版类型无效。")

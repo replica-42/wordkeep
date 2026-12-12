@@ -1,6 +1,6 @@
 """Sample word clouds for previewing a mask and palette together."""
 
-from collections.abc import Callable, Hashable, Iterable
+from collections.abc import Iterable
 from io import BytesIO
 from itertools import chain
 from pathlib import Path
@@ -126,13 +126,13 @@ class MaskCloudPreview:
 
     def __init__(self) -> None:
         self._lock = Lock()
-        self._key: tuple[Hashable, Path | None] | None = None
+        self._key: tuple[int, Path | None] | None = None
         self._layout: tuple[WordCloud, Image] | None = None
 
     def render(
         self,
-        mask_key: Hashable,
-        read_mask: Callable[[], bytes],
+        mask_key: int,
+        mask: bytes,
         font_path: Path | None,
         fonts: Iterable[SystemFont],
         colormap: str,
@@ -147,7 +147,7 @@ class MaskCloudPreview:
                 font = _sample_font(font_path, fonts)
                 if font is None:
                     return None
-                self._layout = _sample_layout(read_mask(), font)
+                self._layout = _sample_layout(mask, font)
                 self._key = key
             if self._layout is None:
                 return None

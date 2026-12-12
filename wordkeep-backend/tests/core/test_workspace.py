@@ -31,21 +31,22 @@ def test_desktop_history_round_trip_keeps_independent_sections(tmp_path: Path):
     }
     assert "拾言" in (store.directory / "text_mask.json").read_text(encoding="utf-8")
     assert not tuple(store.directory.glob("*.png"))
-    reopened.save({"mask": {"kind": "file", "path": str(tmp_path / "蒙版.png")}})
-    assert store.read()["text_mask"] == text
-    assert store.read()["mask"] == {"kind": "file", "path": str(tmp_path / "蒙版.png")}
     reopened.save({"mask": None})
     assert store.read()["mask"] is None
+    assert store.read()["text_mask"] == text
 
 
-def test_legacy_post_filters_are_ignored(tmp_path: Path):
+def test_legacy_post_filters_and_image_paths_are_ignored(tmp_path: Path):
     store = WorkspaceStore(tmp_path)
     store.directory.mkdir()
     (store.directory / "analysis_range.json").write_text(
         '{"from":"2026-03-01","to":"2026-03-31"}', encoding="utf-8"
     )
     (store.directory / "review_year.json").write_text('"2025"', encoding="utf-8")
-    assert store.read() == {}
+    (store.directory / "mask.json").write_text(
+        '{"kind":"file","path":"/old/mask.png"}', encoding="utf-8"
+    )
+    assert store.read() == {"mask": None}
     for key in ("analysis_range", "review_year"):
         with pytest.raises(ValueError):
             store.save({key: None})

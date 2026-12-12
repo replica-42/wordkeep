@@ -285,6 +285,11 @@ class QmlTest(TestCase):
                 ) as render:
                     workbench.studio.chooseMask(QUrl.fromLocalFile(str(mask)))
                     first = wait_for_preview()
+                    self.assertFalse((root / "profile/workspace/mask.json").exists())
+                    self.assertTrue(image.scaled(80, 60).save(str(mask)))
+                    self.assertEqual(
+                        workbench.images.frames["mask"].size(), image.size()
+                    )
                     self.assertTrue(first.startswith("image://wordkeep/mask-preview/"))
                     workbench.studio.setCloud("colormap", "viridis")
                     changed = wait_for_preview()
@@ -296,7 +301,8 @@ class QmlTest(TestCase):
                     canvas = window.findChild(QObject, "cloudPreview")
                     self.assertEqual(canvas.property("source").toString(), changed)
                     self.assertFalse(workbench.studio.cloud["exportable"])
-                    self.assertEqual(workbench.studio.options.mask.read_bytes(), raw)
+                    self.assertEqual(workbench.studio.options.mask.data, raw)
+                    mask.unlink()
                     workbench.studio.generate()
                     self.assertTrue(canvas.property("source").isEmpty())
                     progress = window.findChild(QObject, "cloudGenerationProgress")
@@ -313,6 +319,10 @@ class QmlTest(TestCase):
                     )
                     self.assertTrue(workbench.studio.cloud["exportable"])
                     self.assertFalse(progress.property("visible"))
+                    self.assertEqual(
+                        QImage.fromData(workbench.studio.export_png).size(),
+                        image.size(),
+                    )
 
     def test_text_mask_requires_manual_preview_after_each_edit(self) -> None:
         from wordcloud.wordcloud import FONT_PATH
@@ -468,7 +478,7 @@ class QmlTest(TestCase):
                 )
                 settings = workbench.workspace_store.read()["mask"]["settings"]
                 self.assertTrue(settings["bold"] and settings["italic"])
-                png = workbench.studio.options.mask.read_bytes()
+                png = workbench.studio.options.mask.data
                 self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
                 self.assertTrue(
                     canvas.property("source")
@@ -549,7 +559,11 @@ class QmlTest(TestCase):
                 self.assertEqual(
                     workbench.studio.options.config().background_color, "white"
                 )
-                self.assertEqual(Path(canvas.property("source").toLocalFile()), file)
+                self.assertTrue(
+                    canvas.property("source")
+                    .toString()
+                    .startswith("image://wordkeep/mask/")
+                )
                 self.assertTrue(canvas_ready.evaluate()[0])
                 workbench.studio.output_spec = (
                     workbench.studio.options.config(),
@@ -564,7 +578,7 @@ class QmlTest(TestCase):
                     .startswith("image://wordkeep/cloud/")
                 )
 
-    def test_reopened_window_restores_workspace_history(self) -> None:
+    def test_reopened_window_restores_layout_and_text_mask_only(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
             preferences = Preferences(root / "profile")
@@ -652,6 +666,15 @@ class QmlTest(TestCase):
                     [post.post.id for post in restored.timeline.visible], ["2", "1"]
                 )
                 self.assertFalse(tuple(preferences.profile.rglob("*.png")))
+
+                # Replacing an applied text mask should leave only the text draft.
+                image = root / "photo.png"
+                self.assertTrue(restored.images.frames["mask"].save(str(image)))
+                restored.studio.chooseMask(QUrl.fromLocalFile(str(image)))
+                self.assertFalse(restored.studio.cloud["textMaskApplied"])
+                saved = restored.workspace_store.read()
+                self.assertIsNone(saved["mask"])
+                self.assertEqual(saved["text_mask"]["text"], "未应用的草稿")
 
     def test_invalid_dates_cannot_reactivate_exports_after_word_list_change(
         self,

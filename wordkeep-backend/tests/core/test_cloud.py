@@ -9,6 +9,7 @@ from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from types import MappingProxyType
+from unittest.mock import Mock
 from zipfile import ZipFile
 
 import numpy as np
@@ -83,19 +84,14 @@ def test_mask_sample_recolors_one_bounded_layout(font_path, monkeypatch):
         mask_preview, "_sample_font", lambda preferred, fonts: font_path
     )
     data = generate_text_mask("WK", font_path, 1600, 960, bold=True).png
-    reads = 0
-
-    def read():
-        nonlocal reads
-        reads += 1
-        return data
-
+    layout = Mock(wraps=mask_preview._sample_layout)
+    monkeypatch.setattr(mask_preview, "_sample_layout", layout)
     preview = mask_preview.MaskCloudPreview()
-    first = preview.render(1, read, font_path, (), "ocean")
-    changed = preview.render(1, read, font_path, (), "viridis")
+    first = preview.render(1, data, font_path, (), "ocean")
+    changed = preview.render(1, data, font_path, (), "viridis")
     assert first and changed and first != changed
-    assert preview.render(1, read, font_path, (), "ocean") == first
-    assert reads == 1
+    assert preview.render(1, data, font_path, (), "ocean") == first
+    layout.assert_called_once_with(data, font_path)
     with Image.open(BytesIO(first)) as image, Image.open(BytesIO(changed)) as recolored:
         assert image.size == (768, 461)
         assert image.mode == recolored.mode == "RGBA"
@@ -105,8 +101,8 @@ def test_mask_sample_recolors_one_bounded_layout(font_path, monkeypatch):
         assert not alpha[~allowed].any()
         assert (alpha[allowed] == 0).any()
         assert (alpha[allowed] != 0).mean() > 0.25
-    assert preview.render(2, read, font_path, (), "ocean") == first
-    assert reads == 2
+    assert preview.render(2, data, font_path, (), "ocean") == first
+    assert layout.call_count == 2
 
 
 @pytest.mark.parametrize(

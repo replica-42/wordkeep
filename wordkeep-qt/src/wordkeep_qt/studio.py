@@ -107,13 +107,7 @@ class CloudStudio(QObject):
     def cloud(self) -> dict:
         options, output = self.options, self._preview_output()
         mask = options.mask
-        mask_image = ""
-        if mask is not None:
-            mask_image = (
-                QUrl.fromLocalFile(str(mask.source)).toString()
-                if isinstance(mask.source, Path)
-                else f"image://wordkeep/mask/{self._mask_version}"
-            )
+        mask_image = f"image://wordkeep/mask/{self._mask_version}" if mask else ""
         sample = self._sample_spec()
         has_sample = bool(
             sample and self._sample_ready and sample[:2] == self._sample_ready[:2]
@@ -209,7 +203,7 @@ class CloudStudio(QObject):
         )
         job = Job(
             lambda *_: self._mask_preview.render(
-                version, mask.read_bytes, Path(font) if font else None, fonts, palette
+                version, mask.data, Path(font) if font else None, fonts, palette
             )
         )
         self._mask_preview_job = job
@@ -244,7 +238,7 @@ class CloudStudio(QObject):
                 cached_system_fonts(self.profile, list_system_fonts),
                 colormap_samples(list_colormaps()),
                 mask_version,
-                self._restore_mask(saved),
+                self._restore_text_mask(saved),
             )
         )
         self.resources.signals.finished.connect(self._resources_loaded)
@@ -261,27 +255,21 @@ class CloudStudio(QObject):
             self._sample_request = None
             if mask is not None and mask_version == self._mask_version:
                 self.options.mask = mask
-                if isinstance(mask.source, bytes):
-                    self.images.frames["mask"] = QImage.fromData(mask.source)
+                self.images.frames["mask"] = QImage.fromData(mask.data)
             self.cloudChanged.emit()
         else:
             self.jobs.report_error(f"无法读取系统字体，可选择字体文件。{error}")
 
     @staticmethod
-    def _restore_mask(saved: object) -> MaskImage | None:
+    def _restore_text_mask(saved: object) -> MaskImage | None:
         if not isinstance(saved, dict):
             return None
         try:
-            if saved["kind"] == "file":
-                return MaskImage.from_file(Path(saved["path"]))
             settings = {
                 **saved["settings"],
                 "font_path": Path(saved["settings"]["font_path"]),
             }
-            image = generate_text_mask(**settings)
-            return MaskImage(
-                "文字蒙版", image.width, image.height, image.png, image.glyphs
-            )
+            return MaskImage.from_text(generate_text_mask(**settings))
         except (OSError, ValueError) as error:
             logger.warning("Cannot restore the last mask: %s", error)
             return None
@@ -327,7 +315,7 @@ class CloudStudio(QObject):
             "recolor",
             "正在保持布局换色…",
             lambda *_: recolor_wordcloud(
-                output.layout, config, mask=mask.read_bytes() if mask else None
+                output.layout, config, mask=mask.data if mask else None
             ),
             done,
         )
@@ -350,16 +338,26 @@ class CloudStudio(QObject):
 
     @Slot(QUrl)
     def chooseMask(self, url: QUrl) -> None:
-        if url.isLocalFile():
-            try:
-                self.options.set_mask(Path(url.toLocalFile()))
-            except ValueError as error:
-                self.jobs.report_error(str(error))
-            else:
-                self._mask_version += 1
-                self._remember(mask={"kind": "file", "path": url.toLocalFile()})
-                self.images.frames.pop("mask", None)
-                self.cloudChanged.emit()
+        if not url.isLocalFile():
+            return
+        path = Path(url.toLocalFile())
+        try:
+            data = path.read_bytes()
+        except OSError as error:
+            self.jobs.report_error(str(error))
+            return
+        image = QImage.fromData(data)
+        if image.isNull() or max(image.width(), image.height()) > 65_535:
+            self.jobs.report_error(
+                "无法读取蒙版，请选择有效的 PNG、JPEG、BMP 或 WebP 图片。"
+            )
+            return
+        self.options.mask = MaskImage(path.name, image.width(), image.height(), data)
+        self.images.frames["mask"] = image
+        self._mask_version += 1
+        if self._workspace.get("mask") is not None:
+            self._remember(mask=None)
+        self.cloudChanged.emit()
 
     @Slot()
     def removeMask(self) -> None:
@@ -495,9 +493,7 @@ class CloudStudio(QObject):
         recipe = self._text_mask_recipe
         if preview is None or recipe is None or self.jobs.job or self.jobs.closing:
             return False
-        self.options.mask = MaskImage(
-            "文字蒙版", preview.width, preview.height, preview.png, preview.glyphs
-        )
+        self.options.mask = MaskImage.from_text(preview)
         self._mask_version += 1
         self._remember(mask={"kind": "text", "settings": recipe})
         self.images.frames["mask"] = self.images.frames["text-mask"]
@@ -522,7 +518,7 @@ class CloudStudio(QObject):
 
         def render(_: Event, _on_progress: AnalysisProgressCallback) -> WordCloudResult:
             return generate_wordcloud(
-                frequencies, config, mask=mask.read_bytes() if mask else None
+                frequencies, config, mask=mask.data if mask else None
             )
 
         def done(output: WordCloudResult) -> None:
