@@ -27,6 +27,7 @@ Menu {
 
     delegate: MenuItem {
         id: entry
+        objectName: action ? action.objectName : ""
         implicitHeight: 34
         padding: 0
         leftPadding: 10

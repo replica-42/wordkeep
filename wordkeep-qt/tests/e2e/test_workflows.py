@@ -9,8 +9,8 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from zipfile import ZipFile
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QImage
+from PySide6.QtCore import QMimeData, QPointF, QSize, Qt, QUrl
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QImage
 from ui import ARTIFACTS, application, launch
 from wordkeep_backend.core.font_catalog import cached_system_fonts, font_catalog_path
 
@@ -93,6 +93,148 @@ class Workflows(TestCase):
             ui.checkpoint("reader")
             ui.click("backFromReader")
             self.assertTrue(ui.item("readTerm").isVisible())
+
+    def test_article_append_and_read(self):
+        archive = self.root / "江南手记.zip"
+        with ZipFile(archive, "w") as z:
+            z.writestr("杭州/三月/夜船.md", "# 夜船\n朋友一起去书店。")
+            z.writestr("绍兴/桥边.txt", "路过书店，和朋友逛老街。")
+            z.writestr("附件/重复.txt", "朋友在书店买书。朋友又去了书店。")
+            z.writestr("附件/损坏.docx", b"broken")
+        with self.window() as ui:
+            ui.click("pasteArticle")
+            ui.item("articleTitle").setProperty("text", "在湖边")
+            ui.item("articleBody").setProperty(
+                "text", "朋友在书店买书。朋友又去了书店。"
+            )
+            ui.checkpoint("editor")
+            ui.click("saveArticle")
+            ui.ready()
+            self.assertFalse(ui.item("annualTab").isVisible())
+            self.assertFalse(ui.item("analysisYear").isVisible())
+            self.assertEqual(ui.item("readTerm").property("text"), "在原文中查看")
+            ui.click("readTerm")
+            self.assertEqual(ui.item("articlePosition").property("text"), "1 / 2")
+            ui.click("nextMatch")
+            self.assertEqual(ui.item("articlePosition").property("text"), "2 / 2")
+            ui.click("articleBack")
+            self.generate(ui)
+            mime = QMimeData()
+            mime.setUrls([QUrl.fromLocalFile(str(archive))])
+            args = (
+                QPointF(160, 160),
+                Qt.CopyAction,
+                mime,
+                Qt.LeftButton,
+                Qt.NoModifier,
+            )
+            for event in (QDragEnterEvent(*args), QDropEvent(*args)):
+                self.app.sendEvent(ui.window, event)
+                self.assertTrue(event.isAccepted())
+            ui.ready()
+            self.assertEqual(ui.item("acceptImport").property("text"), "追加 2 篇")
+            ui.checkpoint("append")
+            ui.click("toggleArticles")
+            self.assertEqual(ui.work.articles.preview["selected"], 3)
+            ui.click("toggleArticles")
+            self.assertFalse(ui.item("acceptImport").isEnabled())
+            ui.click("importRow0")
+            ui.click("importRow1")
+            ui.click("acceptImport")
+            self.assertFalse(ui.item("exportCloud").isEnabled())
+            self.assertFalse(ui.item("generateCloud").isEnabled())
+            self.assertEqual(
+                ui.item("cloudPreviewTitle").property("text"), "上次成图 · 1 篇"
+            )
+            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 3 篇")
+            ui.checkpoint("pending")
+            ui.click("removeArticle1")
+            ui.click("undoRemove")
+            ui.click("analyzePosts")
+            ui.ready()
+            terms = {t.text: t for t in ui.work.details.analysis.terms}
+            self.assertEqual(terms["朋友"].occurrences, 4)
+            self.assertEqual(terms["朋友"].document_count, 3)
+            merged = self.generate(ui, "merged")
+            png = ui.file("exportCloud", "cloudSaveFile", "文章词云.png")
+            self.assertEqual(png.read_bytes(), merged.png)
+            ui.click("readTerm")
+            ui.checkpoint("matches")
+            ui.click("openArticle1")
+            self.assertIn("江南手记.zip", ui.work.articles.document["location"])
+            ui.checkpoint("article")
+            ui.click("articleBack")
+            ui.click("articleBack")
+            self.assertTrue(ui.item("readTerm").isVisible())
+
+    def test_article_large_archive_selection(self):
+        archive = self.root / "随笔.zip"
+        with ZipFile(archive, "w") as z:
+            for i in range(2000):
+                z.writestr(f"旅行/春天/{i:04d}.txt", f"第 {i} 篇随笔，朋友和我在书店。")
+        with self.window() as ui:
+            ui.checkpoint("welcome")
+            ui.file("importPosts", "postsFile", archive.name)
+            files = ui.item("articleFiles")
+            self.assertEqual(files.property("count"), 2000)
+            files.setProperty(
+                "contentY", files.property("contentHeight") - files.height()
+            )
+            ui.wait(lambda: files.property("atYEnd"), "滚到最后一篇")
+            ui.click("importRow1999")
+            self.assertEqual(ui.work.articles.preview["selected"], 1999)
+            self.assertTrue(files.property("atYEnd"))
+            ui.click("toggleArticles")
+            ui.click("toggleArticles")
+            self.assertTrue(files.property("atYEnd"))
+            ui.click("importRow1999")
+            ui.click("acceptImport")
+            self.assertEqual(ui.work.filename, "1999.txt")
+            self.assertEqual(ui.item("analyzePosts").property("text"), "分析全文")
+            self.assertEqual(
+                ui.work.articles.document["plain"], "第 1999 篇随笔，朋友和我在书店。"
+            )
+            self.assertFalse(ui.work.articles.batch)
+
+    def test_article_file_and_blog_switch(self):
+        path = self.root / "春天.txt"
+        path.write_text("周末和朋友出去散步。", encoding="utf-8")
+        with self.window() as ui:
+            ui.window.resize(900, 660)
+            ui.file("importPosts", "postsFile", path.name)
+            self.assertEqual(ui.item("analyzePosts").property("text"), "分析全文")
+            self.assertFalse(ui.item("dateStart").isVisible())
+            ui.click("analyzePosts")
+            ui.ready()
+            self.assertFalse(ui.work.state["hasTerms"])
+            ui.click("importPosts")
+            ui.click("appendPaste")
+            ui.item("articleBody").setProperty("text", "我和朋友一起逛书店。")
+            ui.click("saveArticle")
+            ui.click("analyzePosts")
+            ui.ready()
+            self.assertEqual(ui.work.termDetail["word"], "朋友")
+            self.assertEqual(ui.work.termDetail["docs"], 2)
+            self.assertEqual(ui.work.termPage["rows"][0]["count"], "2")
+            ui.checkpoint("narrow")
+            self.assertTrue(ui.work.dropPosts([QUrl.fromLocalFile(str(self.source))]))
+            ui.ready()
+            ui.click("articlePromptCancel")
+            self.assertEqual(ui.work.termDetail["docs"], 2)
+            self.assertTrue(ui.work.dropPosts([QUrl.fromLocalFile(str(self.source))]))
+            ui.ready()
+            ui.click("articlePromptSave")
+            self.assertTrue(ui.item("annualTab").isVisible())
+            self.assertTrue(ui.item("dateStart").isVisible())
+            self.assertEqual(ui.work.state["totalPosts"], str(len(POSTS)))
+            ui.click("annualTab")
+            ui.ready()
+            self.assertTrue(ui.work.dropPosts([QUrl.fromLocalFile(str(path))]))
+            ui.ready()
+            ui.click("acceptImport")
+            self.assertEqual(ui.work.state["resultIndex"], 0)
+            self.assertFalse(ui.item("annualTab").isVisible())
+            self.assertTrue(ui.item("articleText").isVisible())
 
     def test_recolor_scale_and_export(self):
         with self.window() as ui:

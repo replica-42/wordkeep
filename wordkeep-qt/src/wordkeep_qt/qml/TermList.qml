@@ -131,14 +131,14 @@ PaneSplit {
             Layout.preferredHeight: 32
             spacing: 0
             Repeater {
-                model: ["词语", "出现次数", "博文数"]
+                model: panel.work.single ? ["词语", "出现次数"] : ["词语", "出现次数", panel.work.articles ? "文章数" : "博文数"]
                 delegate: ActionButton {
                     id: sortButton
                     required property int index
                     required property string modelData
                     Layout.fillWidth: index === 0
                     Layout.preferredWidth: index === 1 ? 104 : 76
-                    Layout.rightMargin: index === 2 ? 8 : 0
+                    Layout.rightMargin: index === (panel.work.single ? 1 : 2) ? 8 : 0
                     flat: true
                     leftPadding: 8
                     rightPadding: 8
@@ -187,7 +187,7 @@ PaneSplit {
                 width: Math.max(0, list.width - 16)
                 wrapMode: Text.WordWrap
                 visible: list.count === 0
-                text: panel.work.hasTerms ? "没有匹配的词语。" : "未分析出词语，可扩大日期范围或检查词表。"
+                text: panel.work.hasTerms ? "没有匹配的词语。" : panel.work.articles ? "当前设置下没有符合条件的词，可继续追加文章或检查词表。" : "未分析出词语，可扩大日期范围或检查词表。"
                 font.pixelSize: Theme.metaSize
                 color: Theme.muted
             }
@@ -271,6 +271,7 @@ PaneSplit {
                     }
                     AbstractButton {
                         id: docs
+                        visible: !panel.work.single
                         Layout.preferredWidth: 76
                         Layout.fillHeight: true
                         enabled: !panel.work.stale && !panel.work.busy
@@ -359,7 +360,7 @@ PaneSplit {
                     objectName: "readTerm"
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "查看 " + panel.detail.docs + " 篇原文"
+                    text: panel.work.single ? "在原文中查看" : "查看 " + panel.detail.docs + " 篇原文"
                     enabled: !panel.work.stale && !panel.work.busy
                     onClicked: panel.api.readTerm(panel.detail.word)
                 }
@@ -446,7 +447,7 @@ PaneSplit {
             }
             Label {
                 Layout.fillWidth: true
-                text: "保存后重新分析所选的 " + panel.work.scopeCount + " 篇博文。" + (panel.draft.cleanup ? "\n" + panel.draft.cleanup : "")
+                text: (panel.work.articles ? "保存后重新分析全部 " + panel.work.scopeCount + " 篇文章。" : "保存后重新分析所选的 " + panel.work.scopeCount + " 篇博文。") + (panel.draft.cleanup ? "\n" + panel.draft.cleanup : "")
                 color: Theme.muted
                 wrapMode: Text.Wrap
             }

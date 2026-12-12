@@ -4,12 +4,15 @@ from html import escape
 
 from wordkeep_backend import Term
 
+from .article_files import Article
 from .posts import BlogPost
+
+type Documents = tuple[BlogPost, ...] | tuple[Article, ...]
 
 
 def sources(
-    term: Term, posts: tuple[BlogPost, ...]
-) -> tuple[tuple[str, BlogPost | None], ...]:
+    term: Term, posts: Documents
+) -> tuple[tuple[str, BlogPost | Article | None], ...]:
     by_id = {entry.post.id: entry for entry in posts}
     return tuple(
         (
@@ -32,11 +35,14 @@ def highlight(text: str, word: str) -> str:
     )
 
 
-def example_html(term: Term, posts: tuple[BlogPost, ...]) -> str:
+def example_html(term: Term, posts: Documents) -> str:
     excerpts = []
     for text, post in sources(term, posts):
+        label = (
+            post.title if isinstance(post, Article) else str(post.day) if post else ""
+        )
         stamp = (
-            f'<span style="color:#68716e;font-size:12px">{post.day}</span>'
+            f'<span style="color:#68716e;font-size:12px">{escape(label)}</span>'
             if post
             else ""
         )

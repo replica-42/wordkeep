@@ -8,6 +8,9 @@ from wordkeep_backend import AnalysisConfig, AnalysisResult, Post
 from .posts import AnalysisRange
 from .word_lists import WordListSnapshot
 
+# An article collection has a revision number instead of a date range.
+type AnalysisScope = AnalysisRange | int
+
 
 @dataclass(frozen=True, slots=True)
 class AnalysisInputs:
@@ -31,7 +34,7 @@ class AnalysisSession:
     def __init__(self) -> None:
         self.inputs: AnalysisInputs | None = None
         self.display_inputs: AnalysisInputs | None = None
-        self.period: AnalysisRange | None = None
+        self.period: AnalysisScope | None = None
         self._results: OrderedDict[tuple[Post, ...], AnalysisResult] = OrderedDict()
 
     def reset(self, inputs: AnalysisInputs | None = None) -> None:
@@ -49,7 +52,7 @@ class AnalysisSession:
         return True
 
     def is_current(
-        self, period: AnalysisRange | None, result: AnalysisResult | None
+        self, period: AnalysisScope | None, result: AnalysisResult | None
     ) -> bool:
         return period is not None and result is not None and self.period == period
 
@@ -58,6 +61,8 @@ class AnalysisSession:
         if not after:
             return "分析设置或词表读取失败"
         if not before or before == after:
+            if isinstance(self.period, int):
+                return "文章已变更"
             return "分析时段已改变" if self.period else "分析设置已更新"
         changes = []
         for name, old, new in (
@@ -72,7 +77,7 @@ class AnalysisSession:
 
     def display(
         self,
-        period: AnalysisRange | None,
+        period: AnalysisScope | None,
         previous: AnalysisResult | None,
         result: AnalysisResult,
     ) -> str:

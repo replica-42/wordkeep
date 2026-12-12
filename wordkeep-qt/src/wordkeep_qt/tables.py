@@ -6,8 +6,9 @@ from html import escape
 from PySide6.QtCore import QCollator, QLocale
 from wordkeep_backend import AnalysisResult, Term
 
+from .article_files import Article
 from .posts import BlogPost
-from .review import example_html, highlight
+from .review import Documents, example_html, highlight
 
 PAGE_SIZE = 50
 
@@ -40,7 +41,7 @@ class DetailModels:
         self.posts = Page[BlogPost]()
         self.terms = Page[Term]()
         self.analysis: AnalysisResult | None = None
-        self.term_sources: tuple[BlogPost, ...] = ()
+        self.term_sources: Documents = ()
         self.query = ""
         self.selected = ""
         self.column = 1
@@ -50,7 +51,7 @@ class DetailModels:
     def set_result(
         self,
         result: AnalysisResult | None,
-        posts: tuple[BlogPost, ...],
+        posts: Documents,
         *,
         preserve: bool = False,
     ) -> None:
@@ -158,9 +159,14 @@ class DetailModels:
         term = self.current
         if term is None:
             return dict(word="", counts="", docs=0, examples="")
+        article = bool(self.term_sources and isinstance(self.term_sources[0], Article))
+        unit = "文章" if article else "博文"
+        counts = f"{term.occurrences:,} 次"
+        if not article or len(self.term_sources) > 1:
+            counts += f" · {term.document_count:,} 篇{unit}"
         return dict(
             word=term.text,
-            counts=f"{term.occurrences:,} 次 · {term.document_count:,} 篇博文",
+            counts=counts,
             docs=term.document_count,
             examples=example_html(term, self.term_sources),
         )

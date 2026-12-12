@@ -75,6 +75,7 @@ class CloudStudio(QObject):
         self.output_spec: tuple[WordCloudConfig, MaskImage | None] | None = None
         self.image_version = 0
         self.previous_version = 0
+        self.source_count = 0
         self._text_request = 0
         self._mask_version = 0
         self._mask_preview = MaskCloudPreview()
@@ -177,6 +178,7 @@ class CloudStudio(QObject):
             wordCount=len(output.rendered_words) if output else 0,
             hasOutput=self.output is not None,
             previous=self._previous_image(status),
+            sourceCount=self.source_count,
             recoloring=self.jobs.job_kind == "recolor",
             stale=bool(output) and not status.exportable,
             ready=has_terms and bool(options.font),
@@ -539,6 +541,7 @@ class CloudStudio(QObject):
 
         def done(output: WordCloudResult) -> None:
             self.output_spec = (config, mask)
+            self.source_count = result.post_count
             self.set_output(output)
             self.jobs.notify("词云已生成")
 
@@ -552,6 +555,8 @@ class CloudStudio(QObject):
             self.images.frames["previous"] = self.images.frames["cloud"]
         elif not keep_previous:
             self.images.frames.pop("previous", None)
+            if output is None:
+                self.source_count = 0
         self.output = output
         self.image_version += 1
         if output is None:

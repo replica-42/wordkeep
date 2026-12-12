@@ -7,7 +7,19 @@ ApplicationWindow {
     id: root
     required property var controller
     readonly property var work: controller.state
-    readonly property bool modalOpen: shareCard.opened || textMask.opened || wordPrompt.visible
+    readonly property var articles: controller.articles
+    readonly property var articleState: articles.state
+    readonly property bool sheet: articleState.importing || articleState.editing
+    readonly property bool modalOpen: shareCard.opened || textMask.opened || wordPrompt.visible || articlePrompt.visible || sheet
+    property bool appendFiles: false
+
+    function chooseFiles(append, folder) {
+        appendFiles = append;
+        if (folder)
+            folderPicker.open();
+        else
+            postsFile.open();
+    }
     readonly property bool macDesktop: controller.macDesktop
     visible: true
     title: controller.windowTitle
@@ -94,17 +106,31 @@ ApplicationWindow {
                     SplitView.minimumWidth: 300
                     SplitView.preferredWidth: workspace.width * 0.43
                     DetailsPane {
-                        visible: !root.controller.reader.word
+                        visible: !root.controller.reader.word && !root.sheet
                         anchors.fill: parent
                         anchors.rightMargin: 8
                         api: root.controller
-                        choosePosts: () => postsFile.open()
+                        chooseFiles: root.chooseFiles
+                        onEditArticle: update => editor.begin(update)
                     }
                     Reader {
                         anchors.fill: parent
                         anchors.rightMargin: 8
                         api: root.controller
-                        visible: !!root.controller.reader.word
+                        visible: !!root.controller.reader.word && !root.sheet
+                    }
+                    ArticleImport {
+                        anchors.fill: parent
+                        anchors.rightMargin: 8
+                        visible: root.articleState.importing
+                        api: root.controller
+                    }
+                    ArticleEditor {
+                        id: editor
+                        anchors.fill: parent
+                        anchors.rightMargin: 8
+                        visible: root.articleState.editing
+                        api: root.controller
                     }
                 }
 
@@ -113,6 +139,7 @@ ApplicationWindow {
                     SplitView.fillWidth: true
 
                     ColumnLayout {
+                        enabled: !root.sheet
                         anchors.fill: parent
                         anchors.leftMargin: 8
                         spacing: 0
@@ -244,10 +271,23 @@ ApplicationWindow {
         }
     }
 
+    WordPrompt {
+        id: articlePrompt
+        objectName: "articlePrompt"
+        prompt: root.articleState.prompt
+        readingFamily: root.controller.readingFamily
+        onChoice: action => root.articles.resolve(action === "save")
+    }
+
     DropArea {
         anchors.fill: parent
         enabled: !root.work.settings && !root.work.busy && !root.modalOpen
-        onEntered: drag => drag.accepted = drag.hasUrls
+        property string actionText: ""
+        onEntered: drag => {
+            drag.accepted = drag.hasUrls;
+            const blog = drag.urls.length === 1 && /\.(jsonl|ndjson)$/i.test(drag.urls[0].toString());
+            actionText = blog ? "松开以导入博文" : root.work.articles ? "松开以追加文章" : "松开以导入文章";
+        }
         onDropped: drop => {
             if (root.controller.dropPosts(drop.urls))
                 drop.acceptProposedAction();
@@ -262,7 +302,7 @@ ApplicationWindow {
             color: Theme.dropOverlay
             Label {
                 anchors.centerIn: parent
-                text: "松开以导入博文"
+                text: parent.parent.actionText
                 font.family: root.controller.readingFamily
                 font.pixelSize: 30
                 color: Theme.green
@@ -287,15 +327,23 @@ ApplicationWindow {
     FileDialog {
         id: postsFile
         objectName: "postsFile"
-        title: "导入博文"
-        nameFilters: ["博文文件 (*.jsonl *.ndjson)", "所有文件 (*)"]
-        onAccepted: root.controller.openPosts(selectedFile)
+        title: root.appendFiles ? "追加文章" : "打开文件"
+        fileMode: FileDialog.OpenFiles
+        nameFilters: root.appendFiles ? ["文章 (*.txt *.md *.doc *.docx *.zip)"] :
+            ["支持的文件 (*.jsonl *.ndjson *.txt *.md *.doc *.docx *.zip)", "博文 (*.jsonl *.ndjson)", "文章 (*.txt *.md *.doc *.docx *.zip)", "所有文件 (*)"]
+        onAccepted: root.controller.openFiles(selectedFiles, root.appendFiles)
+    }
+    FolderDialog {
+        id: folderPicker
+        objectName: "articleFolder"
+        title: root.appendFiles ? "追加文件夹中的文章" : "打开文章文件夹"
+        onAccepted: root.controller.openFiles([selectedFolder], root.appendFiles)
     }
 
     Shortcut {
         sequences: [StandardKey.Open]
         enabled: !root.work.settings && !root.work.busy && !root.modalOpen
-        onActivated: postsFile.open()
+        onActivated: root.chooseFiles(false, false)
     }
     Shortcut {
         sequence: "Ctrl+,"
@@ -348,12 +396,16 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: !root.modalOpen && (root.work.settings || root.work.cancellable || !!root.controller.reader.word)
+        enabled: !wordPrompt.visible && !articlePrompt.visible && (root.sheet || (!root.modalOpen && (root.work.settings || root.work.cancellable || !!root.controller.reader.word || root.articleState.reading)))
         onActivated: {
             if (root.work.settings)
                 root.controller.settings.navigate(-1);
             else if (root.work.cancellable)
                 root.controller.cancel();
+            else if (root.sheet)
+                root.articles.cancel();
+            else if (root.articleState.reading)
+                root.articles.back();
             else
                 root.controller.closeReader();
         }

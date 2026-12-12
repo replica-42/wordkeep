@@ -115,7 +115,7 @@ class TaskRunner(QObject):
             cancellable=bool(
                 self.job
                 and not self.job.cancelled.is_set()
-                and self.job_kind in ("analyze", "annual", "generate")
+                and self.job_kind in ("analyze", "annual", "generate", "articles")
             ),
         )
 
@@ -146,7 +146,9 @@ class TaskRunner(QObject):
         if self.job is None or self.job.cancelled.is_set():
             return
         self.analysis_progress = completed / total
-        if completed == total:
+        if self.job_kind == "articles":
+            self._progress_text = f"正在读取 {completed:,} / {total:,} 个文件…"
+        elif completed == total:
             self._progress_text = "分词完成，正在整理结果…"
         else:
             percent = completed * 100 // total

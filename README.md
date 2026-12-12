@@ -1,8 +1,8 @@
 # 拾言 · Wordkeep
 
-基于博文提取关注的事物与个人感受，生成词云。
+从带时间的博文或普通文章中提取词语，阅读原文，生成词云。
 
-[阅读使用指南](docs/usage/Usage.md)，了解如何导入博文、生成和导出词云，以及查看年度回顾。
+[阅读使用指南](docs/usage/Usage.md)，了解如何导入博文、粘贴或批量追加文章、生成和导出词云，以及查看年度回顾。
 
 - [wordkeep-qt](wordkeep-qt/README.md) 提供 PySide6 Qt Quick 桌面客户端和 macOS、Windows 安装包构建入口。
 - [wordkeep-backend](wordkeep-backend/README.md) 提供分词、词频统计和词云生成的 Python API，由 Qt 客户端直接调用。

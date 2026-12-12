@@ -11,10 +11,13 @@ from wordkeep_backend import AnalysisResult, AnalysisRunner, Term
 from wordkeep_backend.core.font_catalog import font_catalog_path
 from wordkeep_backend.core.workspace import WorkspaceStore
 
-from .analysis import AnalysisInputs, AnalysisSession
+from .analysis import AnalysisInputs, AnalysisScope, AnalysisSession
 from .annual import excerpt_choices, reading_family, render_card
+from .article_files import FORMATS
+from .articles import Articles
 from .exports import Images, destination, export_path, save_export
 from .posts import BlogPost, read_posts
+from .review import Documents
 from .settings import Preferences, SettingsSession
 from .studio import CloudStudio
 from .tables import DetailModels, Page
@@ -71,6 +74,10 @@ class Workbench(QObject):
         self.review = AnnualReview()
         self.analysis = AnalysisSession()
         self._edits = WordEdits(self)
+        self._articles = Articles(self.jobs, self._confirm_edits)
+        self._articles.changed.connect(self.changed)
+        self._articles.committed.connect(self._articles_committed)
+        self._articles.renamed.connect(self._articles_renamed)
         self._after_edits: Callable[[], None] | None = None
         self._edits_prompt: dict = {}
         self.detail_index, self.result_index = 1, 0
@@ -96,11 +103,17 @@ class Workbench(QObject):
         self.share_error = ""
         self._reading_family = reading_family()
 
+    @Property(QObject, constant=True)
+    def articles(self) -> Articles:
+        return self._articles
+
+    @property
+    def _scope(self) -> AnalysisScope | None:
+        return self.articles.version if self.articles.items else self.timeline.period
+
     def _current_analysis(self) -> AnalysisResult | None:
         result = self.details.analysis
-        return (
-            result if self.analysis.is_current(self.timeline.period, result) else None
-        )
+        return result if self.analysis.is_current(self._scope, result) else None
 
     @property
     def job(self) -> Job | None:
@@ -218,9 +231,15 @@ class Workbench(QObject):
     def state(self) -> dict:
         result = self.details.analysis
         fresh = self._current_analysis() is not None
+        scope = self.timeline.state(self.review.year)
+        articles = self.articles.items
+        if articles:
+            scope.update(scopeCount=f"{len(articles):,}", scopeLabel="全部文章")
         return dict(
             **self._task_state(),
-            **self.timeline.state(self.review.year),
+            **scope,
+            articles=bool(articles),
+            single=len(articles) == 1,
             analyzed=result is not None,
             numTerms=f"{len(result.terms):,}" if result else "—",
             hasTerms=bool(result and result.terms),
@@ -232,7 +251,8 @@ class Workbench(QObject):
             fileHint=self.file_hint,
             canAnalyze=not self.job
             and not self.jobs.closing
-            and bool(self.timeline.visible),
+            and not self.articles.blocked
+            and bool(articles or self.timeline.visible),
             detailIndex=self.detail_index,
             resultIndex=self.result_index,
         )
@@ -307,22 +327,99 @@ class Workbench(QObject):
 
     @Slot("QVariantList", result=bool)
     def dropPosts(self, urls: list[QUrl]) -> bool:
-        if self.job or self.in_settings or self.jobs.closing or self._after_edits:
-            return False
+        return self.openFiles(urls, bool(self.articles.items))
+
+    @Slot("QVariantList", bool, result=bool)
+    def openFiles(self, urls: list[QUrl], append: bool) -> bool:
         if (
-            len(urls) != 1
-            or not urls[0].isLocalFile()
-            or Path(urls[0].toLocalFile()).suffix.lower() not in {".jsonl", ".ndjson"}
+            self.job
+            or self.in_settings
+            or self.jobs.closing
+            or self._after_edits
+            or self.articles.blocked
         ):
-            self.jobs.report_error("请拖入一个本地 JSONL 或 NDJSON 博文文件。")
             return False
-        self.openPosts(urls[0])
+        if not urls or not all(url.isLocalFile() for url in urls):
+            self.jobs.report_error("请选择本地文件或文件夹。")
+            return False
+        paths = [Path(url.toLocalFile()) for url in urls]
+        extensions = [p.suffix.lower() for p in paths if not p.is_dir()]
+        if any(ext in {".jsonl", ".ndjson"} for ext in extensions):
+            if len(paths) != 1:
+                self.jobs.report_error(
+                    "每次打开一份 JSONL 或 NDJSON，普通文章请单独导入。"
+                )
+                return False
+            self.openPosts(urls[0])
+        elif all(ext in FORMATS or ext == ".zip" for ext in extensions):
+            self.articles.load(paths, append)
+        else:
+            self.jobs.report_error(
+                "请选择 JSONL、NDJSON 博文或 TXT、MD、DOC、DOCX、ZIP 文章。"
+            )
+            return False
         return True
+
+    def _reset_document(self) -> None:
+        self.closeReader()
+        self.analysis.reset()
+        self._edits.inputs = None
+        self._edits.discard()
+        self._studio.set_output(None)
+        self.detail_index = 1
+        self.share_choices = []
+        self.share_term = None
+        self.share_url = self.share_error = ""
+        self.images.frames.pop("share", None)
+        self.shareChanged.emit()
+
+    def _articles_renamed(self) -> None:
+        items = self.articles.items
+        self.document_path = ""
+        self.filename = self.file_hint = ""
+        if len(items) == 1:
+            item = items[0]
+            self.filename = item.title
+            self.file_hint = item.label
+            if item.source and not item.source[1]:
+                self.document_path = str(item.source[0])
+                self.file_hint = self.document_path
+        elif items:
+            self.filename = f"{len(items):,} 篇文章"
+        if self.details.analysis:
+            self.details.term_sources = items
+            self.termChanged.emit()
+        self.changed.emit()
+
+    def _articles_committed(self, reset: bool, analyze: bool) -> None:
+        if reset:
+            self._reset_document()
+            self.result_index = 0
+            self.timeline = Timeline()
+            self.review = AnnualReview()
+            self.calendarChanged.emit()
+            self.annualChanged.emit()
+            self._period_changed()
+        else:
+            self.analysis.clear_cache()
+            self._edits.clear_selection()
+            self._studio.set_output(None, keep_previous=True)
+        self.detail_index = 1
+        if len(self.articles.items) == 1 and self.details.column == 2:
+            self.details.column, self.details.ascending = 1, False
+        self.details.set_result(None, ())
+        self.termPageChanged.emit()
+        self.termChanged.emit()
+        self._articles_renamed()
+        self.jobs.report_error("")
+        if analyze:
+            self.analyze()
 
     @Slot(QUrl)
     def openPosts(self, url: QUrl) -> None:
         if (
             not url.isLocalFile()
+            or self.articles.blocked
             or self.job
             or self.in_settings
             or self.jobs.closing
@@ -333,20 +430,29 @@ class Workbench(QObject):
 
         def loaded(data: tuple[tuple[BlogPost, ...], int]) -> None:
             # Ask only after a successful read. Cancelling keeps the original document.
-            self._confirm_edits(
-                f"导入「{path.name}」前，是否保存这些改动？",
-                lambda: install(*data),
-            )
+            def accept() -> None:
+                self._confirm_edits(
+                    f"导入「{path.name}」前，是否保存这些改动？",
+                    lambda: install(*data),
+                )
+
+            if self.articles.items:
+                self.articles.ask(
+                    "切换到博文？",
+                    f"用「{path.name}」替换 {len(self.articles.items):,} 篇文章。",
+                    "打开博文",
+                    accept,
+                )
+            else:
+                accept()
 
         def install(posts: tuple[BlogPost, ...], size: int) -> None:
             self.document_path = str(path)
             self.filename, self.file_hint = path.name, f"{path} · {size:,} 字节"
+            self._reset_document()
+            self.articles.switch_to_blog(len(posts))
             self.timeline.load(posts)
-            self.analysis.reset()
-            self._edits.inputs = None
-            self._edits.discard()
             self.details.set_result(None, ())
-            self._studio.set_output(None)
             self._load_review_year(int(self.timeline.years[0]))
             self.detail_index = 1
             self._period_changed()
@@ -364,7 +470,11 @@ class Workbench(QObject):
 
     @Slot(str, str)
     def setDates(self, start: str, end: str) -> None:
-        if not self.job and (start, end) != (self.timeline.start, self.timeline.end):
+        if (
+            not self.articles.items
+            and not self.job
+            and (start, end) != (self.timeline.start, self.timeline.end)
+        ):
             self.timeline.set_dates(start, end)
             self._period_changed()
 
@@ -475,7 +585,10 @@ class Workbench(QObject):
             return
         term = next((t for t in result.terms if t.text == word), None)
         if term:
-            self._read_posts(term, self.details.term_sources)
+            if self.articles.items:
+                self.articles.read_term(term)
+            else:
+                self._read_posts(term, self.details.term_sources)
 
     def _read_posts(self, term: Term, posts: tuple[BlogPost, ...]) -> None:
         self.reading = term
@@ -489,6 +602,7 @@ class Workbench(QObject):
 
     @Slot()
     def closeReader(self) -> None:
+        self.articles.close_reader()
         if self.reading:
             self.reading = None
             self.matches.replace(())
@@ -503,9 +617,15 @@ class Workbench(QObject):
 
     @Slot()
     def analyze(self) -> None:
-        if self.timeline.visible and not self.job and not self.jobs.closing:
+        entries = self.articles.items or self.timeline.visible
+        if (
+            entries
+            and not self.job
+            and not self.jobs.closing
+            and not self.articles.blocked
+        ):
             self.closeReader()
-            self._analyze(self.timeline.visible, annual=False)
+            self._analyze(entries, annual=False)
 
     def _maybe_annual(self) -> None:
         if (
@@ -513,6 +633,7 @@ class Workbench(QObject):
             and not self.in_settings
             and not self._after_edits
             and not self.jobs.closing
+            and not self.articles.blocked
             and not self.review.attempted
         ):
             self.analyzeYear()
@@ -539,7 +660,7 @@ class Workbench(QObject):
             self._reset_analysis_views()
         return inputs
 
-    def _analyze(self, posts: tuple[BlogPost, ...], *, annual: bool) -> None:
+    def _analyze(self, posts: Documents, *, annual: bool) -> None:
         inputs = self._read_inputs()
         if annual:
             self.review.attempted = True
@@ -547,7 +668,7 @@ class Workbench(QObject):
             return
 
         entries = tuple(p.post for p in posts)
-        period = self.timeline.period
+        period = self._scope
 
         def present(result: AnalysisResult) -> None:
             if annual:
@@ -558,6 +679,10 @@ class Workbench(QObject):
                     period, self.details.analysis if same else None, result
                 )
                 self.details.set_result(result, posts, preserve=same)
+                if self.articles.items:
+                    self.articles.reason = ""
+                    self.articles.clear_undo()
+                    self.articles.changed.emit()
                 self._edits.inputs = inputs
                 self._edits.clear_selection()
                 self.detail_index = 0
@@ -579,6 +704,10 @@ class Workbench(QObject):
                 return
 
         def done(result: AnalysisResult) -> None:
+            if self.articles.items and (
+                period != self._scope or inputs != self.analysis.inputs
+            ):
+                return
             self.analysis.remember(entries, result)
             if (
                 not annual
@@ -696,7 +825,7 @@ class Workbench(QObject):
 
     @Slot(int)
     def openSettings(self, section: int, word: str = "") -> None:
-        if self.job or self.jobs.closing or self._after_edits:
+        if self.job or self.jobs.closing or self._after_edits or self.articles.blocked:
             return
 
         def enter() -> None:
@@ -791,6 +920,7 @@ class Workbench(QObject):
     def awaiting_confirmation(self) -> bool:
         return bool(
             self._after_edits
+            or self.articles.prompt
             or self.settings_session.prompt
             or self.settings_session.pending is not None
         )

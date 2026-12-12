@@ -5,7 +5,10 @@ import QtQuick.Layouts
 ColumnLayout {
     id: panel
     required property var api
-    required property var choosePosts
+    required property var chooseFiles
+    signal editArticle(bool update)
+    readonly property var articles: api.articles.state
+    readonly property bool reading: articles.reading
     readonly property var work: api.state
     readonly property bool welcome: !work.filename
     readonly property real inset: welcome ? Math.max(14, width * 0.09) : 0
@@ -58,7 +61,7 @@ ColumnLayout {
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "点选词语，重读当时的博文。"
+            text: "打开博文或文章，点选词语重读原文。"
             font.pixelSize: 15
             lineHeight: 1.5
             color: Theme.muted
@@ -66,23 +69,64 @@ ColumnLayout {
     }
 
     RowLayout {
+        visible: !panel.reading
         Layout.preferredHeight: Theme.toolbarHeight
         Layout.leftMargin: panel.inset
         Layout.fillWidth: true
         spacing: 8
         ActionButton {
             objectName: "importPosts"
-            icon.source: "../assets/folder-open.svg"
-            text: panel.welcome ? "导入博文" : "导入博文…"
+            icon.source: panel.work.articles ? "" : "../assets/folder-open.svg"
+            text: panel.work.articles ? "＋ 追加文章" : "打开文件…"
             primary: panel.welcome
             controlHeight: panel.welcome ? 38 : Theme.controlHeight
             leftPadding: panel.welcome ? 16 : 10
             enabled: !panel.work.busy
-            onClicked: panel.choosePosts()
+            onClicked: panel.work.articles ? appendMenu.open() : panel.chooseFiles(false, false)
+            ActionMenu {
+                id: appendMenu
+                y: parent.height + 4
+                Action { objectName: "appendFile"; text: "选择文件…"; onTriggered: panel.chooseFiles(true, false) }
+                Action { text: "选择文件夹…"; onTriggered: panel.chooseFiles(true, true) }
+                Action { objectName: "appendPaste"; text: "粘贴文章…"; onTriggered: panel.editArticle(false) }
+            }
+        }
+        ActionButton {
+            objectName: "sourceMenu"
+            square: !panel.work.articles
+            flat: true
+            text: panel.work.articles ? "替换全部…" : ""
+            enabled: !panel.work.busy
+            Accessible.name: panel.work.articles ? "替换全部" : "更多输入方式"
+            icon.source: panel.work.articles ? "" : "../assets/arrow-down.svg"
+            onClicked: panel.work.articles ? replaceMenu.open() : openMenu.open()
+            ActionMenu {
+                id: openMenu
+                y: parent.height + 4
+                Action { text: "打开文件夹…"; onTriggered: panel.chooseFiles(false, true) }
+                Action { text: "粘贴文章…"; onTriggered: panel.editArticle(false) }
+            }
+            ActionMenu {
+                id: replaceMenu
+                y: parent.height + 4
+                width: 198
+                Action { text: "替换全部…"; onTriggered: panel.chooseFiles(false, false) }
+                Action { text: "用文件夹替换全部…"; onTriggered: panel.chooseFiles(false, true) }
+            }
+        }
+        ActionButton {
+            objectName: "pasteArticle"
+            visible: panel.welcome
+            flat: true
+            enabled: !panel.work.busy
+            text: "粘贴文章…"
+            onClicked: panel.editArticle(false)
         }
         Label {
             Layout.fillWidth: true
-            text: panel.welcome ? "或将文件拖入窗口" : panel.work.filename
+            visible: !panel.welcome
+            Layout.minimumWidth: 0
+            text: panel.work.articles ? "" : panel.work.filename
             textFormat: Text.PlainText
             elide: Text.ElideRight
             font.pixelSize: Theme.metaSize
@@ -94,7 +138,7 @@ ColumnLayout {
             ToolTip.text: panel.work.fileHint
         }
         Label {
-            visible: !panel.welcome
+            visible: !panel.welcome && !panel.work.articles
             text: "共 " + panel.work.totalPosts + " 篇"
             color: Theme.muted
             font.pixelSize: Theme.metaSize
@@ -104,7 +148,11 @@ ColumnLayout {
         visible: panel.welcome
         Layout.leftMargin: panel.inset
         Layout.topMargin: 10
-        text: "支持 UTF-8 编码的 JSONL、NDJSON 文件"
+        Layout.fillWidth: true
+        Layout.rightMargin: panel.inset
+        wrapMode: Text.Wrap
+        text: "也可拖入文件、文件夹或 ZIP\n博文  JSONL、NDJSON\n文章  TXT、MD、DOC、DOCX"
+        lineHeight: 1.45
         color: Theme.muted
         font.pixelSize: Theme.metaSize
     }
@@ -115,7 +163,7 @@ ColumnLayout {
     }
 
     GridLayout {
-        visible: !panel.welcome
+        visible: !panel.welcome && !panel.work.articles
         Layout.fillWidth: true
         Layout.bottomMargin: 4
         columns: width >= 365 ? 4 : 3
@@ -158,7 +206,7 @@ ColumnLayout {
         }
     }
     RowLayout {
-        visible: !panel.welcome
+        visible: !panel.welcome && !panel.reading
         Layout.fillWidth: true
         Layout.preferredHeight: 43
         Tabs {
@@ -172,7 +220,8 @@ ColumnLayout {
                 text: "词频   " + panel.work.numTerms
             }
             TabLabel {
-                text: "博文   " + panel.api.postPage.count
+                objectName: "sourcesTab"
+                text: panel.work.single ? "原文" : panel.work.articles ? "文章   " + panel.work.scopeCount : "博文   " + panel.api.postPage.count
             }
         }
         Item {
@@ -182,7 +231,7 @@ ColumnLayout {
             objectName: "analyzePosts"
             enabled: panel.work.canAnalyze
             primary: !panel.work.analyzed || panel.work.stale
-            text: panel.work.job === "analyze" ? "正在分析…" : primary ? "分析 " + panel.work.scopeCount + " 篇" : "重新分析"
+            text: panel.work.job === "analyze" ? "正在分析…" : !primary ? "重新分析" : panel.work.single ? "分析全文" : "分析 " + panel.work.scopeCount + " 篇"
             onClicked: panel.api.analyze()
         }
     }
@@ -200,10 +249,10 @@ ColumnLayout {
     }
     Label {
         Layout.fillWidth: true
-        visible: panel.work.stale
+        visible: !panel.reading && (panel.work.stale || !!panel.articles.reason)
         padding: 8
         color: Theme.noticeInk
-        text: panel.work.staleReason + "，请重新分析。"
+        text: panel.articles.reason ? panel.articles.reason + (panel.work.single ? "，请分析全文。" : "，请分析全部 " + panel.work.scopeCount + " 篇。") : panel.work.staleReason + "，请重新分析。"
         wrapMode: Text.Wrap
         background: Rectangle {
             color: Theme.notice
@@ -239,7 +288,7 @@ ColumnLayout {
         visible: !panel.welcome
         Layout.fillWidth: true
         Layout.fillHeight: true
-        currentIndex: panel.work.detailIndex
+        currentIndex: panel.reading ? 1 : panel.work.detailIndex
         Item {
             TermList {
                 anchors.fill: parent
@@ -253,8 +302,15 @@ ColumnLayout {
         }
         Item {
             PostList {
+                visible: !panel.work.articles
                 anchors.fill: parent
                 api: panel.api
+            }
+            ArticlePane {
+                visible: panel.work.articles
+                anchors.fill: parent
+                api: panel.api
+                onEditArticle: panel.editArticle(true)
             }
         }
     }

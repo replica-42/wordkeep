@@ -5,6 +5,8 @@ description = "PySide6 desktop client for Wordkeep"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "PySide6-Essentials==6.12.0",
+    "legacy-doc==0.2.1",
+    "markdown-it-py==4.3.0",
     "wordkeep-backend==0.4.2",
 ]
 
@@ -38,6 +40,9 @@ explicit = true
 wordkeep-backend = { path = "../wordkeep-backend", editable = true }
 pyside6-essentials = { index = "pypi" }
 shiboken6 = { index = "pypi" }
+legacy-doc = { index = "pypi" }
+markdown-it-py = { index = "pypi" }
+mdurl = { index = "pypi" }
 
 [tool.ruff]
 target-version = "py314"

@@ -9,13 +9,14 @@ PaneSplit {
     readonly property var work: api.state
     readonly property var cloud: studio.cloud
     readonly property bool generating: work.job === "generate"
-    readonly property bool example: !cloud.image && !cloud.mask && !work.analyzed && !generating
+    readonly property bool prior: work.articles && !!cloud.previous && !cloud.image && !cloud.mask && !generating
+    readonly property bool example: !prior && !cloud.image && !cloud.mask && !work.analyzed && !generating
     readonly property bool hasWords: work.hasTerms && !work.stale
-    readonly property bool blankCanvas: hasWords && !generating && !cloud.image && !cloud.mask
+    readonly property bool blankCanvas: !prior && hasWords && !generating && !cloud.image && !cloud.mask
     readonly property bool narrow: width <= 620
-    readonly property string previewSource: generating ? "" : example ? "../assets/example-cloud.png" : cloud.image || cloud.maskPreview || (cloud.maskPreviewPending ? "" : cloud.maskImage)
-    readonly property int previewWidth: example ? preview.sourceSize.width : cloud.image ? cloud.imageWidth : cloud.maskImage ? cloud.width : 0
-    readonly property int previewHeight: example ? preview.sourceSize.height : cloud.image ? cloud.imageHeight : cloud.maskImage ? cloud.height : 0
+    readonly property string previewSource: generating ? "" : prior ? cloud.previous : example ? "../assets/example-cloud.png" : cloud.image || cloud.maskPreview || (cloud.maskPreviewPending ? "" : cloud.maskImage)
+    readonly property int previewWidth: example || prior ? preview.sourceSize.width : cloud.image ? cloud.imageWidth : cloud.maskImage ? cloud.width : 0
+    readonly property int previewHeight: example || prior ? preview.sourceSize.height : cloud.image ? cloud.imageHeight : cloud.maskImage ? cloud.height : 0
     signal createTextMask()
     layoutName: "cloud"
     orientation: Qt.Vertical
@@ -66,6 +67,8 @@ PaneSplit {
                 Layout.minimumWidth: 0
                 elide: Text.ElideRight
                 text: {
+                    if (pane.prior)
+                        return "上次成图 · " + pane.cloud.sourceCount + " 篇";
                     if (pane.example)
                         return "示例词云";
                     if (pane.generating)
@@ -103,7 +106,7 @@ PaneSplit {
             }
             ActionButton {
                 objectName: "viewPrevious"
-                visible: !!pane.cloud.previous && pane.work.job !== "recolor"
+                visible: !!pane.cloud.previous && !pane.prior && pane.work.job !== "recolor"
                 text: pane.width < 500 ? "旧图" : "查看上次成图"
                 Accessible.name: "查看上次成图"
                 onClicked: previous.open()
@@ -168,8 +171,8 @@ PaneSplit {
                     visible: !!pane.previewSource
                     cache: false
                     fillMode: Image.PreserveAspectFit
-                    opacity: pane.cloud.image && pane.cloud.stale ? 0.7 : 1
-                    Accessible.name: pane.example ? "示例词云" : pane.cloud.image ? "根据博文词频生成的词云" : pane.cloud.maskPreview ? "蒙版填充示例" : "词云蒙版预览"
+                    opacity: pane.prior || (pane.cloud.image && pane.cloud.stale) ? 0.7 : 1
+                    Accessible.name: pane.example ? "示例词云" : pane.prior ? "上次成图" : pane.cloud.image ? "根据词频生成的词云" : pane.cloud.maskPreview ? "蒙版填充示例" : "词云蒙版预览"
                 }
             }
             Column {
@@ -182,7 +185,7 @@ PaneSplit {
                     text: pane.blankCanvas ? "尚未生成词云"
                         : pane.cloud.maskPreviewPending ? "正在准备配色预览…"
                         : pane.work.stale ? "等待重新分析"
-                        : "未提取到词语，请调整日期或词表"
+                        : pane.work.articles ? "尚无符合条件的词语" : "未提取到词语，请调整日期或词表"
                     color: Theme.muted
                     font.pixelSize: Theme.metaSize
                 }
@@ -538,7 +541,7 @@ PaneSplit {
             RowLayout {
                 Label {
                     Layout.fillWidth: true
-                    text: "上次成图 · 仅供对照"
+                    text: pane.work.articles ? "上次成图 · " + pane.cloud.sourceCount + " 篇" : "上次成图 · 仅供对照"
                     font.family: pane.api.readingFamily
                     font.pixelSize: Theme.titleSize
                     color: Theme.green
