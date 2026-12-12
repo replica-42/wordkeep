@@ -11,10 +11,11 @@ PaneSplit {
     readonly property string previewSource: generating ? "" : cloud.image || cloud.maskPreview || (cloud.maskPreviewPending ? "" : cloud.maskImage)
     readonly property int previewWidth: cloud.image ? cloud.imageWidth : cloud.maskImage ? cloud.width : 0
     readonly property int previewHeight: cloud.image ? cloud.imageHeight : cloud.maskImage ? cloud.height : 0
+    readonly property bool narrow: width <= 620
     signal createTextMask()
     layoutName: "cloud"
     orientation: Qt.Vertical
-    secondSize: 240
+    secondSize: narrow && more.checked ? 290 : 240
 
     component PaletteStrip: Item {
         id: strip
@@ -77,7 +78,7 @@ PaneSplit {
             ComboField {
                 id: zoom
                 objectName: "cloudZoom"
-                Layout.preferredWidth: 120
+                Layout.preferredWidth: pane.width < 450 ? 98 : 120
                 model: ["适应窗口", "100%", "50%"]
                 readonly property var values: ["fit", "100", "50"]
                 currentIndex: values.indexOf(pane.cloud.zoom)
@@ -162,7 +163,7 @@ PaneSplit {
     }
 
     ColumnLayout {
-        SplitView.minimumHeight: 170
+        SplitView.minimumHeight: 188
         SplitView.preferredHeight: 240
         spacing: 8
         RowLayout {
@@ -180,19 +181,37 @@ PaneSplit {
                 font.pixelSize: Theme.metaSize
                 color: Theme.muted
             }
+            ActionButton {
+                id: more
+                objectName: "moreLayout"
+                flat: true
+                visible: pane.narrow
+                checkable: true
+                controlHeight: 26
+                text: checked ? "收起排版" : "更多排版"
+                icon.source: checked ? "../assets/arrow-up.svg" : "../assets/arrow-down.svg"
+            }
         }
 
         ScrollView {
+            id: fields
+            objectName: "layoutFields"
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 0
             clip: true
             contentWidth: availableWidth
+            contentHeight: fieldGrid.implicitHeight
+            onContentHeightChanged: {
+                if (pane.narrow)
+                    contentItem.contentY = more.checked ? Math.max(0, contentHeight - availableHeight) : 0;
+            }
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             GridLayout {
+                id: fieldGrid
                 width: parent.width
-                columns: pane.width > 620 ? 3 : 2
+                columns: pane.narrow ? 2 : 3
                 columnSpacing: columns === 3 ? 12 : 8
                 rowSpacing: 8
                 enabled: !pane.work.busy
@@ -315,7 +334,7 @@ PaneSplit {
                             objectName: "chooseMaskImage"
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: "选择图片…"
+                            text: pane.width < 460 ? "图片…" : "选择图片…"
                             ToolTip.visible: hovered
                             ToolTip.text: "白色和透明区域留空"
                             onClicked: maskFile.open()
@@ -324,7 +343,7 @@ PaneSplit {
                             objectName: "createTextMask"
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: pane.cloud.textMaskApplied ? "编辑文字…" : "输入文字…"
+                            text: pane.width < 460 ? "文字…" : pane.cloud.textMaskApplied ? "编辑文字…" : "输入文字…"
                             onClicked: pane.createTextMask()
                         }
                         ActionButton {
@@ -341,22 +360,20 @@ PaneSplit {
                     Layout.preferredWidth: 0
                     Layout.minimumWidth: 0
                     spacing: 4
-                    RowLayout {
-                        spacing: 4
-                        FieldLabel {
-                            text: "画布"
-                        }
-                        Label {
-                            visible: !!pane.cloud.mask
-                            text: "由蒙版确定"
-                            color: Theme.muted
-                            font.pixelSize: Theme.metaSize
-                        }
+                    FieldLabel { text: pane.cloud.mask ? "画布 · 由蒙版确定" : "画布" }
+                    Label {
+                        visible: !!pane.cloud.mask
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Theme.controlHeight
+                        verticalAlignment: Text.AlignVCenter
+                        color: Theme.muted
+                        text: pane.cloud.width + " × " + pane.cloud.height + " px"
                     }
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 4
-                        enabled: !pane.cloud.mask
+                        visible: !pane.cloud.mask
+                        enabled: visible
                         NumberField {
                             objectName: "canvasWidth"
                             Layout.fillWidth: true
@@ -385,6 +402,7 @@ PaneSplit {
                     }
                 }
                 ColumnLayout {
+                    visible: !pane.narrow || more.checked
                     Layout.fillWidth: true
                     Layout.preferredWidth: 0
                     spacing: 4
@@ -392,6 +410,7 @@ PaneSplit {
                         text: "最多词数"
                     }
                     NumberField {
+                        objectName: "wordLimit"
                         Layout.fillWidth: true
                         to: 10000
                         value: pane.cloud.words
@@ -400,6 +419,7 @@ PaneSplit {
                     }
                 }
                 ColumnLayout {
+                    visible: !pane.narrow || more.checked
                     Layout.fillWidth: true
                     Layout.preferredWidth: 0
                     spacing: 4
@@ -407,6 +427,7 @@ PaneSplit {
                         text: "导出倍率"
                     }
                     NumberField {
+                        objectName: "exportScale"
                         Layout.fillWidth: true
                         to: 8
                         decimals: 2
@@ -448,7 +469,7 @@ PaneSplit {
                 objectName: "exportGlyphZip"
                 visible: pane.cloud.hasMaskGlyphs
                 enabled: !pane.work.busy && pane.cloud.exportable
-                text: "按字导出 ZIP…"
+                text: pane.width < 420 ? "按字 ZIP…" : "按字导出 ZIP…"
                 onClicked: {
                     zipFile.selectedFile = pane.api.glyphZipDestination();
                     zipFile.open();

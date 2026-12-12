@@ -739,6 +739,30 @@ class QmlTest(TestCase):
                     self.assertTrue(workbench.state["fullFile"])
                     self.assertFalse(workbench.state["stale"])
 
+    def test_compact_layout_reveals_advanced_fields(self) -> None:
+        with TemporaryDirectory() as directory:
+            with self.open_window(Preferences(Path(directory))) as (_, window):
+                window.resize(window.minimumSize())
+                QTest.qWait(40)
+                more = window.findChild(QQuickItem, "moreLayout")
+                fields = window.findChild(QQuickItem, "layoutFields")
+                self.assertTrue(more.isVisible())
+                for expanded in (True, False):
+                    center = more.mapToScene(more.boundingRect().center())
+                    QTest.mouseClick(
+                        window, Qt.LeftButton, Qt.NoModifier, center.toPoint()
+                    )
+                    QTest.qWait(60)
+                    viewport = fields.mapRectToScene(fields.boundingRect())
+                    for name in ("wordLimit", "exportScale"):
+                        field = window.findChild(QQuickItem, name)
+                        self.assertEqual(field.isVisible(), expanded)
+                        if expanded:
+                            rect = field.mapRectToScene(field.boundingRect())
+                            self.assertTrue(
+                                viewport.contains(rect), (name, viewport, rect)
+                            )
+
     def test_analysis_and_review_year_controls_are_independent(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
