@@ -181,7 +181,7 @@ ColumnLayout {
                         color: Theme.green
                     }
                     Label {
-                        text: "每行一个词。个人词典优先于停用词。"
+                        text: pane.settings.cleanup || "每行一个词。加入另一张词表时，会先请你确认移动。"
                         color: Theme.muted
                         font.pixelSize: Theme.metaSize
                     }
@@ -309,7 +309,7 @@ ColumnLayout {
                 }
                 ActionButton {
                     objectName: "saveSettings"
-                    enabled: pane.settings.dirty
+                    enabled: pane.settings.dirty || !!pane.settings.cleanup
                     primary: !pane.canSaveAndAnalyze
                     text: pane.settings.section === 0 || pane.settings.section === 3 ? "保存设置" : "保存词表"
                     onClicked: pane.session.save()

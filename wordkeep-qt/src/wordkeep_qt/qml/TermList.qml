@@ -11,6 +11,14 @@ PaneSplit {
     readonly property var work: api.state
     readonly property var pageData: api.termPage
     readonly property var detail: api.termDetail
+    function actionFor(item, target) {
+        const name = target === "dictionary" ? "个人词典" : "停用词";
+        if (item[target])
+            return { label: "移出" + name, target: "normal" };
+        const move = item.dictionary || item.stopwords;
+        return { label: (move ? "移至" : "加入") + name, target: target };
+    }
+
     layoutName: "terms"
     orientation: Qt.Vertical
     secondSize: 230
@@ -192,6 +200,8 @@ PaneSplit {
                 padding: 0
                 activeFocusOnTab: index === 0 || highlighted
                 text: modelData.word
+                readonly property var stopAction: panel.actionFor(modelData, "stopwords")
+                readonly property var dictAction: panel.actionFor(modelData, "dictionary")
                 readonly property bool chosen: panel.draft.selected.includes(text)
                 readonly property string target: typeof panel.draft.targets[text] === "string" ? panel.draft.targets[text] : ""
                 highlighted: panel.picking ? chosen : panel.detail.word === modelData.word
@@ -234,7 +244,7 @@ PaneSplit {
                         icon.source: row.target ? "" : rowMenu.opened ? "../assets/arrow-up.svg" : "../assets/arrow-down.svg"
                         icon.width: 14
                         icon.height: 14
-                        text: row.target ? (row.width < 420 ? "撤销" : (row.target === "stopwords" ? "停用词" : "个人词典") + " · 撤销") : "改词"
+                        text: row.target ? (row.width < 420 ? "撤销" : (row.target === "normal" ? "移出" : row.target === "stopwords" ? "停用词" : "个人词典") + " · 撤销") : "改词"
                         Accessible.name: row.text + "，" + text
                         onClicked: row.target ? panel.edits.remove(row.text) : rowMenu.open()
                         ActionMenu {
@@ -242,15 +252,14 @@ PaneSplit {
                             x: Math.round((parent.width - width) / 2)
                             y: parent.height + 4
                             Action {
-                                text: "加入停用词"
+                                text: row.stopAction.label
                                 icon.source: "../assets/minus-circle.svg"
-                                onTriggered: panel.edits.stage(row.text, "stopwords")
+                                onTriggered: panel.edits.stage(row.text, row.stopAction.target)
                             }
                             Action {
-                                text: "加入个人词典"
+                                text: row.dictAction.label
                                 icon.source: "../assets/book-plus.svg"
-                                enabled: !row.modelData.dictionary
-                                onTriggered: panel.edits.stage(row.text, "dictionary")
+                                onTriggered: panel.edits.stage(row.text, row.dictAction.target)
                             }
                         }
                     }
@@ -397,15 +406,17 @@ PaneSplit {
                 spacing: 8
                 ActionButton {
                     objectName: "stageStopwords"
-                    text: !panel.picking && panel.detail.stopwords ? "已在停用词" : "加入停用词"
-                    enabled: panel.editable && (panel.picking ? panel.draft.selected.length > 0 : !panel.detail.stopwords)
-                    onClicked: panel.edits.stage(panel.picking ? "" : panel.detail.word, "stopwords")
+                    readonly property var edit: panel.actionFor(panel.picking ? ({}) : panel.detail, "stopwords")
+                    text: edit.label
+                    enabled: panel.editable && (panel.picking ? panel.draft.selected.length > 0 : !!panel.detail.word)
+                    onClicked: panel.edits.stage(panel.picking ? "" : panel.detail.word, edit.target)
                 }
                 ActionButton {
                     objectName: "stageDictionary"
-                    text: !panel.picking && panel.detail.dictionary ? "已在个人词典" : "加入个人词典"
-                    enabled: panel.editable && (panel.picking ? panel.draft.selected.length > 0 : !panel.detail.dictionary)
-                    onClicked: panel.edits.stage(panel.picking ? "" : panel.detail.word, "dictionary")
+                    readonly property var edit: panel.actionFor(panel.picking ? ({}) : panel.detail, "dictionary")
+                    text: edit.label
+                    enabled: panel.editable && (panel.picking ? panel.draft.selected.length > 0 : !!panel.detail.word)
+                    onClicked: panel.edits.stage(panel.picking ? "" : panel.detail.word, edit.target)
                 }
                 Item {
                     Layout.fillWidth: true
@@ -422,7 +433,7 @@ PaneSplit {
         modal: true
         focus: true
         width: 450
-        height: Math.min(520, parent.height - 56, 180 + Math.max(1, panel.draft.pending.length) * 40 + (panel.work.error ? 42 : 0))
+        height: Math.min(520, parent.height - 56, 180 + Math.max(1, panel.draft.pending.length) * 40 + (panel.work.error ? 42 : 0) + (panel.draft.cleanup ? 40 : 0))
         padding: 18
         background: Rectangle { color: Theme.surface; radius: 6 }
         contentItem: ColumnLayout {
@@ -435,7 +446,7 @@ PaneSplit {
             }
             Label {
                 Layout.fillWidth: true
-                text: "保存到当前使用的词表，并重新分析所选的 " + panel.work.scopeCount + " 篇博文。"
+                text: "保存后重新分析所选的 " + panel.work.scopeCount + " 篇博文。" + panel.draft.cleanup
                 color: Theme.muted
                 wrapMode: Text.Wrap
             }

@@ -3,7 +3,7 @@
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from .analysis import AnalysisInputs
-from .word_lists import WordListStore
+from .word_lists import NAMES, NORMAL, WordListStore
 
 
 class WordEdits(QObject):
@@ -21,6 +21,7 @@ class WordEdits(QObject):
         return dict(
             selected=list(self.selected),
             targets=dict(self.pending),
+            cleanup=self.inputs.lists.cleanup_note if self.inputs else "",
             pending=[
                 dict(word=word, target=target, label=self._label(word, target))
                 for word, target in self.pending.items()
@@ -28,10 +29,10 @@ class WordEdits(QObject):
         )
 
     def _label(self, word: str, target: str) -> str:
-        stop = target == "stopwords"
-        other = getattr(self.inputs, "dictionary" if stop else "stopwords", ())
-        label = "停用词" if stop else "个人词典"
-        return ("移至" if word in other else "加入") + label
+        source = self.inputs.lists.membership(word) if self.inputs else NORMAL
+        if target == NORMAL:
+            return "移出" + NAMES[source] if source != NORMAL else "恢复普通词"
+        return ("移至" if source != NORMAL else "加入") + NAMES[target]
 
     @Slot(str)
     def toggle(self, word: str) -> None:
@@ -48,11 +49,11 @@ class WordEdits(QObject):
 
     @Slot(str, str)
     def stage(self, word: str, target: str) -> None:
-        if not self.inputs or target not in ("dictionary", "stopwords"):
+        if not self.inputs or target not in (*NAMES, NORMAL):
             return
         before = self.pending.copy()
         for item in (word,) if word else self.selected:
-            if item in getattr(self.inputs, target):
+            if self.inputs.lists.membership(item) == target:
                 self.pending.pop(item, None)
             else:
                 self.pending[item] = target

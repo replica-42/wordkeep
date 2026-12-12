@@ -97,6 +97,49 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertEqual(work.termDetail["word"], "读书")
         self.assertIn("4 → 2", work.state["changes"])
 
+    def test_move_or_remove_historical_duplicates_and_undo(self) -> None:
+        work = self.work
+        self.preferences.dictionary.write_text("朋友\n散步\n", encoding="utf-8")
+        self.preferences.stopwords.write_text("朋友\n天气\n", encoding="utf-8")
+        self.run_analysis.return_value = AnalysisResult(
+            (Term("朋友", 2, 2, frozenset(), ()),), 2, 2
+        )
+        work.analyze()
+        self.finish()
+        self.assertTrue(work.termDetail["dictionary"])
+        self.assertFalse(work.termDetail["stopwords"])
+        self.assertTrue(work.edits.state["cleanup"])
+        work.edits.stage("朋友", "stopwords")
+        work.edits.stage("散步", "normal")
+        work.edits.stage("天气", "normal")
+        self.assertEqual(
+            [row["label"] for row in work.edits.state["pending"]],
+            ["移至停用词", "移出个人词典", "移出停用词"],
+        )
+        work.edits.undo()
+        self.assertTrue(work.applyWordEdits())
+        self.finish()
+        self.assertEqual(
+            self.preferences.word_lists.read().words, (set(), {"朋友", "天气"})
+        )
+        self.assertFalse(work.edits.state["cleanup"])
+
+    def test_move_confirmation_resumes_save_and_analyze_once(self) -> None:
+        work = self.work
+        self.preferences.dictionary.write_text("朋友\n", encoding="utf-8")
+        work.openSettings(2, "朋友")
+        work.saveAndAnalyze()
+        self.assertTrue(work.settings.prompt)
+        self.assertTrue(work.in_settings)
+        self.assertEqual(self.run_analysis.call_count, 0)
+        work.settings.resolvePrompt("save")
+        self.finish()
+        self.assertFalse(work.in_settings)
+        self.assertEqual(self.run_analysis.call_count, 1)
+        self.assertEqual(
+            self.run_analysis.call_args.kwargs["word_lists"], (set(), {"朋友"})
+        )
+
     def test_conflicting_file_edit_preserves_pending_and_disk(self) -> None:
         self.work.analyze()
         self.finish()
@@ -300,6 +343,8 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertEqual(self.run_analysis.call_args.args[0].min_occurrences, 3)
         work.openSettings(2, "朋友")
         work.settings.save()
+        self.assertEqual(work.settings.prompt["accept"], "确认移动并保存")
+        work.settings.resolvePrompt("save")
         work.settings.navigate(-1)
         work.analyze()
         self.finish()

@@ -13,6 +13,7 @@ from .storage import atomic_write
 
 DICTIONARY = "dictionary"
 STOPWORDS = "stopwords"
+NORMAL = "normal"
 NAMES = {DICTIONARY: "个人词典", STOPWORDS: "停用词"}
 BOM = "\ufeff"
 
@@ -25,8 +26,30 @@ class WordListSnapshot:
     stopwords: str
 
     @cached_property
-    def words(self) -> WordSets:
+    def _raw_words(self) -> WordSets:
         return parse_word_list(self.dictionary), parse_word_list(self.stopwords)
+
+    @cached_property
+    def duplicates(self) -> frozenset[str]:
+        dictionary, stopwords = self._raw_words
+        return dictionary & stopwords
+
+    @cached_property
+    def words(self) -> WordSets:
+        dictionary, stopwords = self._raw_words
+        return dictionary, stopwords - dictionary
+
+    def membership(self, word: str) -> str:
+        dictionary, stopwords = self.words
+        if word in dictionary:
+            return DICTIONARY
+        return STOPWORDS if word in stopwords else NORMAL
+
+    @property
+    def cleanup_note(self) -> str:
+        if not self.duplicates:
+            return ""
+        return f"保存时会从停用词表清理 {len(self.duplicates)} 个历史重复词。"
 
     def text(self, kind: str) -> str:
         return (
@@ -45,15 +68,38 @@ class WordListSnapshot:
             value = BOM + value
         return replace(self, **{kind: value})
 
+    def without(self, kind: str, words: frozenset[str]) -> WordListSnapshot:
+        if not words:
+            return self
+        lines = self.text(kind).splitlines(keepends=True)
+        kept = "".join(line for line in lines if line.strip() not in words)
+        return self.with_text(kind, kept)
+
+    @property
+    def cleaned(self) -> WordListSnapshot:
+        return self.without(STOPWORDS, self.duplicates)
+
+    def replace_list(
+        self, kind: str, text: str
+    ) -> tuple[WordListSnapshot, frozenset[str]]:
+        updated = self.cleaned.with_text(kind, text)
+        moves = updated.duplicates
+        other = STOPWORDS if kind == DICTIONARY else DICTIONARY
+        return updated.without(other, moves), moves
+
     def edited(self, changes: dict[str, str]) -> WordListSnapshot:
-        result = self
+        result = self.cleaned
+        affected = frozenset(changes)
         for kind in NAMES:
-            lines = self.text(kind).splitlines(keepends=True)
-            kept = "".join(line for line in lines if line.strip() not in changes)
+            result = result.without(kind, affected)
             additions = [word for word, target in changes.items() if target == kind]
-            if additions and kept and not kept.endswith("\n"):
-                kept += "\n"
-            result = result.with_text(kind, kept + "".join(w + "\n" for w in additions))
+            if additions:
+                kept = result.text(kind)
+                if kept and not kept.endswith("\n"):
+                    kept += "\n"
+                result = result.with_text(
+                    kind, kept + "".join(w + "\n" for w in additions)
+                )
         return result
 
 
@@ -105,7 +151,8 @@ class WordListStore:
             if current != before:
                 raise WordListChanged(current)
             # Validate both documents before replacing the first file.
-            _ = after.words
+            if after.duplicates:
+                raise ValueError("同一个词只能保存在一张词表中。")
             saved = {}
             try:
                 for kind, path in self.paths.items():

@@ -13,6 +13,7 @@ from wordkeep_backend import AnalysisConfig
 from .storage import atomic_write
 from .word_lists import (
     DICTIONARY,
+    NAMES,
     STOPWORDS,
     WordListChanged,
     WordListSnapshot,
@@ -181,6 +182,7 @@ class SettingsSession(QObject):
         return dict(
             section=self.section,
             prompt=self.prompt,
+            cleanup=self._base.cleanup_note if self._base else "",
             sections=list(SECTIONS),
             draft=dict(self.draft),
             pending=self.pending is not None,
@@ -217,8 +219,9 @@ class SettingsSession(QObject):
             elif section == 3:
                 self.saved = dict(level=self.preferences.log_level())
             else:
-                self._base = self.preferences.word_lists.read()
-                self.saved = dict(text=self._base.text(self._kind))
+                base = self.preferences.word_lists.read()
+                self.saved = dict(text=base.cleaned.text(self._kind))
+                self._base = base
         except (OSError, ValueError) as error:
             self.error = str(error)
         self.draft = dict(self.saved)
@@ -279,7 +282,9 @@ class SettingsSession(QObject):
 
     @Slot()
     def save(self, *, reanalyze: bool = False) -> None:
-        if self.draft != self.saved and not self.prompt:
+        if not self.prompt and (
+            self.draft != self.saved or (self._base and self._base.duplicates)
+        ):
             self._save(self._base, reanalyze)
 
     @Slot(str)
@@ -296,7 +301,9 @@ class SettingsSession(QObject):
             self.keepEditing()
             self.changed.emit()
 
-    def _save(self, base: WordListSnapshot | None, reanalyze: bool) -> None:
+    def _save(
+        self, base: WordListSnapshot | None, reanalyze: bool, *, confirmed: bool = False
+    ) -> None:
         try:
             if self.section == 0:
                 self.preferences.set_analysis(
@@ -310,7 +317,34 @@ class SettingsSession(QObject):
                 logging.getLogger().setLevel(level)
                 notice = "日志级别已保存并生效。"
             elif base is not None:
-                updated = base.with_text(self._kind, self.draft["text"])
+                updated, moves = base.replace_list(self._kind, self.draft["text"])
+                if not confirmed and (moves or base.duplicates):
+                    other = NAMES[STOPWORDS if self._kind == DICTIONARY else DICTIONARY]
+                    words = moves or base.duplicates
+                    examples = "、".join(sorted(words)[:8])
+                    if len(words) > 8:
+                        examples += "……"
+                    self.prompt = dict(
+                        title=f"有 {len(moves)} 个词已在{other}中"
+                        if moves
+                        else "清理历史重复词",
+                        message="\n".join(
+                            filter(
+                                None,
+                                [
+                                    f"这些词将从{other}移至{NAMES[self._kind]}。"
+                                    if moves
+                                    else "",
+                                    base.cleanup_note,
+                                    examples,
+                                ],
+                            )
+                        ),
+                        accept="确认移动并保存" if moves else "清理并保存",
+                    )
+                    self._retry = lambda: self._save(base, reanalyze, confirmed=True)
+                    self.changed.emit()
+                    return
                 self.preferences.word_lists.save(base, updated)
                 notice = "词表已保存。重新分析后应用到词频结果。"
             else:

@@ -197,7 +197,9 @@ class Workbench(QObject):
     @Property(dict, notify=termPageChanged)
     def termPage(self) -> dict:
         inputs = self.analysis.inputs
-        return self.details.term_page(inputs.dictionary if inputs else frozenset())
+        return self.details.term_page(
+            inputs.lists.words if inputs else (frozenset(), frozenset())
+        )
 
     @Property(dict, notify=termChanged)
     def termDetail(self) -> dict:
@@ -646,6 +648,7 @@ class Workbench(QObject):
     def _reset_analysis_views(self) -> None:
         self.closeReader()
         self._set_annual(None)
+        self.termPageChanged.emit()
         self.termChanged.emit()
         self._studio.cloudChanged.emit()
 
