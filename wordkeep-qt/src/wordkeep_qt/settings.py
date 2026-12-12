@@ -219,6 +219,7 @@ class SettingsSession(QObject):
     ) -> None:
         super().__init__(parent)
         self.preferences = preferences
+        self.analysis_preferences = preferences
         self.can_uninstall = can_uninstall
         self.section = 0
         self.pending: int | None = None
@@ -232,13 +233,14 @@ class SettingsSession(QObject):
     def state(self) -> dict:
         text = self.draft.get("text", "")
         default = (
-            self.preferences.dictionary
+            self.analysis_preferences.dictionary
             if self.section == 1
-            else self.preferences.stopwords
+            else self.analysis_preferences.stopwords
         )
         return dict(
             section=self.section,
             sections=list(SECTIONS),
+            project=self.analysis_preferences is not self.preferences,
             draft=dict(self.draft),
             pending=self.pending is not None,
             dirty=self.draft != self.saved,
@@ -269,12 +271,12 @@ class SettingsSession(QObject):
         self.saved = {}
         try:
             if section == 0:
-                self.saved = self.preferences.analysis_values()
+                self.saved = self.analysis_preferences.analysis_values()
             elif section == 3:
                 self.saved = dict(level=self.preferences.log_level())
             else:
                 kind = "dictionary" if section == 1 else "stopwords"
-                self.path = self.preferences.word_path(kind)
+                self.path = self.analysis_preferences.word_path(kind)
                 self.saved = dict(text=self.path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError) as error:
             self.error = str(error)
@@ -339,7 +341,7 @@ class SettingsSession(QObject):
             return
         try:
             if self.section == 0:
-                self.preferences.set_analysis(
+                self.analysis_preferences.set_analysis(
                     self.draft["batch"],
                     self.draft["minimum"],
                     dictionary=self.draft["dictionary"].strip(),
@@ -353,7 +355,11 @@ class SettingsSession(QObject):
                 notice = "日志级别已保存并生效。"
             elif self.path is not None:
                 atomic_write(self.path, self.draft["text"], load_word_list)
-                notice = "词表已保存。重新分析后应用到词频结果。"
+                notice = (
+                    "词表已应用。重新分析后请保存作品。"
+                    if self.analysis_preferences is not self.preferences
+                    else "词表已保存。重新分析后应用到词频结果。"
+                )
             else:
                 return
         except (OSError, ValueError) as error:

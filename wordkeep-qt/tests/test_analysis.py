@@ -8,7 +8,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from PySide6.QtCore import QUrl
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtTest import QTest
 from wordcloud.wordcloud import FONT_PATH
 from wordkeep_backend import AnalysisResult, Post, Term
@@ -133,6 +133,84 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertEqual(self.run_analysis.call_count, 2)
         self.assertFalse(work.state["stale"])
         self.assertIn("/previous/", work.studio.cloud["previous"])
+
+    def test_project_restores_scope_layout_sources_and_private_word_lists(self) -> None:
+        work = self.work
+        work.selectPeriod("month", "3")
+        term = Term(
+            "walk", 2, 1, frozenset({"pos"}), ("朋友散步",), ("1",), frozenset({"1"})
+        )
+        self.run_analysis.return_value = AnalysisResult((term,), 1, 1)
+        work.analyze()
+        self.finish()
+        studio = work.studio
+        studio.options.font = FONT_PATH
+        studio.previewTextMask("WK", FONT_PATH, 640, 360, 0, True, True)
+        self.finish()
+        self.assertTrue(studio.applyTextMask())
+        studio.generate()
+        self.finish()
+        picture = studio.output
+        path = self.preferences.profile / "三月.wordkeep"
+        work.saveProject(QUrl.fromLocalFile(str(path)))
+        self.finish()
+        work.clearSelection()
+        self.preferences.stopwords.write_text("原词\n", encoding="utf-8")
+        self.assertTrue(work.dropPosts([QUrl.fromLocalFile(str(path))]))
+        self.finish()
+        self.assertEqual(self.run_analysis.call_count, 1)
+        self.assertEqual(work.timeline.selection.key, "3")
+        self.assertEqual(work.details.analysis, self.run_analysis.return_value)
+        self.assertEqual(studio.output, picture)
+        self.assertEqual(len(studio.options.mask.glyphs), 2)
+        self.assertTrue(studio.textMaskDefaults()["bold"])
+        self.assertTrue(studio.cloud["exportable"])
+        studio.setCloud("colormap", "viridis")
+        self.finish()
+        self.assertEqual(studio.output.layout, picture.layout)
+        self.assertNotEqual(studio.output.png, picture.png)
+        work.edits.stage("walk", "stopwords")
+        self.assertTrue(work.applyWordEdits())
+        self.finish()
+        self.assertEqual(work.analysis.inputs.stopwords, {"walk"})
+        self.assertEqual(self.preferences.stopwords.read_text(), "原词\n")
+        work.openPosts(self.url)
+        self.finish()
+        self.assertFalse(work.state["project"])
+        self.assertIs(work.settings_session.analysis_preferences, self.preferences)
+        self.assertEqual(studio.options.colormap, "ocean")
+        self.assertFalse(studio.cloud["previous"])
+
+    def test_project_embeds_image_mask_without_an_export(self) -> None:
+        work = self.work
+        work.analyze()
+        self.finish()
+        image = QImage(120, 60, QImage.Format.Format_RGB32)
+        image.fill(0xFF000000)
+        mask_file = self.preferences.profile / "mask.jpg"
+        self.assertTrue(image.save(str(mask_file)))
+        work.studio.chooseMask(QUrl.fromLocalFile(str(mask_file)))
+        raw = mask_file.read_bytes()
+        path = self.preferences.profile / "图形.wordkeep"
+        work.saveProject(QUrl.fromLocalFile(str(path)))
+        self.finish()
+        mask_file.unlink()
+        work.openPosts(QUrl.fromLocalFile(str(path)))
+        self.finish()
+        self.assertEqual(work.studio.options.mask.read_bytes(), raw)
+        self.assertFalse(work.studio.options.mask.is_text)
+        self.assertEqual(work.studio.options.canvas(), (120, 60))
+        self.assertFalse(work.studio.cloud["exportable"])
+        self.assertEqual(self.run_analysis.call_count, 1)
+
+    def test_invalid_project_keeps_original_posts(self) -> None:
+        posts = self.work.timeline.posts
+        path = self.preferences.profile / "invalid.wordkeep"
+        path.write_bytes(b"invalid")
+        self.work.openPosts(QUrl.fromLocalFile(str(path)))
+        self.finish("作品文件无效或版本不受支持。File is not a zip file")
+        self.assertIs(self.work.timeline.posts, posts)
+        self.assertFalse(self.work.state["project"])
 
     def test_share_excerpt_comes_from_selected_original_and_optional_date(self) -> None:
         work = self.work

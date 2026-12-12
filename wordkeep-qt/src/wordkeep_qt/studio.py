@@ -235,6 +235,39 @@ class CloudStudio(QObject):
         else:
             self._schedule_mask_preview()
 
+    def project_settings(self) -> dict:
+        mask = self.options.mask
+        settings: dict = dict(cloud=self.options.remembered(), mask=None)
+        if mask and mask.is_text:
+            settings["mask"] = self._workspace["mask"]
+            settings["text_mask"] = settings["mask"]["settings"]
+        elif mask:
+            settings["mask"] = dict(kind="file")
+        return settings
+
+    def restore(self, mask: MaskImage | None, output: WordCloudResult | None) -> None:
+        previous = self.options
+        options = CloudOptions()
+        if "cloud" in self._workspace:
+            options.restore(self._workspace["cloud"])
+        original_font = options.font
+        if previous.colormaps.get("ocean"):
+            fonts = tuple(
+                SystemFont(f["name"], Path(f["path"])) for f in previous.fonts
+            )
+            options.load_resources(fonts, previous.colormaps)
+        self.options = options
+        self._mask_version += 1
+        self.options.mask = mask
+        self.images.frames.pop("mask", None)
+        if mask and mask.is_text:
+            self.images.frames["mask"] = QImage.fromData(mask.read_bytes())
+        self._cloud_zoom = self._workspace.get("cloud_zoom", "fit")
+        self.output_spec = (
+            (options.config(), mask) if output and original_font else None
+        )
+        self.set_output(output)
+
     @Slot()
     def load_resources(self) -> None:
         mask_version = self._mask_version
@@ -244,7 +277,7 @@ class CloudStudio(QObject):
                 cached_system_fonts(self.profile, list_system_fonts),
                 colormap_samples(list_colormaps()),
                 mask_version,
-                self._restore_mask(saved),
+                self.restore_mask(saved),
             )
         )
         self.resources.signals.finished.connect(self._resources_loaded)
@@ -268,7 +301,7 @@ class CloudStudio(QObject):
             self.jobs.report_error(f"无法读取系统字体，可选择字体文件。{error}")
 
     @staticmethod
-    def _restore_mask(saved: object) -> MaskImage | None:
+    def restore_mask(saved: object) -> MaskImage | None:
         if not isinstance(saved, dict):
             return None
         try:
