@@ -128,12 +128,15 @@ class Workbench(QObject):
 
     @Property(dict, notify=changed)
     def state(self) -> dict:
+        fresh = self._current_analysis() is not None
         return dict(
             **self.jobs.state(),
             **self.timeline.state(self.review.year),
-            **result_summary(
-                self.details.analysis, self._current_analysis() is not None
-            ),
+            **result_summary(self.details.analysis, fresh),
+            staleReason=self.analysis.stale_reason()
+            if self.details.analysis and not fresh
+            else "",
+            changes=self.analysis.changes if fresh else "",
             settings=self.in_settings,
             filename=self.filename,
             fileHint=self.file_hint,
@@ -454,13 +457,18 @@ class Workbench(QObject):
                 self._set_annual(result)
                 self._post_status()
             else:
-                self.details.set_result(result, posts)
-                self.analysis.period = period
+                same = self.details.term_sources == posts
+                self.analysis.display(
+                    period, self.details.analysis if same else None, result
+                )
+                self.details.set_result(result, posts, preserve=same)
                 self.detail_index = 0
-                self._studio.set_output(None)
+                self._studio.set_output(None, keep_previous=True)
                 self.termPageChanged.emit()
                 self.termChanged.emit()
-                self.jobs.status = f"分析完成 · {len(result.terms):,} 个词"
+                self.jobs.status = (
+                    self.analysis.changes or f"分析完成 · {len(result.terms):,} 个词"
+                )
 
         # The explicit 重新分析 action must still run the model.
         if annual or self._current_analysis() is None:
@@ -595,6 +603,18 @@ class Workbench(QObject):
         self.in_settings = False
         self.changed.emit()
         self._maybe_annual()
+
+    @Slot()
+    def saveAndAnalyze(self) -> None:
+        session = self.settings_session
+        if not self.in_settings or self.job or session.section not in (1, 2):
+            return
+        session.save()
+        if session.error or session.draft != session.saved:
+            return
+        self.setResultTab(0)
+        session.navigate(-1)
+        self.analyze()
 
     def _reset_analysis_views(self) -> None:
         self.closeReader()

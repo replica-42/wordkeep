@@ -48,9 +48,38 @@ class DetailModels:
         self.collator = QCollator(QLocale("zh_CN"))
 
     def set_result(
-        self, result: AnalysisResult | None, posts: tuple[BlogPost, ...]
+        self,
+        result: AnalysisResult | None,
+        posts: tuple[BlogPost, ...],
+        *,
+        preserve: bool = False,
     ) -> None:
         self.analysis, self.term_sources = result, posts
+        if preserve:
+            page = self.terms.index
+            visible = self.terms.visible()
+            position = next(
+                (i for i, term in enumerate(visible) if term.text == self.selected),
+                None,
+            )
+            self.filter()
+            rows = self.terms.rows
+            selected = next(
+                (i for i, term in enumerate(rows) if term.text == self.selected), None
+            )
+            self.terms.turn(
+                selected // PAGE_SIZE
+                if selected is not None and position is not None
+                else page
+            )
+            if selected is None or position is None:
+                visible = self.terms.visible()
+                self.selected = (
+                    visible[min(position or 0, len(visible) - 1)].text
+                    if visible
+                    else ""
+                )
+            return
         self.query = ""
         self.selected = result.terms[0].text if result and result.terms else ""
         self.filter()

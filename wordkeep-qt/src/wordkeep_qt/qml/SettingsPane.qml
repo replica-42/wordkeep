@@ -7,6 +7,9 @@ ColumnLayout {
     id: pane
     required property var session
     required property string readingFamily
+    required property bool canAnalyze
+    readonly property bool canSaveAndAnalyze: canAnalyze && (settings.section === 1 || settings.section === 2)
+    signal saveAndAnalyze()
     readonly property var settings: session.state
     spacing: 0
 
@@ -357,9 +360,17 @@ ColumnLayout {
                 ActionButton {
                     objectName: "saveSettings"
                     enabled: pane.settings.dirty
-                    primary: true
+                    primary: !pane.canSaveAndAnalyze
                     text: pane.settings.section === 0 || pane.settings.section === 3 ? "保存设置" : "保存词表"
                     onClicked: pane.session.save()
+                }
+                ActionButton {
+                    objectName: "saveSettingsAndAnalyze"
+                    visible: pane.canSaveAndAnalyze
+                    enabled: pane.settings.dirty && !pane.settings.pending
+                    text: "保存并重新分析"
+                    primary: true
+                    onClicked: pane.saveAndAnalyze()
                 }
             }
         }

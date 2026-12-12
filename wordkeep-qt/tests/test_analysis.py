@@ -10,6 +10,7 @@ from unittest.mock import patch
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
+from wordcloud.wordcloud import FONT_PATH
 from wordkeep_backend import AnalysisResult, Post, Term
 
 from wordkeep_qt.analysis import AnalysisSession
@@ -63,6 +64,33 @@ class WorkbenchAnalysisTest(TestCase):
             QTest.qWait(10)
         self.assertIsNone(self.work.job)
         self.assertEqual(self.work.error, error)
+
+    def test_setting_save_can_reanalyze_or_leave_the_last_picture_for_comparison(
+        self,
+    ) -> None:
+        work = self.work
+        self.run_analysis.return_value = AnalysisResult(
+            (Term("walk", 2, 1, frozenset(), ()),), 2, 2
+        )
+        work.analyze()
+        self.finish()
+        work.studio.options.font = FONT_PATH
+        work.studio.options.width, work.studio.options.height = 240, 160
+        work.studio.generate()
+        self.finish()
+        self.assertTrue(work.studio.cloud["exportable"])
+        work.openSettings(2, "散步")
+        work.settings_session.save()
+        self.assertIn("停用词新增 1 个词", work.state["staleReason"])
+        self.assertTrue(work.studio.cloud["previous"])
+        self.assertFalse(work.studio.cloud["exportable"])
+        work.settings_session.edit("text", "散步\n朋友\n")
+        work.saveAndAnalyze()
+        self.finish()
+        self.assertFalse(work.in_settings)
+        self.assertEqual(self.run_analysis.call_count, 2)
+        self.assertFalse(work.state["stale"])
+        self.assertIn("/previous/", work.studio.cloud["previous"])
 
     def test_share_excerpt_comes_from_selected_original_and_optional_date(self) -> None:
         work = self.work

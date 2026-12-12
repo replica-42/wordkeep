@@ -105,6 +105,13 @@ PaneSplit {
                     return "";
                 }
             }
+            ActionButton {
+                objectName: "viewPrevious"
+                visible: !!pane.cloud.previous && pane.work.job !== "recolor"
+                text: pane.width < 500 ? "旧图" : "查看上次成图"
+                Accessible.name: "查看上次成图"
+                onClicked: previous.open()
+            }
             ComboField {
                 id: zoom
                 visible: !!pane.previewSource
@@ -515,6 +522,38 @@ PaneSplit {
         }
     }
 
+    Dialog {
+        id: previous
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(1050, parent.width - 48)
+        height: Math.min(800, parent.height - 48)
+        modal: true
+        focus: true
+        padding: 16
+        background: Rectangle { color: Theme.surface; radius: 6 }
+        contentItem: ColumnLayout {
+            RowLayout {
+                Label {
+                    Layout.fillWidth: true
+                    text: "上次成图 · 仅供对照"
+                    font.family: pane.api.readingFamily
+                    font.pixelSize: Theme.titleSize
+                    color: Theme.green
+                }
+                ActionButton { text: "关闭"; onClicked: previous.close() }
+            }
+            Image {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: 0
+                Layout.minimumWidth: 0
+                fillMode: Image.PreserveAspectFit
+                cache: false
+                source: previous.visible ? pane.cloud.previous : ""
+            }
+        }
+    }
     FileDialog {
         id: fontFile
         objectName: "fontFile"

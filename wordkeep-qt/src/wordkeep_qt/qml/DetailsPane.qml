@@ -204,7 +204,8 @@ ColumnLayout {
         visible: panel.work.stale
         padding: 8
         color: Theme.noticeInk
-        text: "词频待更新，请重新分析。"
+        text: panel.work.staleReason + "，请重新分析。"
+        wrapMode: Text.Wrap
         background: Rectangle {
             color: Theme.notice
         }

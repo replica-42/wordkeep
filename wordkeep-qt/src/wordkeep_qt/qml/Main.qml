@@ -206,7 +206,7 @@ ApplicationWindow {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: root.work.status
+                    text: root.work.status + (root.work.changes && !root.work.busy && root.work.status !== root.work.changes ? "　·　" + root.work.changes : "")
                     textFormat: Text.PlainText
                     font.pixelSize: Theme.metaSize
                     color: Theme.muted
@@ -224,6 +224,8 @@ ApplicationWindow {
         SettingsPane {
             session: root.controller.settings
             readingFamily: root.controller.readingFamily
+            canAnalyze: root.work.canAnalyze
+            onSaveAndAnalyze: root.controller.saveAndAnalyze()
         }
     }
 

@@ -68,6 +68,7 @@ class CloudStudio(QObject):
         self.output: WordCloudResult | None = None
         self.output_spec: tuple[WordCloudConfig, MaskImage | None] | None = None
         self.image_version = 0
+        self.previous_version = 0
         self._text_request = 0
         self._mask_version = 0
         self._mask_preview = MaskCloudPreview()
@@ -153,6 +154,7 @@ class CloudStudio(QObject):
             imageHeight=output.height if output else 0,
             wordCount=len(output.rendered_words) if output else 0,
             hasOutput=self.output is not None,
+            previous=self.previous_image,
             recoloring=self.jobs.job_kind == "recolor",
             stale=bool(output) and not fresh,
             ready=has_terms and bool(options.font),
@@ -163,6 +165,14 @@ class CloudStudio(QObject):
                 else ""
             ),
         )
+
+    @property
+    def previous_image(self) -> str:
+        if self.output is not None and not self._cloud_fresh():
+            return f"image://wordkeep/cloud/{self.image_version}"
+        if self.output is None and "previous" in self.images.frames:
+            return f"image://wordkeep/previous/{self.previous_version}"
+        return ""
 
     def _sample_spec(self) -> tuple[int, str, str] | None:
         if self.options.mask is None or self._preview_output() is not None:
@@ -522,7 +532,14 @@ class CloudStudio(QObject):
 
         self.jobs.start("generate", "正在生成词云…", render, done)
 
-    def set_output(self, output: WordCloudResult | None) -> None:
+    def set_output(
+        self, output: WordCloudResult | None, *, keep_previous: bool = False
+    ) -> None:
+        if keep_previous and "cloud" in self.images.frames:
+            self.previous_version += 1
+            self.images.frames["previous"] = self.images.frames["cloud"]
+        elif not keep_previous:
+            self.images.frames.pop("previous", None)
         self.output = output
         self.image_version += 1
         if output is None:

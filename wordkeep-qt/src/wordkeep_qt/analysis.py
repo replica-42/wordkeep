@@ -30,12 +30,15 @@ class AnalysisSession:
 
     def __init__(self) -> None:
         self.inputs: AnalysisInputs | None = None
+        self.display_inputs: AnalysisInputs | None = None
+        self.changes = ""
         self.period: AnalysisRange | None = None
         self._results: OrderedDict[tuple[Post, ...], AnalysisResult] = OrderedDict()
 
     def reset(self, inputs: AnalysisInputs | None = None) -> None:
         self.inputs = inputs
         self.period = None
+        self.changes = ""
         self.clear_cache()
 
     def clear_cache(self) -> None:
@@ -51,6 +54,50 @@ class AnalysisSession:
         self, period: AnalysisRange | None, result: AnalysisResult | None
     ) -> bool:
         return period is not None and result is not None and self.period == period
+
+    def stale_reason(self) -> str:
+        before, after = self.display_inputs, self.inputs
+        if not after:
+            return "分析设置或词表读取失败"
+        if not before or before == after:
+            return "分析时段已改变" if self.period else "分析设置已更新"
+        changes = []
+        for name, old, new in (
+            ("停用词", before.stopwords, after.stopwords),
+            ("个人词典", before.dictionary, after.dictionary),
+        ):
+            if new - old:
+                changes.append(f"{name}新增 {len(new - old)} 个词")
+            if old - new:
+                changes.append(f"{name}移除 {len(old - new)} 个词")
+        return "，".join(changes) or "分析设置已更新"
+
+    def display(
+        self,
+        period: AnalysisRange | None,
+        previous: AnalysisResult | None,
+        result: AnalysisResult,
+    ) -> None:
+        self.period = period
+        self.display_inputs = self.inputs
+        self.changes = ""
+        if previous is None:
+            return
+        old, new = previous.frequencies, result.frequencies
+        added, removed = new.keys() - old.keys(), old.keys() - new.keys()
+        parts = []
+        if removed:
+            parts.append(
+                f"已排除「{next(iter(removed))}」"
+                if len(removed) == 1
+                else f"已排除 {len(removed)} 个词"
+            )
+        if added:
+            parts.append(f"新增 {len(added)} 个词")
+        if changes := sum(old[w] != new[w] for w in old.keys() & new.keys()):
+            parts.append(f"{changes} 个词次数变化")
+        parts.append(f"{len(old):,} → {len(new):,} 个词" if parts else "词频无变化")
+        self.changes = " · ".join(parts)
 
     def lookup(self, entries: tuple[Post, ...]) -> AnalysisResult | None:
         # The year and a date filter can cover the same posts with different
