@@ -295,12 +295,12 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+Shift+Return"
-        enabled: !root.work.busy && !root.work.settings && !shareCard.opened && !textMask.opened && root.controller.cloud.ready
-        onActivated: root.controller.generate()
+        enabled: !root.work.busy && !root.work.settings && !shareCard.opened && !textMask.opened && root.controller.studio.cloud.ready
+        onActivated: root.controller.studio.generate()
     }
     Shortcut {
         sequence: "Ctrl+Shift+S"
-        enabled: !root.work.settings && !shareCard.opened && !textMask.opened && root.controller.cloud.exportable
+        enabled: !root.work.settings && !shareCard.opened && !textMask.opened && root.controller.studio.cloud.exportable
         onActivated: cloud.exportCloud()
     }
     Shortcut {

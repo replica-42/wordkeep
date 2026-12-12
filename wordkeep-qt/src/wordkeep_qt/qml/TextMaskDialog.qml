@@ -5,7 +5,8 @@ import QtQuick.Layouts
 Dialog {
     id: dialog
     required property var api
-    readonly property var preview: api.textMask
+    readonly property var studio: api.studio
+    readonly property var preview: studio.textMask
     readonly property bool busy: api.state.busy
     modal: true
     focus: true
@@ -24,8 +25,8 @@ Dialog {
     }
 
     function showMask() {
-        const saved = api.textMaskDefaults();
-        api.clearTextMaskPreview();
+        const saved = studio.textMaskDefaults();
+        studio.clearTextMaskPreview();
         textInput.text = saved.text;
         widthInput.text = String(saved.width);
         heightInput.text = String(saved.height);
@@ -33,24 +34,24 @@ Dialog {
         boldInput.checked = saved.bold;
         italicInput.checked = saved.italic;
         const selected = fontInput.indexOfValue(saved.font_path);
-        const fallback = fontInput.indexOfValue(api.cloud.font);
+        const fallback = fontInput.indexOfValue(studio.cloud.font);
         const index = selected >= 0 ? selected : fallback;
         fontInput.currentIndex = index >= 0 ? index : (fontInput.count > 0 ? 0 : -1);
         open();
         textInput.forceActiveFocus();
     }
     function edited() {
-        api.clearTextMaskPreview();
+        studio.clearTextMaskPreview();
         if (opened && widthInput.acceptableInput && heightInput.acceptableInput
                 && (sizeInput.text === "" || sizeInput.acceptableInput))
-            api.rememberTextMask(textInput.text, fontInput.currentValue || "",
+            studio.rememberTextMask(textInput.text, fontInput.currentValue || "",
                                  Number(widthInput.text), Number(heightInput.text), Number(sizeInput.text),
                                  boldInput.checked, italicInput.checked);
     }
-    onClosed: api.clearTextMaskPreview()
+    onClosed: studio.clearTextMaskPreview()
 
     Connections {
-        target: dialog.api
+        target: dialog.studio
         function onTextMaskChanged() {
             if (dialog.preview.image && sizeInput.text !== "")
                 sizeInput.text = String(dialog.preview.fontSize);
@@ -97,7 +98,7 @@ Dialog {
             Layout.fillWidth: true
             enabled: !dialog.busy
             Accessible.name: "蒙版字体"
-            model: dialog.api.cloud.fonts
+            model: dialog.studio.cloud.fonts
             textRole: "name"
             valueRole: "path"
             onActivated: dialog.edited()
@@ -218,7 +219,7 @@ Dialog {
                 enabled: !dialog.busy && !!textInput.text.trim() && !!fontInput.currentValue
                          && widthInput.acceptableInput && heightInput.acceptableInput
                          && (sizeInput.text === "" || sizeInput.acceptableInput)
-                onClicked: dialog.api.previewTextMask(textInput.text, fontInput.currentValue,
+                onClicked: dialog.studio.previewTextMask(textInput.text, fontInput.currentValue,
                                                        Number(widthInput.text), Number(heightInput.text),
                                                        Number(sizeInput.text), boldInput.checked, italicInput.checked)
             }
@@ -228,7 +229,7 @@ Dialog {
                 text: "应用蒙版"
                 enabled: !dialog.busy && !!dialog.preview.image
                 onClicked: {
-                    if (dialog.api.applyTextMask())
+                    if (dialog.studio.applyTextMask())
                         dialog.close();
                 }
             }

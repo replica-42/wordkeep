@@ -125,7 +125,7 @@ class QmlTest(TestCase):
     def test_dropdown_placement_and_multiletter_search(self) -> None:
         with TemporaryDirectory() as directory:
             with self.open_window(Preferences(Path(directory))) as (workbench, window):
-                workbench.options.colormaps = {
+                workbench.studio.options.colormaps = {
                     name: []
                     for name in (
                         "ocean",
@@ -142,7 +142,7 @@ class QmlTest(TestCase):
                         "magma",
                     )
                 }
-                workbench.cloudChanged.emit()
+                workbench.studio.cloudChanged.emit()
 
                 def evaluate(item: QObject, script: str):
                     expression = QQmlExpression(
@@ -180,7 +180,7 @@ class QmlTest(TestCase):
                     evaluate(picker, "textAt(highlightedIndex)"), "viridis"
                 )
                 self.assertEqual(picker.property("displayText"), "vir")
-                self.assertEqual(workbench.options.colormap, "ocean")
+                self.assertEqual(workbench.studio.options.colormap, "ocean")
                 evaluate(picker, "popup.close()")
                 self.app.processEvents()
                 self.assertEqual(picker.property("searchText"), "")
@@ -190,18 +190,18 @@ class QmlTest(TestCase):
         with TemporaryDirectory() as directory:
             with self.open_window(Preferences(Path(directory))) as (workbench, window):
                 with (
-                    patch("wordkeep_qt.controller.list_system_fonts", return_value=()),
+                    patch("wordkeep_qt.studio.list_system_fonts", return_value=()),
                     patch(
-                        "wordkeep_qt.controller.list_colormaps",
+                        "wordkeep_qt.studio.list_colormaps",
                         return_value=("ocean", "viridis"),
                     ),
                 ):
                     workbench.load_resources()
                     deadline = monotonic() + 5
-                    while workbench.resources and monotonic() < deadline:
+                    while workbench.studio.resources and monotonic() < deadline:
                         self.app.processEvents()
                         sleep(0.01)
-                self.assertIsNone(workbench.resources)
+                self.assertIsNone(workbench.studio.resources)
                 palette = window.findChild(QObject, "cloudPalette")
                 strip = window.findChild(QObject, "selectedCloudPalette")
 
@@ -220,10 +220,12 @@ class QmlTest(TestCase):
                 )
                 action.evaluate()
                 self.assertFalse(action.hasError())
-                self.assertEqual(workbench.options.colormap, "viridis")
-                self.assertEqual(strip_colors(), workbench.options.colormaps["viridis"])
+                self.assertEqual(workbench.studio.options.colormap, "viridis")
+                self.assertEqual(
+                    strip_colors(), workbench.studio.options.colormaps["viridis"]
+                )
                 self.assertNotEqual(strip_colors(), ocean)
-                self.assertIsNone(workbench.output)
+                self.assertIsNone(workbench.studio.output)
 
     def test_image_mask_preview_replaces_an_old_cloud_until_generation(self) -> None:
         with TemporaryDirectory() as directory:
@@ -239,30 +241,30 @@ class QmlTest(TestCase):
                     Path(matplotlib.origin).parent
                     / "mpl-data/fonts/ttf/DejaVuSans-Bold.ttf"
                 )
-                workbench.options.font = str(font)
+                workbench.studio.options.font = str(font)
                 workbench.details.analysis = AnalysisResult(
                     (Term("i", 5, 1, frozenset(), ()),), 1, 1
                 )
                 workbench.setDates("2026-01-01", "2026-12-31")
-                workbench.analysis_period = workbench.period
-                workbench.output_spec = (workbench.options.config(), None)
-                workbench._set_output(WordCloudResult(raw, 40, 30, ("old",)))
+                workbench.analysis.period = workbench.timeline.period
+                workbench.studio.output_spec = (workbench.studio.options.config(), None)
+                workbench.studio.set_output(WordCloudResult(raw, 40, 30, ("old",)))
 
                 def wait_for_preview() -> str:
                     deadline = monotonic() + 5
-                    while workbench._mask_preview_job and monotonic() < deadline:
+                    while workbench.studio._mask_preview_job and monotonic() < deadline:
                         self.app.processEvents()
                         sleep(0.01)
-                    self.assertIsNone(workbench._mask_preview_job)
-                    return workbench.cloud["maskPreview"]
+                    self.assertIsNone(workbench.studio._mask_preview_job)
+                    return workbench.studio.cloud["maskPreview"]
 
                 with patch.object(
-                    workbench._mask_preview, "render", return_value=raw
+                    workbench.studio._mask_preview, "render", return_value=raw
                 ) as render:
-                    workbench.chooseMask(QUrl.fromLocalFile(str(mask)))
+                    workbench.studio.chooseMask(QUrl.fromLocalFile(str(mask)))
                     first = wait_for_preview()
                     self.assertTrue(first.startswith("image://wordkeep/mask-preview/"))
-                    workbench.setCloud("colormap", "viridis")
+                    workbench.studio.setCloud("colormap", "viridis")
                     changed = wait_for_preview()
                     self.assertNotEqual(first, changed)
                     self.assertEqual(
@@ -271,9 +273,9 @@ class QmlTest(TestCase):
                     )
                     canvas = window.findChild(QObject, "cloudPreview")
                     self.assertEqual(canvas.property("source").toString(), changed)
-                    self.assertFalse(workbench.cloud["exportable"])
-                    self.assertEqual(workbench.options.mask.read_bytes(), raw)
-                    workbench.generate()
+                    self.assertFalse(workbench.studio.cloud["exportable"])
+                    self.assertEqual(workbench.studio.options.mask.read_bytes(), raw)
+                    workbench.studio.generate()
                     self.assertTrue(canvas.property("source").isEmpty())
                     progress = window.findChild(QObject, "cloudGenerationProgress")
                     self.assertTrue(progress.property("visible"))
@@ -287,7 +289,7 @@ class QmlTest(TestCase):
                         .toString()
                         .startswith("image://wordkeep/cloud/")
                     )
-                    self.assertTrue(workbench.cloud["exportable"])
+                    self.assertTrue(workbench.studio.cloud["exportable"])
                     self.assertFalse(progress.property("visible"))
 
     def test_text_mask_preview_applies_png_from_memory(self) -> None:
@@ -299,8 +301,8 @@ class QmlTest(TestCase):
                     Path(matplotlib.origin).parent
                     / "mpl-data/fonts/ttf/DejaVuSans-Bold.ttf"
                 )
-                workbench.options.add_font("DejaVu Sans Bold", font)
-                workbench.cloudChanged.emit()
+                workbench.studio.options.add_font("DejaVu Sans Bold", font)
+                workbench.studio.cloudChanged.emit()
 
                 def click(name: str) -> None:
                     button = window.findChild(QObject, name)
@@ -327,9 +329,9 @@ class QmlTest(TestCase):
                     self.app.processEvents()
                     sleep(0.01)
                 self.assertIsNone(workbench.job)
-                self.assertFalse(workbench.textMask["error"])
-                self.assertEqual(workbench.textMask["fontSize"], 32)
-                self.assertGreater(workbench.textMask["maxFontSize"], 32)
+                self.assertFalse(workbench.studio.textMask["error"])
+                self.assertEqual(workbench.studio.textMask["fontSize"], 32)
+                self.assertGreater(workbench.studio.textMask["maxFontSize"], 32)
                 self.assertEqual(workbench.images.frames["text-mask"].width(), 420)
                 self.assertEqual(workbench.images.frames["text-mask"].height(), 380)
                 item = window.findChild(QObject, "textMaskImage")
@@ -337,16 +339,18 @@ class QmlTest(TestCase):
                     QQmlEngine.contextForObject(item), item, "status === Image.Ready"
                 )
                 self.assertTrue(ready.evaluate()[0])
-                self.assertIsNone(workbench.options.mask)
-                workbench.options.font = str(font)
+                self.assertIsNone(workbench.studio.options.mask)
+                workbench.studio.options.font = str(font)
                 workbench.details.analysis = AnalysisResult(
                     (Term("i", 5, 1, frozenset(), ()),), 1, 1
                 )
                 workbench.setDates("2026-01-01", "2026-12-31")
-                workbench.analysis_period = workbench.period
-                old_png = workbench._text_mask.png
-                workbench.output_spec = (workbench.options.config(), None)
-                workbench._set_output(WordCloudResult(old_png, 420, 380, ("old",)))
+                workbench.analysis.period = workbench.timeline.period
+                old_png = workbench.studio._text_mask.png
+                workbench.studio.output_spec = (workbench.studio.options.config(), None)
+                workbench.studio.set_output(
+                    WordCloudResult(old_png, 420, 380, ("old",))
+                )
                 canvas = window.findChild(QObject, "cloudPreview")
                 self.assertTrue(
                     canvas.property("source")
@@ -354,17 +358,17 @@ class QmlTest(TestCase):
                     .startswith("image://wordkeep/cloud/")
                 )
                 with patch.object(
-                    workbench._mask_preview, "render", return_value=old_png
+                    workbench.studio._mask_preview, "render", return_value=old_png
                 ) as preview:
                     click("applyTextMask")
-                    self.assertFalse(workbench.cloud["image"])
+                    self.assertFalse(workbench.studio.cloud["image"])
                     deadline = monotonic() + 5
-                    while workbench._mask_preview_job and monotonic() < deadline:
+                    while workbench.studio._mask_preview_job and monotonic() < deadline:
                         self.app.processEvents()
                         sleep(0.01)
-                    self.assertIsNone(workbench._mask_preview_job)
+                    self.assertIsNone(workbench.studio._mask_preview_job)
                     preview.assert_called_once()
-                self.assertEqual(workbench.options.canvas(), (420, 380))
+                self.assertEqual(workbench.studio.options.canvas(), (420, 380))
                 self.assertEqual(
                     window.findChild(QObject, "chooseMaskImage").property("text"),
                     "选择图片…",
@@ -375,7 +379,7 @@ class QmlTest(TestCase):
                 )
                 settings = workbench.workspace_store.read()["mask"]["settings"]
                 self.assertTrue(settings["bold"] and settings["italic"])
-                png = workbench.options.mask.read_bytes()
+                png = workbench.studio.options.mask.read_bytes()
                 self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
                 self.assertTrue(
                     canvas.property("source")
@@ -397,7 +401,7 @@ class QmlTest(TestCase):
                 )
                 preview_title = window.findChild(QObject, "cloudPreviewTitle")
                 self.assertEqual(preview_title.property("text"), "配色示例")
-                workbench.generate()
+                workbench.studio.generate()
                 self.assertEqual(preview_title.property("text"), "正在生成词云")
                 self.assertTrue(canvas.property("source").isEmpty())
                 self.assertTrue(generation_progress.property("visible"))
@@ -422,7 +426,7 @@ class QmlTest(TestCase):
                 self.assertTrue(whole.hasAlphaChannel())
                 self.assertEqual(whole.pixelColor(0, 0).alpha(), 0)
                 zip_path = profile / "按字.zip"
-                workbench.exportGlyphZip(QUrl.fromLocalFile(str(zip_path)))
+                workbench.studio.exportGlyphZip(QUrl.fromLocalFile(str(zip_path)))
                 deadline = monotonic() + 5
                 while workbench.job and monotonic() < deadline:
                     self.app.processEvents()
@@ -439,28 +443,32 @@ class QmlTest(TestCase):
                     for name in archive.namelist():
                         piece = QImage.fromData(archive.read(name), "PNG")
                         self.assertTrue(piece.hasAlphaChannel())
-                self.assertEqual(png_path.read_bytes(), workbench.output.png)
-                workbench._set_output(None)
-                workbench.removeMask()
+                self.assertEqual(png_path.read_bytes(), workbench.studio.output.png)
+                workbench.studio.set_output(None)
+                workbench.studio.removeMask()
                 self.assertTrue(canvas.property("source").isEmpty())
                 self.assertNotIn("mask", workbench.images.frames)
 
                 file = profile / "导入 蒙版.png"
                 file.write_bytes(png)
-                workbench.chooseMask(QUrl.fromLocalFile(str(file)))
+                workbench.studio.chooseMask(QUrl.fromLocalFile(str(file)))
                 deadline = monotonic() + 5
-                while workbench._mask_preview_job and monotonic() < deadline:
+                while workbench.studio._mask_preview_job and monotonic() < deadline:
                     self.app.processEvents()
                     sleep(0.01)
                 self.app.processEvents()
-                self.assertEqual(workbench.options.config().background_color, "white")
+                self.assertEqual(
+                    workbench.studio.options.config().background_color, "white"
+                )
                 self.assertEqual(Path(canvas.property("source").toLocalFile()), file)
                 self.assertTrue(canvas_ready.evaluate()[0])
-                workbench.output_spec = (
-                    workbench.options.config(),
-                    workbench.options.mask,
+                workbench.studio.output_spec = (
+                    workbench.studio.options.config(),
+                    workbench.studio.options.mask,
                 )
-                workbench._set_output(WordCloudResult(png, 420, 380, ("WORDKEEP",)))
+                workbench.studio.set_output(
+                    WordCloudResult(png, 420, 380, ("WORDKEEP",))
+                )
                 self.assertTrue(
                     canvas.property("source")
                     .toString()
@@ -485,33 +493,35 @@ class QmlTest(TestCase):
 
             def wait_for_workbench(workbench):
                 deadline = monotonic() + 5
-                while (workbench.job or workbench.resources) and monotonic() < deadline:
+                while (
+                    workbench.job or workbench.studio.resources
+                ) and monotonic() < deadline:
                     self.app.processEvents()
                     sleep(0.01)
                 self.assertIsNone(workbench.job)
-                self.assertIsNone(workbench.resources)
+                self.assertIsNone(workbench.studio.resources)
 
             with self.open_window(preferences) as (workbench, _):
-                workbench.chooseFont(QUrl.fromLocalFile(str(font)))
-                workbench.setCloud("width", 730)
-                workbench.setCloud("height", 460)
-                workbench.setCloud("words", 25)
-                workbench.setCloud("scale", 1.5)
-                workbench.setCloud("colormap", "viridis")
-                workbench.setCloudZoom("50")
+                workbench.studio.chooseFont(QUrl.fromLocalFile(str(font)))
+                workbench.studio.setCloud("width", 730)
+                workbench.studio.setCloud("height", 460)
+                workbench.studio.setCloud("words", 25)
+                workbench.studio.setCloud("scale", 1.5)
+                workbench.studio.setCloud("colormap", "viridis")
+                workbench.studio.setCloudZoom("50")
                 workbench.setDates("2020-01-02", "2020-01-02")
-                workbench.previewTextMask(
+                workbench.studio.previewTextMask(
                     "WORDKEEP", str(font), 420, 380, 32, True, False
                 )
                 wait_for_workbench(workbench)
-                self.assertTrue(workbench.applyTextMask())
-                workbench.rememberTextMask(
+                self.assertTrue(workbench.studio.applyTextMask())
+                workbench.studio.rememberTextMask(
                     "未应用的草稿", str(font), 440, 300, 18, False, True
                 )
 
             with self.open_window(Preferences(root / "profile")) as (restored, _):
                 self.assertEqual(
-                    restored.options.remembered(),
+                    restored.studio.options.remembered(),
                     {
                         "font_path": str(font),
                         "width": 730,
@@ -521,9 +531,9 @@ class QmlTest(TestCase):
                         "colormap": "viridis",
                     },
                 )
-                self.assertEqual(restored.cloud["zoom"], "50")
+                self.assertEqual(restored.studio.cloud["zoom"], "50")
                 self.assertEqual(
-                    restored.textMaskDefaults(),
+                    restored.studio.textMaskDefaults(),
                     {
                         "text": "未应用的草稿",
                         "font_path": str(font),
@@ -535,21 +545,23 @@ class QmlTest(TestCase):
                     },
                 )
                 with (
-                    patch("wordkeep_qt.controller.list_system_fonts", return_value=()),
+                    patch("wordkeep_qt.studio.list_system_fonts", return_value=()),
                     patch(
-                        "wordkeep_qt.controller.list_colormaps",
+                        "wordkeep_qt.studio.list_colormaps",
                         return_value=("ocean", "viridis"),
                     ),
                 ):
                     restored.load_resources()
                     wait_for_workbench(restored)
-                self.assertEqual(restored.options.canvas(), (420, 380))
+                self.assertEqual(restored.studio.options.canvas(), (420, 380))
                 self.assertIn("mask", restored.images.frames)
                 restored.openPosts(QUrl.fromLocalFile(str(posts)))
                 wait_for_workbench(restored)
-                self.assertEqual(restored.start, "2020-01-02")
-                self.assertEqual(restored.end, "2020-01-02")
-                self.assertEqual([post.post.id for post in restored.visible], ["2"])
+                self.assertEqual(restored.timeline.start, "2020-01-02")
+                self.assertEqual(restored.timeline.end, "2020-01-02")
+                self.assertEqual(
+                    [post.post.id for post in restored.timeline.visible], ["2"]
+                )
                 self.assertFalse(tuple(preferences.profile.rglob("*.png")))
 
     def test_invalid_dates_cannot_reactivate_exports_after_word_list_change(
@@ -566,7 +578,7 @@ class QmlTest(TestCase):
             with self.open_window(Preferences(root / "profile")) as (workbench, window):
                 workbench.openPosts(QUrl.fromLocalFile(str(path)))
                 self.finish_job(workbench)
-                workbench.options.font = str(font / "DejaVuSans-Bold.ttf")
+                workbench.studio.options.font = str(font / "DejaVuSans-Bold.ttf")
                 term = Term("coffee", 1, 1, frozenset(), ())
                 with patch.object(
                     workbench.backend,
@@ -575,12 +587,14 @@ class QmlTest(TestCase):
                 ):
                     workbench.analyze()
                     self.finish_job(workbench)
-                workbench.previewTextMask("W", workbench.options.font, 400, 300, 0)
+                workbench.studio.previewTextMask(
+                    "W", workbench.studio.options.font, 400, 300, 0
+                )
                 self.finish_job(workbench)
-                self.assertTrue(workbench.applyTextMask())
-                workbench.generate()
+                self.assertTrue(workbench.studio.applyTextMask())
+                workbench.studio.generate()
                 self.finish_job(workbench)
-                self.assertTrue(workbench.cloud["exportable"])
+                self.assertTrue(workbench.studio.cloud["exportable"])
                 self.assertTrue(
                     window.findChild(QObject, "exportGlyphZip").property("enabled")
                 )
@@ -588,7 +602,8 @@ class QmlTest(TestCase):
                 workbench.openSettings(2, "coffee")
                 workbench.settings.save()
                 workbench.settings.navigate(-1)
-                self.assertFalse(workbench.cloud["exportable"])
+                self.assertTrue(workbench.termDetail["stopwords"])
+                self.assertFalse(workbench.studio.cloud["exportable"])
                 workbench.setDates("2026-03-01", "")
                 self.assertTrue(workbench.state["invalid"])
                 self.assertTrue(workbench.state["stale"])
@@ -600,12 +615,30 @@ class QmlTest(TestCase):
                 self.assertFalse(
                     workbench.exportPng(QUrl.fromLocalFile(str(png)), False)
                 )
-                workbench.exportGlyphZip(QUrl.fromLocalFile(str(archive)))
+                workbench.studio.exportGlyphZip(QUrl.fromLocalFile(str(archive)))
                 self.assertIsNone(workbench.job)
                 self.assertFalse(png.exists() or archive.exists())
                 workbench.setDates("2026-03-01", "2026-03-01")
                 self.assertTrue(workbench.state["stale"])
-                self.assertFalse(workbench.cloud["exportable"])
+                self.assertFalse(workbench.studio.cloud["exportable"])
+
+    def test_export_annual_card_uses_the_current_preview(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "posts.jsonl"
+            path.write_text(
+                '{"id":"1","created_at":"2026-03-04T08:15","text":"朋友"}\n',
+                encoding="utf-8",
+            )
+            with self.open_window(Preferences(root / "profile")) as (workbench, _):
+                workbench.openPosts(QUrl.fromLocalFile(str(path)))
+                self.finish_job(workbench)
+                output = QUrl.fromLocalFile(str(root / "annual"))
+                self.assertFalse(workbench.exportPng(output, True))
+                workbench.openShare()
+                self.assertTrue(workbench.exportPng(output, True))
+                image = QImage(str(root / "annual.png"))
+                self.assertEqual((image.width(), image.height()), (900, 1350))
 
     def test_analyze_selected_period_and_toggle_back_to_review_year(self) -> None:
         with TemporaryDirectory() as directory:
@@ -623,7 +656,7 @@ class QmlTest(TestCase):
                 workbench.openPosts(QUrl.fromLocalFile(str(path)))
                 self.finish_job(workbench)
                 workbench.setAnalysisYear("2023")
-                workbench.options.font = "test.ttf"
+                workbench.studio.options.font = "test.ttf"
                 active = window.findChild(QObject, "activeFilter")
                 term = Term("散步", 1, 1, frozenset(), ())
 
@@ -635,7 +668,7 @@ class QmlTest(TestCase):
                 ) as run:
                     workbench.setResultTab(1)
                     self.finish_job(workbench)
-                    self.assertEqual(workbench.annual_result.post_count, 4)
+                    self.assertEqual(workbench.review.result.post_count, 4)
                     for kind, key, ids in (
                         ("month", "3", ["4", "3"]),
                         ("day", "2024-02-29", ["2"]),
@@ -644,14 +677,14 @@ class QmlTest(TestCase):
                         with self.subTest(kind=kind):
                             workbench.selectPeriod(kind, key)
                             self.assertEqual(workbench.postPage["count"], len(ids))
-                            self.assertFalse(workbench.cloud["ready"])
+                            self.assertFalse(workbench.studio.cloud["ready"])
                             workbench.analyze()
                             self.finish_job(workbench)
                             self.assertEqual([p.id for p in run.call_args.args[1]], ids)
                             self.assertEqual(workbench.state["detailIndex"], 0)
                             self.assertTrue(active.property("visible"))
                             workbench.setResultTab(0)
-                            self.assertTrue(workbench.cloud["ready"])
+                            self.assertTrue(workbench.studio.cloud["ready"])
                             self.assertEqual(workbench.postPage["count"], len(ids))
                             workbench.setResultTab(1)
                             workbench.selectPeriod(kind, key)
@@ -667,8 +700,8 @@ class QmlTest(TestCase):
                             )
 
                     workbench.selectPeriod("month", "3")
-                    self.assertEqual(workbench.start, "2024-03-01")
-                    self.assertEqual(workbench.end, "2024-03-31")
+                    self.assertEqual(workbench.timeline.start, "2024-03-01")
+                    self.assertEqual(workbench.timeline.end, "2024-03-31")
                     workbench.clearSelection()
                     self.assertEqual(workbench.postPage["count"], 4)
                     workbench.selectPeriod("month", "3")
@@ -692,8 +725,8 @@ class QmlTest(TestCase):
                 title = window.findChild(QObject, "cloudPreviewTitle")
                 summary = window.findChild(QObject, "analysisSummary")
                 self.assertEqual(title.property("text"), "示例词云")
-                self.assertFalse(workbench.posts)
-                self.assertFalse(workbench.cloud["exportable"])
+                self.assertFalse(workbench.timeline.posts)
+                self.assertFalse(workbench.studio.cloud["exportable"])
                 url = QUrl.fromLocalFile(str(path))
                 self.assertFalse(workbench.dropPosts([url, url]))
                 self.assertFalse(
@@ -808,8 +841,8 @@ class QmlTest(TestCase):
 
                 analysis = choose("analysisYear", 0)
                 self.assertEqual(analysis.property("displayText"), "2025 年")
-                self.assertEqual(workbench.start, "2025-01-01")
-                self.assertEqual(workbench.end, "2025-12-31")
+                self.assertEqual(workbench.timeline.start, "2025-01-01")
+                self.assertEqual(workbench.timeline.end, "2025-12-31")
                 workbench.setDates("2025-01-03", "2025-12-31")
                 self.assertEqual(analysis.property("displayText"), "按年筛选")
 
@@ -825,8 +858,8 @@ class QmlTest(TestCase):
                     )
                 self.assertEqual(review.property("displayText"), "2023 年")
                 self.assertEqual(workbench.annual["year"], 2023)
-                self.assertEqual(workbench.start, "2025-01-03")
-                self.assertEqual(workbench.end, "2025-12-31")
+                self.assertEqual(workbench.timeline.start, "2025-01-03")
+                self.assertEqual(workbench.timeline.end, "2025-12-31")
                 self.assertEqual(
                     workbench.workspace_store.read()["review_year"], "2023"
                 )

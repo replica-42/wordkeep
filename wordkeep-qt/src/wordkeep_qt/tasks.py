@@ -1,9 +1,10 @@
 """Run backend work off the GUI thread."""
 
 from collections.abc import Callable
+from concurrent.futures import CancelledError
 from threading import Event
 
-from PySide6.QtCore import QObject, QRunnable, Signal
+from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal, Slot
 from wordkeep_backend.core.analysis import AnalysisProgressCallback
 from wordkeep_backend.core.inference import check_cancelled
 
@@ -31,3 +32,107 @@ class Job(QRunnable):
             self.signals.finished.emit(None, error)
         else:
             self.signals.finished.emit(result, None)
+
+
+class TaskRunner(QObject):
+    """One foreground task, with a shared pool for independent preview work."""
+
+    changed = Signal()
+    finished = Signal()
+    stopped = Signal()
+    restoreStatus = Signal()
+
+    def __init__(self, parent: QObject) -> None:
+        super().__init__(parent)
+        self.pool = QThreadPool(self)
+        self.pool.setMaxThreadCount(2)
+        self.job: Job | None = None
+        self.completed: Callable | None = None
+        self.job_kind = ""
+        self.analysis_progress = -1.0
+        self.closing = False
+        self.status = self.error = ""
+
+    def report_error(self, message: str) -> None:
+        self.error = message
+        self.changed.emit()
+
+    def state(self) -> dict:
+        return dict(
+            busy=self.job is not None or self.closing,
+            job=self.job_kind,
+            analysisProgress=self.analysis_progress,
+            status=self.status,
+            error=self.error,
+            cancellable=bool(
+                self.job
+                and not self.job.cancelled.is_set()
+                and self.job_kind in ("analyze", "annual", "generate")
+            ),
+        )
+
+    def start[T](
+        self,
+        kind: str,
+        status: str,
+        action: Callable[[Event, AnalysisProgressCallback], T],
+        done: Callable[[T], None],
+    ) -> None:
+        if self.job or self.closing:
+            return
+        self.error = ""
+        self.job_kind, self.status, self.completed = kind, status, done
+        self.job = Job(action)
+        self.job.signals.progress.connect(
+            self._analysis_progress, Qt.ConnectionType.QueuedConnection
+        )
+        self.job.signals.finished.connect(
+            self._finish, Qt.ConnectionType.QueuedConnection
+        )
+        self.changed.emit()
+        self.pool.start(self.job)
+
+    @Slot(int, int)
+    def _analysis_progress(self, completed: int, total: int) -> None:
+        if self.job is None or self.job.cancelled.is_set():
+            return
+        self.analysis_progress = completed / total
+        if completed == total:
+            self.status = "分词完成，正在整理结果…"
+        else:
+            percent = completed * 100 // total
+            self.status = f"正在分词 · 已处理 {completed:,} / {total:,} 句 · {percent}%"
+        self.changed.emit()
+
+    @Slot(object, object)
+    def _finish(self, result: object, error: Exception | None) -> None:
+        assert self.job is not None and self.completed is not None
+        cancelled = self.job.cancelled.is_set() or isinstance(error, CancelledError)
+        done = self.completed
+        self.job = self.completed = None
+        self.job_kind = ""
+        self.analysis_progress = -1.0
+        if self.closing:
+            self.stopped.emit()
+            return
+        try:
+            if cancelled:
+                self.status = "已取消，已完成的结果仍保留。"
+            elif error:
+                self.restoreStatus.emit()
+                self.error = str(error)
+            else:
+                done(result)
+        except (OSError, ValueError) as failure:
+            self.error = str(failure)
+            self.restoreStatus.emit()
+        self.changed.emit()
+        QTimer.singleShot(0, self, self.finished.emit)
+
+    @Slot()
+    def cancel(self) -> None:
+        if self.job is not None:
+            self.job.cancelled.set()
+            self.analysis_progress = -1.0
+            self.status = "正在取消，等待当前操作结束…"
+            self.changed.emit()

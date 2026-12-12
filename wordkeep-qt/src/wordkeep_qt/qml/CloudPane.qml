@@ -5,8 +5,9 @@ import QtQuick.Layouts
 
 PaneSplit {
     id: pane
+    readonly property var studio: api.studio
     readonly property var work: api.state
-    readonly property var cloud: api.cloud
+    readonly property var cloud: studio.cloud
     readonly property bool generating: work.job === "generate"
     readonly property bool example: !cloud.image && !cloud.mask && !work.analyzed && !generating
     readonly property bool summarized: work.analyzed && !work.stale && work.hasTerms
@@ -112,7 +113,7 @@ PaneSplit {
                 currentIndex: values.indexOf(pane.cloud.zoom)
                 Accessible.name: "预览缩放"
                 onActivated: {
-                    pane.api.setCloudZoom(values[currentIndex]);
+                    pane.studio.setCloudZoom(values[currentIndex]);
                     stage.contentX = 0;
                     stage.contentY = 0;
                 }
@@ -268,7 +269,7 @@ PaneSplit {
                             currentIndex: indexOfValue(pane.cloud.font)
                             restingText: currentIndex < 0 ? "选择系统字体" : currentText
                             Accessible.name: "字体"
-                            onActivated: pane.api.setCloud("font", currentValue)
+                            onActivated: pane.studio.setCloud("font", currentValue)
                         }
                         ActionButton {
                             square: true
@@ -296,7 +297,7 @@ PaneSplit {
                         model: Object.keys(pane.cloud.colormaps)
                         currentIndex: model.indexOf(pane.cloud.colormap)
                         Accessible.name: "配色"
-                        onActivated: index => pane.api.setCloud("colormap", model[index])
+                        onActivated: index => pane.studio.setCloud("colormap", model[index])
                         contentItem: RowLayout {
                             Label {
                                 Layout.fillWidth: true
@@ -382,7 +383,7 @@ PaneSplit {
                             square: true
                             icon.source: "../assets/close.svg"
                             Accessible.name: "移除蒙版"
-                            onClicked: pane.api.removeMask()
+                            onClicked: pane.studio.removeMask()
                         }
                     }
                 }
@@ -411,7 +412,7 @@ PaneSplit {
                             Layout.minimumWidth: 38
                             value: pane.cloud.width
                             Accessible.name: "画布宽度"
-                            onValueModified: pane.api.setCloud("width", Math.round(value))
+                            onValueModified: pane.studio.setCloud("width", Math.round(value))
                         }
                         Label {
                             text: "×"
@@ -423,7 +424,7 @@ PaneSplit {
                             Layout.minimumWidth: 38
                             value: pane.cloud.height
                             Accessible.name: "画布高度"
-                            onValueModified: pane.api.setCloud("height", Math.round(value))
+                            onValueModified: pane.studio.setCloud("height", Math.round(value))
                         }
                         Label {
                             text: "px"
@@ -446,7 +447,7 @@ PaneSplit {
                         to: 10000
                         value: pane.cloud.words
                         Accessible.name: "最多词数"
-                        onValueModified: pane.api.setCloud("words", Math.round(value))
+                        onValueModified: pane.studio.setCloud("words", Math.round(value))
                     }
                 }
                 ColumnLayout {
@@ -465,7 +466,7 @@ PaneSplit {
                         stepSize: 0.5
                         value: pane.cloud.scale
                         Accessible.name: "导出倍率"
-                        onValueModified: pane.api.setCloud("scale", value)
+                        onValueModified: pane.studio.setCloud("scale", value)
                     }
                 }
             }
@@ -488,7 +489,7 @@ PaneSplit {
                 primary: !pane.cloud.exportable
                 enabled: !pane.work.busy && pane.cloud.ready
                 text: pane.generating ? "正在生成…" : pane.cloud.exportable ? "换个布局" : pane.summarized && pane.cloud.mask && pane.width > 480 ? "用我的词生成" : pane.cloud.hasOutput ? "重新生成" : "生成词云"
-                onClicked: pane.api.generate()
+                onClicked: pane.studio.generate()
             }
             ActionButton {
                 objectName: "exportCloud"
@@ -503,7 +504,7 @@ PaneSplit {
                 enabled: !pane.work.busy && pane.cloud.exportable
                 text: pane.width < 420 ? "按字 ZIP…" : "按字导出 ZIP…"
                 onClicked: {
-                    zipFile.selectedFile = pane.api.glyphZipDestination();
+                    zipFile.selectedFile = pane.studio.glyphZipDestination();
                     zipFile.open();
                 }
             }
@@ -515,14 +516,14 @@ PaneSplit {
         objectName: "fontFile"
         title: "选择字体"
         nameFilters: ["字体 (*.ttf *.otf *.ttc)"]
-        onAccepted: pane.api.chooseFont(selectedFile)
+        onAccepted: pane.studio.chooseFont(selectedFile)
     }
     FileDialog {
         id: maskFile
         objectName: "maskFile"
         title: "选择蒙版"
         nameFilters: ["图片 (*.png *.jpg *.jpeg *.bmp *.webp)"]
-        onAccepted: pane.api.chooseMask(selectedFile)
+        onAccepted: pane.studio.chooseMask(selectedFile)
     }
     FileDialog {
         id: saveFile
@@ -540,6 +541,6 @@ PaneSplit {
         fileMode: FileDialog.SaveFile
         nameFilters: ["ZIP 压缩包 (*.zip)"]
         defaultSuffix: "zip"
-        onAccepted: pane.api.exportGlyphZip(selectedFile)
+        onAccepted: pane.studio.exportGlyphZip(selectedFile)
     }
 }

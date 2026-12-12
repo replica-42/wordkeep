@@ -84,14 +84,15 @@ class Desktop(QObject):
         engine.addImageProvider("wordkeep", controller.images)
         engine.setInitialProperties({"controller": controller})
         engine.load(QUrl.fromLocalFile(str(self.qml / "Main.qml")))
-        if not engine.rootObjects():
+        roots = engine.rootObjects()
+        if not roots or not isinstance(roots[0], QWindow):
             self.close_window()
             return False
-        self.window = engine.rootObjects()[0]
+        self.window = roots[0]
         if self.macos:
             controller.changed.connect(self._update_document)
-            controller.settings.closeCancelled.connect(self._cancel_quit)
-            controller.settings.uninstallRequested.connect(self._uninstall)
+            controller.settings_session.closeCancelled.connect(self._cancel_quit)
+            controller.settings_session.uninstallRequested.connect(self._uninstall)
         QTimer.singleShot(0, controller, controller.load_resources)
         return True
 
@@ -111,7 +112,7 @@ class Desktop(QObject):
                 self.app.exit(1)
             return
         if not self.window.isVisible():
-            if self.controller is not None and self.controller.closing:
+            if self.controller is not None and self.controller.jobs.closing:
                 self.reopen = True
                 return
             self.window.show()
@@ -165,7 +166,7 @@ class Desktop(QObject):
         try:
             uninstall(self.preferences.profile)
         except OSError as error:
-            self.controller.settings.uninstall_failed(str(error))
+            self.controller.settings_session.uninstall_failed(str(error))
             return
         self.quitting = True
         self.app.exit(0)

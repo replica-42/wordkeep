@@ -228,7 +228,7 @@ class SettingsSession(QObject):
         self.notice = ""
         self.error = ""
 
-    @Property("QVariantMap", notify=changed)
+    @Property(dict, notify=changed)
     def state(self) -> dict:
         text = self.draft.get("text", "")
         default = (
@@ -282,7 +282,7 @@ class SettingsSession(QObject):
         self.changed.emit()
 
     @Slot(str, "QVariant")
-    def edit(self, key: str, value: object) -> None:
+    def edit(self, key: str, value: str | int | float) -> None:
         if key in ("batch", "minimum"):
             value = int(value)
         if key in self.draft and self.draft[key] != value:
