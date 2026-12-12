@@ -88,7 +88,8 @@ Qt 在同一目录的 `settings.ini` 保存窗口尺寸，并在首次显示相�
 发行时从 `wordkeep_qt/qml/Main.qml` 加载界面，QML 文件和素材随 Python wheel 一起分发。
 
 在本目录可运行 `uv run --no-sync python -m unittest discover -s tests`，
-检查 QML 工作台、导入和设置交互。
+检查 QML 工作台、导入、结果复用和设置交互。拉取请求会通过
+[`test.yml`](../.github/workflows/test.yml) 运行后端和 Qt 测试。
 
 ## 已接入的功能
 
