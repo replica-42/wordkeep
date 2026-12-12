@@ -18,7 +18,6 @@ LOG_LEVELS = (
     ("信息", "INFO"),
     ("调试", "DEBUG"),
 )
-WORD_LISTS = {"dictionary": "dict.txt", "stopwords": "stopwords.txt"}
 MODEL_PATH = "data/hanlp"
 PANE_NAMES = ("workspace", "review", "cloud")
 MAX_SAFE_INTEGER = 2**53 - 1
@@ -49,8 +48,8 @@ class Preferences:
         self.legacy_profile = legacy_profile
         words = self.profile / "wordlists"
         words.mkdir(exist_ok=True)
-        self.dictionary = words / WORD_LISTS["dictionary"]
-        self.stopwords = words / WORD_LISTS["stopwords"]
+        self.dictionary = words / "dict.txt"
+        self.stopwords = words / "stopwords.txt"
         for path in (self.dictionary, self.stopwords):
             try:
                 path.touch(exist_ok=False)
@@ -77,35 +76,16 @@ class Preferences:
             config = self._config()
             config.setdefault(section, {}).update(values)
             if section == "analysis":
-                # Keep the original schema readable by an earlier desktop release.
-                config[section].setdefault("hanlp_home", MODEL_PATH)
+                config[section].pop("dictionary_path", None)
+                config[section].pop("stopwords_path", None)
             text = json.dumps(config, ensure_ascii=False, indent=2)
             atomic_write(self.config_path, text + "\n")
         finally:
             lock.unlock()
 
-    def _word_path(self, kind: str, value: str) -> Path:
-        if not isinstance(value, str):
-            raise ValueError("词表路径必须是字符串。")
-        if not value.strip():
-            return self.profile / "wordlists" / WORD_LISTS[kind]
-        return (self.resources / Path(value).expanduser()).resolve()
-
-    def word_path(self, kind: str) -> Path:
-        return self._word_path(kind, self.analysis_values()[kind])
-
     def analysis_values(self) -> dict:
         analysis = self._config().get("analysis", {})
-
-        def editable_path(key: str, default: Path) -> str:
-            path = analysis.get(key, "")
-            if isinstance(path, str) and (not path.strip() or Path(path) == default):
-                return ""
-            return path
-
         return dict(
-            dictionary=editable_path("dictionary_path", self.dictionary),
-            stopwords=editable_path("stopwords_path", self.stopwords),
             batch=analysis.get("batch_size", 32),
             minimum=analysis.get("min_occurrences", 2),
         )
@@ -114,22 +94,15 @@ class Preferences:
         values = self.analysis_values()
         return AnalysisConfig(
             hanlp_home=self.resources / MODEL_PATH,
-            dictionary_path=self._word_path("dictionary", values["dictionary"]),
-            stopwords_path=self._word_path("stopwords", values["stopwords"]),
+            dictionary_path=self.dictionary,
+            stopwords_path=self.stopwords,
             batch_size=values["batch"],
             min_word_length=2,
             min_occurrences=values["minimum"],
             max_examples=3,
         )
 
-    def set_analysis(
-        self,
-        batch: int,
-        minimum: int,
-        *,
-        dictionary: str,
-        stopwords: str,
-    ) -> None:
+    def set_analysis(self, batch: int, minimum: int) -> None:
         if (
             type(batch) is not int
             or not 1 <= batch <= MAX_SAFE_INTEGER
@@ -137,21 +110,7 @@ class Preferences:
             or not 1 <= minimum <= MAX_SAFE_INTEGER
         ):
             raise ValueError("分析批量和最少出现次数必须是正整数。")
-        dict_path = self._word_path("dictionary", dictionary)
-        stop_path = self._word_path("stopwords", stopwords)
-        if dict_path == stop_path:
-            raise ValueError("个人词典和停用词不能使用同一个文件。")
-        load_word_list(dict_path)
-        load_word_list(stop_path)
-        self._update(
-            "analysis",
-            dict(
-                batch_size=batch,
-                min_occurrences=minimum,
-                dictionary_path="" if dict_path == self.dictionary else str(dict_path),
-                stopwords_path="" if stop_path == self.stopwords else str(stop_path),
-            ),
-        )
+        self._update("analysis", dict(batch_size=batch, min_occurrences=minimum))
 
     def log_level(self) -> str:
         level = self._config().get("runtime", {}).get("log_level", "WARNING")
@@ -231,11 +190,6 @@ class SettingsSession(QObject):
     @Property(dict, notify=changed)
     def state(self) -> dict:
         text = self.draft.get("text", "")
-        default = (
-            self.preferences.dictionary
-            if self.section == 1
-            else self.preferences.stopwords
-        )
         return dict(
             section=self.section,
             sections=list(SECTIONS),
@@ -245,7 +199,6 @@ class SettingsSession(QObject):
             count=len({line.strip() for line in text.splitlines() if line.strip()}),
             profile=str(self.preferences.profile),
             canUninstall=self.can_uninstall,
-            path=str(self.path) if self.path and self.path != default else "",
             levels=[dict(label=label, value=value) for label, value in LOG_LEVELS],
             notice=self.notice,
             error=self.error,
@@ -273,8 +226,11 @@ class SettingsSession(QObject):
             elif section == 3:
                 self.saved = dict(level=self.preferences.log_level())
             else:
-                kind = "dictionary" if section == 1 else "stopwords"
-                self.path = self.preferences.word_path(kind)
+                self.path = (
+                    self.preferences.dictionary
+                    if section == 1
+                    else self.preferences.stopwords
+                )
                 self.saved = dict(text=self.path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError) as error:
             self.error = str(error)
@@ -289,11 +245,6 @@ class SettingsSession(QObject):
             self.draft[key] = value
             self.notice = self.error = ""
             self.changed.emit()
-
-    @Slot(str, QUrl)
-    def choosePath(self, key: str, url: QUrl) -> None:
-        if url.isLocalFile():
-            self.edit(key, url.toLocalFile())
 
     @Slot(int)
     def navigate(self, section: int) -> None:
@@ -342,8 +293,6 @@ class SettingsSession(QObject):
                 self.preferences.set_analysis(
                     self.draft["batch"],
                     self.draft["minimum"],
-                    dictionary=self.draft["dictionary"].strip(),
-                    stopwords=self.draft["stopwords"].strip(),
                 )
                 notice = "设置已保存。下次分析将使用新设置。"
             elif self.section == 3:

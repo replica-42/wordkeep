@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 ColumnLayout {
@@ -128,47 +127,6 @@ ColumnLayout {
                             font.bold: true
                             Layout.bottomMargin: 8
                         }
-                        Repeater {
-                            model: [
-                                {
-                                    key: "dictionary",
-                                    name: "个人词典文件"
-                                },
-                                {
-                                    key: "stopwords",
-                                    name: "停用词文件"
-                                }
-                            ]
-                            delegate: ColumnLayout {
-                                id: field
-                                required property var modelData
-                                Layout.fillWidth: true
-                                Layout.bottomMargin: 12
-                                spacing: 4
-                                FieldLabel {
-                                    text: field.modelData.name
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    InputField {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        text: pane.settings.draft[field.modelData.key] ?? ""
-                                        placeholderText: "使用默认词表"
-                                        Accessible.name: field.modelData.name
-                                        onTextEdited: pane.session.edit(field.modelData.key, text)
-                                        onAccepted: pane.session.save()
-                                    }
-                                    ActionButton {
-                                        text: "选择文件…"
-                                        onClicked: {
-                                            listFile.key = field.modelData.key;
-                                            listFile.open();
-                                        }
-                                    }
-                                }
-                            }
-                        }
                         FieldLabel {
                             text: "分析批量"
                         }
@@ -224,14 +182,6 @@ ColumnLayout {
                     }
                     Label {
                         text: "每行一个词。个人词典优先于停用词。"
-                        color: Theme.muted
-                        font.pixelSize: Theme.metaSize
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: pane.settings.path ? "当前文件：" + pane.settings.path : "使用默认词表"
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WrapAnywhere
                         color: Theme.muted
                         font.pixelSize: Theme.metaSize
                     }
@@ -403,12 +353,5 @@ ColumnLayout {
                 onClicked: confirmUninstall.accept()
             }
         }
-    }
-    FileDialog {
-        id: listFile
-        property string key: ""
-        title: "选择词表文件"
-        nameFilters: ["词表 (*.txt)", "所有文件 (*)"]
-        onAccepted: pane.session.choosePath(key, selectedFile)
     }
 }

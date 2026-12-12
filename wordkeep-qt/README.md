@@ -59,7 +59,8 @@ NSIS 将应用目录制成 `dist/installer/wordkeep-qt-<版本>-win-x64.exe`。
 安装器沿用现有的安装记录和 `wordkeep-app.exe`，升级时继续使用原安装目录。
 
 Windows 用户数据位于 `%APPDATA%\Wordkeep`，macOS 用户数据位于 `~/Library/Application Support/Wordkeep`。
-应用继续读取原有 `config.json` 和 `wordlists/`，包括分析批量、最少出现次数、日志级别、外部词表文件和已保存到配置的分栏比例。
+应用从 `config.json` 读取分析批量、最少出现次数、日志级别和分栏比例。
+个人词典和停用词固定使用用户数据目录下的 `wordlists/dict.txt` 和 `wordlists/stopwords.txt`。旧版配置的词表路径会被忽略，保存分析设置时清除这两个字段。
 Qt 在同一目录的 `settings.ini` 保存窗口尺寸，并在首次显示相应面板时转换旧 Qt 的分栏状态。
 
 ## 签名与发布

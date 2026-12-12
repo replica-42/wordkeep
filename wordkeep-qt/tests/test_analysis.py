@@ -264,7 +264,7 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertEqual(self.run_analysis.call_count, 3)
 
         work.setResultTab(0)
-        self.preferences.set_analysis(32, 3, dictionary="", stopwords="")
+        self.preferences.set_analysis(32, 3)
         work.analyze()
         self.finish()
         self.assertEqual(self.run_analysis.call_count, 4)

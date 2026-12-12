@@ -1007,7 +1007,7 @@ class QmlTest(TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             preferences = Preferences(root / "shared")
-            preferences.set_analysis(1024, 7, dictionary="", stopwords="")
+            preferences.set_analysis(1024, 7)
             preferences.set_split("workspace", 0.53)
             with self.open_window(preferences) as (workbench, window):
                 split = window.findChild(QObject, "workspaceSplit")
