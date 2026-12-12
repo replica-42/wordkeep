@@ -30,13 +30,13 @@ ColumnLayout {
             id: row
             required property var modelData
             width: ListView.view.width - 8
-            height: post.y + post.contentHeight + 14
+            height: Math.ceil(post.y + post.contentHeight) + (panel.stacked ? 8 : 6)
             color: hover.hovered ? Theme.hover : "transparent"
             HoverHandler { id: hover }
             Label {
                 id: stamp
-                x: 10
-                y: 16
+                x: 8
+                y: panel.stacked ? 9 : 11
                 text: panel.stacked ? row.modelData.timestamp.replace("T", " ").slice(0, 16) : row.modelData.day
                 font.pixelSize: Theme.metaSize
                 color: Theme.muted
@@ -47,28 +47,30 @@ ColumnLayout {
             }
             TextEdit {
                 id: post
-                x: panel.stacked ? 10 : 108
-                y: panel.stacked ? stamp.y + stamp.height + 6 : 10
-                width: Math.max(0, row.width - x - 10)
+                x: panel.stacked ? 8 : 100
+                y: panel.stacked ? stamp.y + stamp.height + 3 : 8
+                width: Math.max(0, row.width - x - 8)
                 readOnly: true
                 selectByMouse: true
-                text: '<p style="white-space:pre-wrap; margin:0; line-height:155%">' + row.modelData.marked + '</p>'
+                text: '<p style="white-space:pre-wrap; margin:0; line-height:' + (panel.reading ? 140 : 132) + '%">' + row.modelData.marked + '</p>'
                 color: Theme.ink
                 selectionColor: Theme.green
                 selectedTextColor: Theme.paper
-                font.pixelSize: panel.reading ? 17 : 15
+                font.pixelSize: panel.reading ? 16 : 14
                 font.family: panel.api.readingFamily
                 textFormat: TextEdit.RichText
                 wrapMode: TextEdit.Wrap
             }
             TapHandler {
                 acceptedButtons: Qt.RightButton
-                onTapped: menu.popup()
+                onTapped: point => menu.popup(row, point.position.x, point.position.y)
             }
-            Menu {
+            ActionMenu {
                 id: menu
-                MenuItem {
+                width: 122
+                Action {
                     text: "复制正文"
+                    icon.source: "../assets/copy.svg"
                     onTriggered: panel.api.copy(row.modelData.text)
                 }
             }

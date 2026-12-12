@@ -28,8 +28,8 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 12
-        Layout.bottomMargin: 16
+        Layout.topMargin: 6
+        Layout.bottomMargin: 10
         Layout.leftMargin: 8
         Label {
             objectName: "readingWord"
@@ -38,7 +38,7 @@ ColumnLayout {
             textFormat: Text.PlainText
             color: Theme.green
             font.family: reader.api.readingFamily
-            font.pixelSize: 28
+            font.pixelSize: 24
             font.bold: true
             elide: Text.ElideRight
         }

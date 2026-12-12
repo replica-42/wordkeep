@@ -41,7 +41,7 @@ def example_html(term: Term, posts: tuple[BlogPost, ...]) -> str:
             else ""
         )
         excerpts.append(
-            '<p style="margin-top:0;margin-bottom:16px;line-height:155%">'
+            '<p style="margin-top:0;margin-bottom:9px;line-height:132%">'
             f"{stamp}<br>{highlight(text, term.text)}</p>"
         )
     return "".join(excerpts)
