@@ -676,7 +676,7 @@ class QmlTest(TestCase):
                     self.assertEqual(workbench.state["selectionLabel"], "")
                     self.assertEqual(workbench.postPage["count"], 1)
 
-    def test_read_all_matches_without_changing_analysis(self) -> None:
+    def test_drop_and_read_all_matches_without_changing_analysis(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
             path = root / "archive.ndjson"
@@ -689,7 +689,18 @@ class QmlTest(TestCase):
                 encoding="utf-8",
             )
             with self.open_window(Preferences(root / "profile")) as (workbench, window):
-                workbench.openPosts(QUrl.fromLocalFile(str(path)))
+                title = window.findChild(QObject, "cloudPreviewTitle")
+                summary = window.findChild(QObject, "analysisSummary")
+                self.assertEqual(title.property("text"), "示例词云")
+                self.assertFalse(workbench.posts)
+                self.assertFalse(workbench.cloud["exportable"])
+                url = QUrl.fromLocalFile(str(path))
+                self.assertFalse(workbench.dropPosts([url, url]))
+                self.assertFalse(
+                    workbench.dropPosts([QUrl("https://example.org/a.jsonl")])
+                )
+                self.assertFalse(workbench.dropPosts([QUrl.fromLocalFile("a.csv")]))
+                self.assertTrue(workbench.dropPosts([url]))
                 self.finish_job(workbench)
                 self.assertTrue(workbench.state["fullFile"])
                 self.assertEqual(
@@ -710,6 +721,11 @@ class QmlTest(TestCase):
                 ):
                     workbench.analyze()
                     self.finish_job(workbench)
+                    self.assertTrue(summary.property("visible"))
+                    self.assertEqual(len(workbench.state["topTerms"]), 5)
+                    self.assertEqual(
+                        workbench.state["headline"], "「朋友」出现在 98.1% 的博文中。"
+                    )
                     workbench.searchTerms("词语")
                     workbench.turnPage(True, 1)
                     workbench.selectTerm(workbench.termPage["rows"][0]["word"])
@@ -735,6 +751,7 @@ class QmlTest(TestCase):
                     workbench.selectPeriod("month", "3")
                     self.assertFalse(workbench.reader["word"])
                     self.assertFalse(workbench.annual["word"])
+                    self.assertFalse(workbench.state["topTerms"])
                     workbench.showAllYears()
                     self.assertTrue(workbench.state["fullFile"])
                     self.assertFalse(workbench.state["stale"])

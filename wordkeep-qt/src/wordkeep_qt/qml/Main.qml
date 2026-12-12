@@ -221,6 +221,33 @@ ApplicationWindow {
 
         SettingsPane {
             session: root.controller.settings
+            readingFamily: root.controller.readingFamily
+        }
+    }
+
+    DropArea {
+        anchors.fill: parent
+        enabled: !root.work.settings && !root.work.busy && !shareCard.opened && !textMask.opened
+        onEntered: drag => drag.accepted = drag.hasUrls
+        onDropped: drop => {
+            if (root.controller.dropPosts(drop.urls))
+                drop.acceptProposedAction();
+        }
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 8
+            visible: parent.containsDrag
+            border.color: Theme.green
+            border.width: 2
+            radius: 8
+            color: "#f0f4f8f3"
+            Label {
+                anchors.centerIn: parent
+                text: "松开以导入博文"
+                font.family: root.controller.readingFamily
+                font.pixelSize: 30
+                color: Theme.green
+            }
         }
     }
 

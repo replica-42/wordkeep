@@ -8,22 +8,82 @@ ColumnLayout {
     required property var choosePosts
     required property var openSettings
     readonly property var work: api.state
+    readonly property bool welcome: !work.filename
+    readonly property real inset: welcome ? Math.max(14, width * 0.09) : 0
     spacing: 0
+
+    Item {
+        visible: panel.welcome
+        Layout.fillHeight: true
+        Layout.preferredHeight: 180
+    }
+    ColumnLayout {
+        visible: panel.welcome
+        Layout.fillWidth: true
+        Layout.leftMargin: panel.inset
+        Layout.rightMargin: panel.inset
+        Layout.bottomMargin: 26
+        spacing: 12
+        RowLayout {
+            spacing: 10
+            Image {
+                source: "../assets/wordkeep.png"
+                sourceSize: Qt.size(88, 88)
+                Layout.preferredWidth: 44
+                Layout.preferredHeight: 44
+            }
+            Label {
+                text: "拾言"
+                color: Theme.green
+                font.family: panel.api.readingFamily
+                font.pixelSize: 22
+                font.bold: true
+                font.letterSpacing: 2
+            }
+            Label {
+                text: "WORDKEEP"
+                font.letterSpacing: 2
+                font.pixelSize: 11
+                color: Theme.muted
+            }
+        }
+        Label {
+            Layout.topMargin: 18
+            Layout.fillWidth: true
+            text: "你最常写下哪些词？"
+            font.family: panel.api.readingFamily
+            font.pixelSize: Math.max(22, Math.min(40, width / 9))
+            font.weight: Font.DemiBold
+            color: Theme.darkGreen
+        }
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: "找出高频词，重读原文，生成词云。"
+            font.pixelSize: 15
+            lineHeight: 1.5
+            color: Theme.muted
+        }
+    }
 
     RowLayout {
         Layout.preferredHeight: Theme.toolbarHeight
+        Layout.leftMargin: panel.inset
         Layout.fillWidth: true
         spacing: 8
         ActionButton {
             objectName: "importPosts"
             icon.source: "../assets/folder-open.svg"
-            text: "导入博文…"
+            text: panel.welcome ? "导入博文" : "导入博文…"
+            primary: panel.welcome
+            controlHeight: panel.welcome ? 38 : Theme.controlHeight
+            leftPadding: panel.welcome ? 16 : 10
             enabled: !panel.work.busy
             onClicked: panel.choosePosts()
         }
         Label {
             Layout.fillWidth: true
-            text: panel.work.filename
+            text: panel.welcome ? "或将文件拖入窗口" : panel.work.filename
             textFormat: Text.PlainText
             elide: Text.ElideRight
             font.pixelSize: Theme.metaSize
@@ -31,7 +91,7 @@ ColumnLayout {
             HoverHandler {
                 id: fileHover
             }
-            ToolTip.visible: fileHover.hovered && text.length > 0
+            ToolTip.visible: fileHover.hovered && !panel.welcome
             ToolTip.text: panel.work.fileHint
         }
         Label {
@@ -41,7 +101,22 @@ ColumnLayout {
             font.pixelSize: Theme.metaSize
         }
     }
+    Label {
+        visible: panel.welcome
+        Layout.leftMargin: panel.inset
+        Layout.topMargin: 10
+        text: "支持 UTF-8 编码的 JSONL、NDJSON 文件"
+        color: Theme.muted
+        font.pixelSize: Theme.metaSize
+    }
+    Item {
+        visible: panel.welcome
+        Layout.fillHeight: true
+        Layout.preferredHeight: 280
+    }
+
     GridLayout {
+        visible: !panel.welcome
         Layout.fillWidth: true
         Layout.bottomMargin: 4
         columns: width >= 365 ? 4 : 3
@@ -84,6 +159,7 @@ ColumnLayout {
         }
     }
     RowLayout {
+        visible: !panel.welcome
         Layout.fillWidth: true
         Layout.preferredHeight: 43
         Tabs {
@@ -112,6 +188,7 @@ ColumnLayout {
         }
     }
     Divider {
+        visible: !panel.welcome
         Layout.fillWidth: true
     }
     Label {
@@ -159,6 +236,7 @@ ColumnLayout {
     }
 
     StackLayout {
+        visible: !panel.welcome
         Layout.fillWidth: true
         Layout.fillHeight: true
         currentIndex: panel.work.detailIndex
@@ -178,12 +256,6 @@ ColumnLayout {
             PostList {
                 anchors.fill: parent
                 api: panel.api
-                visible: panel.work.filename !== ""
-            }
-            EmptyState {
-                visible: panel.work.filename === ""
-                title: "尚未导入博文"
-                hint: "支持 JSONL、NDJSON"
             }
         }
     }

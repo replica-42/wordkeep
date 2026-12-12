@@ -216,6 +216,12 @@ class Workbench(QObject):
             else None
         )
         busy = self.job is not None or self.closing
+        headline = ""
+        if result and result.terms and result.post_count and self._fresh():
+            first = result.terms[0]
+            share = first.document_count / result.post_count
+            percentage = f"{share:.1%}" if share >= 0.001 else "不到 0.1%"
+            headline = f"「{first.text}」出现在 {percentage} 的博文中。"
         year = self.start[:4]
         whole_year = (
             year in self.years
@@ -245,6 +251,7 @@ class Workbench(QObject):
             and self.start == str(self.posts[-1].day)
             and self.end == str(self.posts[0].day),
             scopeLabel=scope,
+            headline=headline,
             fileHint=self.file_hint,
             start=self.start,
             end=self.end,
@@ -254,6 +261,12 @@ class Workbench(QObject):
             invalid=bool(self.posts) and self.period is None,
             analyzed=result is not None,
             numTerms=f"{len(result.terms):,}" if result else "—",
+            topTerms=[
+                dict(word=t.text, count=t.occurrences, docs=t.document_count)
+                for t in result.terms[:5]
+            ]
+            if result and self._fresh()
+            else [],
             hasTerms=bool(result and result.terms),
             stale=bool(result) and not self._fresh(),
             canAnalyze=not busy and bool(self.visible),
@@ -381,9 +394,7 @@ class Workbench(QObject):
             exportable=fresh,
             hint=(
                 "请选择系统字体或导入字体文件。"
-                if not options.font
-                else "请先分析词频"
-                if not has_terms
+                if has_terms and not options.font
                 else ""
             ),
         )
@@ -587,6 +598,20 @@ class Workbench(QObject):
             self.analysis_progress = -1.0
             self.status = "正在取消，等待当前操作结束…"
             self.changed.emit()
+
+    @Slot("QVariantList", result=bool)
+    def dropPosts(self, urls: list[QUrl]) -> bool:
+        if self.job or self.in_settings or self.closing:
+            return False
+        if (
+            len(urls) != 1
+            or not urls[0].isLocalFile()
+            or Path(urls[0].toLocalFile()).suffix.lower() not in {".jsonl", ".ndjson"}
+        ):
+            self._error("请拖入一个本地 JSONL 或 NDJSON 博文文件。")
+            return False
+        self.openPosts(urls[0])
+        return True
 
     @Slot(QUrl)
     def openPosts(self, url: QUrl) -> None:

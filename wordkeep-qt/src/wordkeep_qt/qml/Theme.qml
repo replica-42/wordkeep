@@ -2,14 +2,14 @@ pragma Singleton
 import QtQuick
 
 QtObject {
-    readonly property color surface: "#f7f9fa"
+    readonly property color surface: "#f8f9f6"
     readonly property color paper: "#ffffff"
     readonly property color ink: "#232d29"
-    readonly property color muted: "#68716e"
+    readonly property color muted: "#606e65"
     readonly property color green: "#28573f"
     readonly property color darkGreen: "#1c432e"
-    readonly property color line: "#c5d3ce"
-    readonly property color border: "#809287"
+    readonly property color line: "#d3ddd6"
+    readonly property color border: "#9dad9f"
     readonly property color hover: "#e8efeb"
     readonly property color selection: "#e0eee2"
     readonly property color notice: "#f0f2e8"
@@ -17,6 +17,8 @@ QtObject {
     readonly property color error: "#963d35"
     readonly property color errorSurface: "#f9ede9"
     readonly property color disabled: "#e9eeeb"
+    readonly property color mat: "#e8ede7"
+    readonly property color faint: "#e3e9e3"
     readonly property color warm: "#92522d"
 
     readonly property int toolbarHeight: 44

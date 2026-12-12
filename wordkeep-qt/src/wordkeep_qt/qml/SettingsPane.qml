@@ -6,6 +6,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: pane
     required property var session
+    required property string readingFamily
     readonly property var settings: session.state
     spacing: 0
 
@@ -15,6 +16,7 @@ ColumnLayout {
         Label {
             Layout.fillWidth: true
             text: "设置"
+            font.family: pane.readingFamily
             font.pixelSize: Theme.titleSize
             font.bold: true
             color: Theme.green
@@ -118,6 +120,7 @@ ColumnLayout {
                         Label {
                             text: "分析设置"
                             color: Theme.green
+                            font.family: pane.readingFamily
                             font.pixelSize: Theme.sectionSize
                             font.bold: true
                             Layout.bottomMargin: 8
@@ -211,6 +214,7 @@ ColumnLayout {
                     spacing: 4
                     Label {
                         text: pane.settings.section === 1 ? "个人词典" : "停用词"
+                        font.family: pane.readingFamily
                         font.pixelSize: Theme.sectionSize
                         font.bold: true
                         color: Theme.green
@@ -272,6 +276,7 @@ ColumnLayout {
                     Label {
                         Layout.bottomMargin: 8
                         text: "应用维护"
+                        font.family: pane.readingFamily
                         font.pixelSize: Theme.sectionSize
                         font.bold: true
                         color: Theme.green

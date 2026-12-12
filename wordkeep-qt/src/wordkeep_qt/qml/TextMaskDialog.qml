@@ -61,6 +61,7 @@ Dialog {
         spacing: 8
         Label {
             text: "文字蒙版"
+            font.family: dialog.api.readingFamily
             font.pixelSize: Theme.sectionSize
             font.bold: true
             color: Theme.green

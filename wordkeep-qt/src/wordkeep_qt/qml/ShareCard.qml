@@ -36,6 +36,7 @@ Dialog {
             Label {
                 Layout.fillWidth: true
                 text: "分享卡"
+                font.family: card.api.readingFamily
                 font.pixelSize: Theme.sectionSize
                 font.bold: true
                 color: Theme.green

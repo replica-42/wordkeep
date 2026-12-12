@@ -8,10 +8,13 @@ PaneSplit {
     readonly property var work: api.state
     readonly property var cloud: api.cloud
     readonly property bool generating: work.job === "generate"
-    readonly property string previewSource: generating ? "" : cloud.image || cloud.maskPreview || (cloud.maskPreviewPending ? "" : cloud.maskImage)
-    readonly property int previewWidth: cloud.image ? cloud.imageWidth : cloud.maskImage ? cloud.width : 0
-    readonly property int previewHeight: cloud.image ? cloud.imageHeight : cloud.maskImage ? cloud.height : 0
+    readonly property bool example: !cloud.image && !cloud.mask && !work.analyzed && !generating
+    readonly property bool summarized: work.analyzed && !work.stale && work.hasTerms
+    readonly property bool showSummary: summarized && !generating && !cloud.image && !cloud.mask
     readonly property bool narrow: width <= 620
+    readonly property string previewSource: generating ? "" : example ? "../assets/example-cloud.png" : cloud.image || cloud.maskPreview || (cloud.maskPreviewPending ? "" : cloud.maskImage)
+    readonly property int previewWidth: example ? preview.sourceSize.width : cloud.image ? cloud.imageWidth : cloud.maskImage ? cloud.width : 0
+    readonly property int previewHeight: example ? preview.sourceSize.height : cloud.image ? cloud.imageHeight : cloud.maskImage ? cloud.height : 0
     signal createTextMask()
     layoutName: "cloud"
     orientation: Qt.Vertical
@@ -59,8 +62,13 @@ PaneSplit {
             Layout.preferredHeight: Theme.toolbarHeight
             Label {
                 objectName: "cloudPreviewTitle"
-                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                elide: Text.ElideRight
                 text: {
+                    if (pane.example)
+                        return "示例词云";
+                    if (pane.showSummary)
+                        return "分析结果";
                     if (pane.generating)
                         return "正在生成词云";
                     if (!pane.cloud.image) {
@@ -71,12 +79,32 @@ PaneSplit {
                     }
                     return "词云预览";
                 }
+                font.family: pane.api.readingFamily
                 font.pixelSize: Theme.titleSize
                 font.bold: true
                 color: Theme.green
             }
+            Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                horizontalAlignment: Text.AlignRight
+                rightPadding: 6
+                color: pane.cloud.stale && !pane.cloud.maskPreview ? Theme.warm : Theme.muted
+                font.pixelSize: Theme.metaSize
+                elide: Text.ElideRight
+                text: {
+                    if (pane.generating)
+                        return "";
+                    if (pane.cloud.image)
+                        return (pane.cloud.stale ? "预览待更新 · " : "") + pane.cloud.wordCount + " 个词 · " + pane.previewWidth + " × " + pane.previewHeight + " px";
+                    if (pane.summarized && pane.cloud.mask)
+                        return (pane.width > 600 ? pane.work.scopeLabel + " · " : "") + "已分析 " + pane.work.scopeCount + " 篇 · " + pane.work.numTerms + " 个词";
+                    return "";
+                }
+            }
             ComboField {
                 id: zoom
+                visible: !!pane.previewSource
                 objectName: "cloudZoom"
                 Layout.preferredWidth: pane.width < 450 ? 98 : 120
                 model: ["适应窗口", "100%", "50%"]
@@ -94,20 +122,37 @@ PaneSplit {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 0
-            color: Theme.paper
+            color: pane.previewSource ? Theme.mat : Theme.paper
             border.color: Theme.line
+            AnalysisSummary {
+                objectName: "analysisSummary"
+                anchors.fill: parent
+                anchors.margins: 1
+                visible: pane.showSummary
+                api: pane.api
+            }
             Flickable {
                 id: stage
                 anchors.fill: parent
-                anchors.margins: 1
+                anchors.margins: zoom.currentIndex === 0 ? Math.max(8, Math.min(parent.height, parent.width) * 0.045) : 1
+                visible: !!pane.previewSource
                 clip: true
                 contentWidth: Math.max(width, preview.width)
                 contentHeight: Math.max(height, preview.height)
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
                 ScrollBar.horizontal: ScrollBar {}
+                Rectangle {
+                    x: preview.x + (preview.width - width) / 2
+                    y: preview.y + (preview.height - height) / 2
+                    width: preview.paintedWidth
+                    height: preview.paintedHeight
+                    color: Theme.paper
+                }
                 Image {
                     id: preview
+                    x: Math.max(0, (stage.width - width) / 2)
+                    y: Math.max(0, (stage.height - height) / 2)
                     objectName: "cloudPreview"
                     width: zoom.currentIndex === 0 ? stage.width : pane.previewWidth * (zoom.currentIndex === 1 ? 1 : 0.5)
                     height: zoom.currentIndex === 0 ? stage.height : pane.previewHeight * (zoom.currentIndex === 1 ? 1 : 0.5)
@@ -115,18 +160,18 @@ PaneSplit {
                     visible: !!pane.previewSource
                     cache: false
                     fillMode: Image.PreserveAspectFit
-                    opacity: pane.cloud.stale ? 0.7 : 1
-                    Accessible.name: pane.cloud.image ? "根据博文词频生成的词云" : pane.cloud.maskPreview ? "蒙版填充示例" : "词云蒙版预览"
+                    opacity: pane.cloud.image && pane.cloud.stale ? 0.7 : 1
+                    Accessible.name: pane.example ? "示例词云" : pane.cloud.image ? "根据博文词频生成的词云" : pane.cloud.maskPreview ? "蒙版填充示例" : "词云蒙版预览"
                 }
             }
             Column {
                 anchors.centerIn: parent
-                visible: !pane.previewSource
+                visible: !pane.previewSource && !pane.showSummary
                 spacing: 8
                 Label {
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: !pane.generating
-                    text: pane.cloud.maskPreviewPending ? "正在准备配色预览…" : "暂无词云"
+                    text: pane.cloud.maskPreviewPending ? "正在准备配色预览…" : pane.work.stale ? "重新分析后查看当前时段的结果" : "未提取到词语，请调整日期或词表"
                     color: Theme.muted
                     font.pixelSize: Theme.metaSize
                 }
@@ -139,22 +184,6 @@ PaneSplit {
                     palette.highlight: Theme.green
                     Accessible.name: "正在生成词云…"
                 }
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 6
-            visible: !!pane.previewSource
-            Label {
-                Layout.fillWidth: true
-                text: pane.cloud.image ? (pane.cloud.stale ? "预览待更新 · " : "") + pane.cloud.wordCount + " 个词" : pane.cloud.maskPreview ? "使用样例词" : ""
-                font.pixelSize: Theme.metaSize
-                color: Theme.muted
-            }
-            Label {
-                text: pane.previewWidth + " × " + pane.previewHeight + " px"
-                font.pixelSize: Theme.metaSize
-                color: Theme.muted
             }
         }
         Item {
@@ -172,11 +201,13 @@ PaneSplit {
             Label {
                 Layout.fillWidth: true
                 text: "排版"
-                font.pixelSize: Theme.sectionSize
+                font.family: pane.api.readingFamily
+                font.pixelSize: Theme.titleSize
                 font.bold: true
                 color: Theme.green
             }
             Label {
+                visible: !pane.cloud.exportable
                 text: pane.cloud.target
                 font.pixelSize: Theme.metaSize
                 color: Theme.muted
@@ -454,13 +485,14 @@ PaneSplit {
             }
             ActionButton {
                 objectName: "generateCloud"
-                primary: true
+                primary: !pane.cloud.exportable
                 enabled: !pane.work.busy && pane.cloud.ready
-                text: pane.work.job === "generate" ? "正在生成…" : pane.cloud.hasOutput ? "重新生成" : "生成词云"
+                text: pane.generating ? "正在生成…" : pane.cloud.exportable ? "换个布局" : pane.summarized && pane.cloud.mask && pane.width > 480 ? "用我的词生成" : pane.cloud.hasOutput ? "重新生成" : "生成词云"
                 onClicked: pane.api.generate()
             }
             ActionButton {
                 objectName: "exportCloud"
+                primary: pane.cloud.exportable
                 enabled: !pane.work.busy && pane.cloud.exportable
                 text: "导出 PNG…"
                 onClicked: pane.exportCloud()
