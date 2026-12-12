@@ -976,7 +976,7 @@ class QmlTest(TestCase):
             )
             with self.open_window(Preferences(root / "profile")) as (workbench, window):
                 title = window.findChild(QObject, "cloudPreviewTitle")
-                summary = window.findChild(QObject, "analysisSummary")
+                placeholder = window.findChild(QQuickItem, "emptyCanvas")
                 self.assertEqual(title.property("text"), "示例词云")
                 self.assertFalse(workbench.timeline.posts)
                 self.assertFalse(workbench.studio.cloud["exportable"])
@@ -1007,11 +1007,20 @@ class QmlTest(TestCase):
                 ):
                     workbench.analyze()
                     self.finish_job(workbench)
-                    self.assertTrue(summary.property("visible"))
-                    self.assertEqual(len(workbench.state["topTerms"]), 5)
-                    self.assertEqual(
-                        workbench.state["headline"], "「朋友」出现在 98.1% 的博文中。"
+                    self.assertTrue(placeholder.isVisible())
+                    self.assertEqual(title.property("text"), "词云预览")
+                    self.assertEqual(workbench.state["numTerms"], "56")
+                    self.assertAlmostEqual(
+                        placeholder.width() / placeholder.height(), 16 / 9
                     )
+                    workbench.studio.setCloud("width", 540)
+                    self.assertAlmostEqual(
+                        placeholder.width() / placeholder.height(), 0.5
+                    )
+                    self.assertFalse(workbench.studio.cloud["exportable"])
+                    self.click_button(window, "readTerm")
+                    self.assertEqual(workbench.reader["word"], "朋友")
+                    workbench.closeReader()
                     workbench.searchTerms("词语")
                     workbench.turnPage(True, 1)
                     workbench.selectTerm(workbench.termPage["rows"][0]["word"])
@@ -1037,7 +1046,7 @@ class QmlTest(TestCase):
                     workbench.selectPeriod("month", "3")
                     self.assertFalse(workbench.reader["word"])
                     self.assertFalse(workbench.annual["word"])
-                    self.assertFalse(workbench.state["topTerms"])
+                    self.assertTrue(workbench.state["stale"])
                     workbench.showAllYears()
                     self.assertTrue(workbench.state["fullFile"])
                     self.assertFalse(workbench.state["stale"])

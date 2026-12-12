@@ -10,8 +10,8 @@ PaneSplit {
     readonly property var cloud: studio.cloud
     readonly property bool generating: work.job === "generate"
     readonly property bool example: !cloud.image && !cloud.mask && !work.analyzed && !generating
-    readonly property bool summarized: work.analyzed && !work.stale && work.hasTerms
-    readonly property bool showSummary: summarized && !generating && !cloud.image && !cloud.mask
+    readonly property bool hasWords: work.hasTerms && !work.stale
+    readonly property bool blankCanvas: hasWords && !generating && !cloud.image && !cloud.mask
     readonly property bool narrow: width <= 620
     readonly property string previewSource: generating ? "" : example ? "../assets/example-cloud.png" : cloud.image || cloud.maskPreview || (cloud.maskPreviewPending ? "" : cloud.maskImage)
     readonly property int previewWidth: example ? preview.sourceSize.width : cloud.image ? cloud.imageWidth : cloud.maskImage ? cloud.width : 0
@@ -68,8 +68,6 @@ PaneSplit {
                 text: {
                     if (pane.example)
                         return "示例词云";
-                    if (pane.showSummary)
-                        return "分析结果";
                     if (pane.generating)
                         return "正在生成词云";
                     if (!pane.cloud.image) {
@@ -132,19 +130,21 @@ PaneSplit {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 0
-            color: pane.previewSource ? Theme.mat : Theme.paper
+            color: pane.previewSource || pane.blankCanvas ? Theme.mat : Theme.paper
             border.color: Theme.line
-            AnalysisSummary {
-                objectName: "analysisSummary"
-                anchors.fill: parent
-                anchors.margins: 1
-                visible: pane.showSummary
-                api: pane.api
+            Rectangle {
+                objectName: "emptyCanvas"
+                anchors.centerIn: parent
+                visible: pane.blankCanvas
+                readonly property real fit: Math.min(stage.width / pane.cloud.width, stage.height / pane.cloud.height)
+                width: pane.cloud.width * fit
+                height: pane.cloud.height * fit
+                color: Theme.paper
             }
             Flickable {
                 id: stage
                 anchors.fill: parent
-                anchors.margins: zoom.currentIndex === 0 ? Math.max(8, Math.min(parent.height, parent.width) * 0.045) : 1
+                anchors.margins: pane.blankCanvas || zoom.currentIndex === 0 ? Math.max(8, Math.min(parent.height, parent.width) * 0.045) : 1
                 visible: !!pane.previewSource
                 clip: true
                 contentWidth: Math.max(width, preview.width)
@@ -176,12 +176,15 @@ PaneSplit {
             }
             Column {
                 anchors.centerIn: parent
-                visible: !pane.previewSource && !pane.showSummary
+                visible: !pane.previewSource
                 spacing: 8
                 Label {
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: !pane.generating
-                    text: pane.cloud.maskPreviewPending ? "正在准备配色预览…" : pane.work.stale ? "重新分析后查看当前时段的结果" : "未提取到词语，请调整日期或词表"
+                    text: pane.blankCanvas ? "尚未生成词云"
+                        : pane.cloud.maskPreviewPending ? "正在准备配色预览…"
+                        : pane.work.stale ? "等待重新分析"
+                        : "未提取到词语，请调整日期或词表"
                     color: Theme.muted
                     font.pixelSize: Theme.metaSize
                 }
@@ -498,7 +501,7 @@ PaneSplit {
                 primary: !pane.cloud.exportable
                 enabled: !pane.work.busy && pane.cloud.ready
                 text: pane.generating ? "正在生成…" : pane.cloud.exportable ? "换个布局"
-                    : pane.summarized && pane.cloud.mask ? (pane.width > 510 ? "用我的 " + pane.work.numTerms + " 个词生成" : "用我的词生成")
+                    : pane.hasWords && pane.cloud.mask ? (pane.width > 510 ? "用我的 " + pane.work.numTerms + " 个词生成" : "用我的词生成")
                     : pane.cloud.hasOutput ? "重新生成" : "生成词云"
                 onClicked: pane.studio.generate()
             }

@@ -112,26 +112,3 @@ class AnalysisSession:
         self._results.move_to_end(entries)
         if len(self._results) > self.CACHE_SIZE:
             self._results.popitem(last=False)
-
-
-def result_summary(result: AnalysisResult | None, fresh: bool) -> dict:
-    terms = result.terms if result else ()
-    headline = ""
-    if result and terms and result.post_count and fresh:
-        first = terms[0]
-        share = first.document_count / result.post_count
-        percentage = f"{share:.1%}" if share >= 0.001 else "不到 0.1%"
-        headline = f"「{first.text}」出现在 {percentage} 的博文中。"
-    return dict(
-        headline=headline,
-        analyzed=result is not None,
-        numTerms=f"{len(terms):,}" if result else "—",
-        topTerms=[
-            dict(word=t.text, count=t.occurrences, docs=t.document_count)
-            for t in terms[:5]
-        ]
-        if fresh
-        else [],
-        hasTerms=bool(terms),
-        stale=result is not None and not fresh,
-    )

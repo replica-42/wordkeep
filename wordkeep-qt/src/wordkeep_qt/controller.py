@@ -11,7 +11,7 @@ from wordkeep_backend import AnalysisResult, AnalysisRunner, Term
 from wordkeep_backend.core.font_catalog import font_catalog_path
 from wordkeep_backend.core.workspace import WorkspaceStore
 
-from .analysis import AnalysisInputs, AnalysisSession, result_summary
+from .analysis import AnalysisInputs, AnalysisSession
 from .annual import excerpt_choices, reading_family, render_card
 from .exports import Images, destination, export_path, save_export
 from .posts import BlogPost, read_posts
@@ -208,14 +208,16 @@ class Workbench(QObject):
 
     @Property(dict, notify=changed)
     def state(self) -> dict:
+        result = self.details.analysis
         fresh = self._current_analysis() is not None
         return dict(
             **self.jobs.state(),
             **self.timeline.state(self.review.year),
-            **result_summary(self.details.analysis, fresh),
-            staleReason=self.analysis.stale_reason()
-            if self.details.analysis and not fresh
-            else "",
+            analyzed=result is not None,
+            numTerms=f"{len(result.terms):,}" if result else "—",
+            hasTerms=bool(result and result.terms),
+            stale=result is not None and not fresh,
+            staleReason=self.analysis.stale_reason() if result and not fresh else "",
             changes=self.analysis.changes if fresh else "",
             settings=self.in_settings,
             editsPrompt=self._edits_prompt,
