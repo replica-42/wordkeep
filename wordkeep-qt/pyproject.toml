@@ -1,13 +1,13 @@
 [project]
 name = "wordkeep-qt"
-version = "0.4.2"
+version = "0.5.0"
 description = "PySide6 desktop client for Wordkeep"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "PySide6-Essentials==6.12.0",
     "legacy-doc==0.2.1",
     "markdown-it-py==4.3.0",
-    "wordkeep-backend==0.4.2",
+    "wordkeep-backend==0.5.0",
 ]
 
 [project.scripts]
