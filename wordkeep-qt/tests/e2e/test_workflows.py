@@ -462,6 +462,7 @@ class Workflows(TestCase):
             ui.click("annualTab")
             ui.ready()
             self.assertIn("记录", ui.item("sourcesTab").property("text"))
+            self.assertNotIn("时段", ui.item("reviewPeriodHint").property("text"))
             ui.click("reviewMonth-3")
             self.assertEqual(ui.item("analyzePosts").property("text"), "分析 4 条")
             self.assertEqual(
@@ -482,6 +483,9 @@ class Workflows(TestCase):
             ui.click("includeShareQuote")
             self.assertIn("朋友", ui.item("shareOriginal").property("text"))
             self.assertTrue(ui.item("includeShareDate").property("checked"))
+            self.assertEqual(
+                ui.item("includeShareDate").property("text"), "显示原文日期"
+            )
             ui.checkpoint("card")
             expected = ui.work.images.frames["share"]
             self.assertNotEqual(expected, before_quote)

@@ -20,7 +20,7 @@ Flickable {
     flickableDirection: Flickable.HorizontalFlick
     boundsBehavior: Flickable.StopAtBounds
     clip: true
-    Accessible.name: "全年发博日历"
+    Accessible.name: "全年记录日历"
     ScrollBar.horizontal: ScrollBar {}
 
     function moveDay(current, delta) {
@@ -83,7 +83,7 @@ Flickable {
             enabled: modelData.count > 0
             flat: true
             text: modelData.month + " 月"
-            Accessible.name: text + " · " + modelData.count + " 篇"
+            Accessible.name: text + " · " + modelData.count + " 条记录"
             readonly property bool selected: grid.work.selectionKey === String(modelData.month)
             contentItem: Label {
                 text: month.text

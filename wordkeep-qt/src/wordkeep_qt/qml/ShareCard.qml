@@ -88,7 +88,7 @@ Dialog {
                         source: card.share.image
                         cache: false
                         fillMode: Image.PreserveAspectFit
-                        Accessible.name: "微博这一年分享卡预览"
+                        Accessible.name: "年度分享卡预览"
                     }
                 }
             }
@@ -117,7 +117,7 @@ Dialog {
                     Layout.fillWidth: true
                     color: Theme.muted
                     wrapMode: Text.Wrap
-                    text: card.share.term ? "从提到「" + card.share.term + "」的 " + card.choices.length + " 篇博文中选择。" : "从当年博文中选择。"
+                    text: card.share.term ? "从含「" + card.share.term + "」的 " + card.choices.length + " 条记录中选择。" : "从这一年的记录中选择。"
                     textFormat: Text.PlainText
                 }
                 ComboField {
@@ -181,7 +181,7 @@ Dialog {
                     id: dated
                     objectName: "includeShareDate"
                     visible: withQuote.checked
-                    text: "显示发博日期"
+                    text: "显示原文日期"
                     onToggled: card.refresh()
                 }
                 Item { visible: !withQuote.checked; Layout.fillHeight: true }

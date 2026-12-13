@@ -13,7 +13,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, QUrl
-from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
+from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent, QTextDocumentFragment
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -935,6 +935,38 @@ class QmlTest(TestCase):
                 workbench.setDates("2026-03-01", "2026-03-01")
                 self.assertTrue(workbench.state["stale"])
                 self.assertFalse(workbench.studio.cloud["exportable"])
+
+    def test_review_and_card_count_records_across_days_and_hours(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "日记.jsonl"
+            path.write_text(
+                '{"create_at":"2026-03-01","content":"朋友来访"}\n'
+                '{"create_at":"2026-03-01T21:30","content":"朋友的朋友也来了"}\n'
+                '{"create_at":"2026-04-02","content":"山里下雨了"}\n',
+                encoding="utf-8",
+            )
+            with self.open_window(Preferences(root / "profile")) as (work, window):
+                work.openPosts(QUrl.fromLocalFile(str(path)))
+                self.finish_job(work)
+                term = Term("朋友", 3, 2, frozenset(), ())
+                work.review.set_result(AnalysisResult((term,), 3, 3))
+                summary = work.review.summary
+                for html, subject in (
+                    (work.annual["story"], "你"),
+                    (summary.story("我", term, card=True), "我"),
+                ):
+                    text = QTextDocumentFragment.fromHtml(html).toPlainText()
+                    self.assertIn(f"{subject}在 2 天里留下了 3 条记录", text)
+                    self.assertIn("3 月最多，有 2 条", text)
+                    self.assertIn("晚上 9 点到 10 点", text)
+                    self.assertIn("「朋友」出现在 2 条原文中", text)
+                hint = window.findChild(QObject, "reviewPeriodHint")
+                self.assertIn("时段", hint.property("text"))
+                days = work.calendarData["days"]
+                march = next(day for day in days if day["day"] == "2026-03-01")
+                self.assertEqual(march["label"], "2026-03-01 · 2 条记录")
+                self.assertEqual(sum(work.calendarData["hours"]), 1)
 
     def test_export_annual_card_uses_the_current_preview(self) -> None:
         with TemporaryDirectory() as directory:

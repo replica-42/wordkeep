@@ -110,14 +110,14 @@ class Summary:
             return f'<strong style="{style}">{label}</strong>'
 
         days = emphasize(f"{len(self.days):,} 天")
-        total = emphasize(f"{self.total:,} 篇", "total")
-        story = f"这一年，{subject}在 {days}里写了 {total}微博。"
+        total = emphasize(f"{self.total:,} 条", "total")
+        story = f"这一年，{subject}在 {days}里留下了 {total}记录。"
         month = self.busiest(self.months)
         hour = self.busiest(self.hours)
         if month is not None and sum(bool(group) for group in self.months) > 1:
             label_month = emphasize(f"{month + 1} 月")
-            peak = emphasize(f"{len(self.months[month]):,} 篇")
-            story += f"{label_month}写得最多，有 {peak}。"
+            peak = emphasize(f"{len(self.months[month]):,} 条")
+            story += f"{label_month}最多，有 {peak}。"
         if hour is not None:
             if hour == 23:
                 period = "晚上 11 点到午夜"
@@ -127,11 +127,11 @@ class Summary:
                 period = "午夜到凌晨 1 点"
             else:
                 period = f"{hour} 点到 {hour + 1} 点"
-            story += f"最常发博的是 {emphasize(period, 'warm')}。"
+            story += f"记录最集中的时段是 {emphasize(period, 'warm')}。"
         if term:
             word = emphasize(f"「{term.text}」", "warm")
-            docs = emphasize(f"{term.document_count:,} 篇")
-            story += f"{word}在 {docs}博文里出现过。"
+            docs = emphasize(f"{term.document_count:,} 条")
+            story += f"{word}出现在 {docs}原文中。"
         return story
 
 
@@ -152,7 +152,7 @@ def calendar(year: int, summary: Summary) -> dict:
                 row=row,
                 count=count,
                 color=HEAT_COLORS[math.ceil(4 * count / peak)],
-                label=f"{day} · {count:,} 篇博文",
+                label=f"{day} · {count:,} 条记录",
             )
         )
         if day.day == 1:
@@ -277,7 +277,7 @@ def render_card(
     painter.drawText(QRectF(70, 54, 758, 50), Qt.AlignmentFlag.AlignRight, str(year))
     painter.setFont(reading_font(64, bold=True))
     painter.setPen(QColor("#203a2c"))
-    painter.drawText(72, 200, "微博这一年")
+    painter.drawText(72, 200, "我的年度回顾")
     painter.translate(72, 252)
     story = QTextDocument()
     story.setDocumentMargin(0)

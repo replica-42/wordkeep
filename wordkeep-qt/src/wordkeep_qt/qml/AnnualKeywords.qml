@@ -23,7 +23,7 @@ Item {
             height: ink.implicitHeight + 2
             hoverEnabled: true
             activeFocusOnTab: true
-            Accessible.name: modelData.word + " · " + modelData.docs + " 篇"
+            Accessible.name: modelData.word + " · " + modelData.docs + " 条记录"
             ToolTip.text: Accessible.name
             ToolTip.visible: hovered
             background: Item {}

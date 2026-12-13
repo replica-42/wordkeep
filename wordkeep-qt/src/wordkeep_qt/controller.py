@@ -783,7 +783,7 @@ class Workbench(QObject):
             day = ""
             if index >= 0:
                 if index >= len(self.share_choices):
-                    raise ValueError("请重新选择博文。")
+                    raise ValueError("请重新选择摘句来源。")
                 choice = self.share_choices[index]
                 quote = quote.strip() or choice["quote"]
                 if quote not in choice["text"] or len(quote) > 72:

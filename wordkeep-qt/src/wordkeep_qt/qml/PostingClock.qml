@@ -16,7 +16,7 @@ Item {
     implicitWidth: 325
     implicitHeight: width
     visible: hasPeak
-    Accessible.name: "24 小时发博时钟"
+    Accessible.name: "24 小时记录分布"
 
     function timeWindow(hour) {
         return String(hour).padStart(2, "0") + ":00–" + String(hour + 1).padStart(2, "0") + ":00";
@@ -83,7 +83,7 @@ Item {
                 height: clock.diameter * 0.17
                 enabled: hour.modelData > 0
                 hoverEnabled: true
-                Accessible.name: clock.timeWindow(hour.index) + " · " + hour.modelData + " 篇"
+                Accessible.name: clock.timeWindow(hour.index) + " · " + hour.modelData + " 条记录"
                 ToolTip.text: Accessible.name
                 ToolTip.visible: hovered
                 onHoveredChanged: {
@@ -123,7 +123,7 @@ Item {
         }
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: (clock.chart.hours[clock.currentHour] ?? 0) + " 篇"
+            text: (clock.chart.hours[clock.currentHour] ?? 0) + " 条"
             font.pixelSize: Theme.textSize
             color: Theme.muted
         }

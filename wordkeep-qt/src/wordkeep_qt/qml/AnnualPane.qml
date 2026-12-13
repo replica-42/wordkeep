@@ -13,7 +13,7 @@ Item {
     EmptyState {
         visible: !pane.report.hasPosts
         title: pane.report.year + " 年度回顾"
-        hint: pane.work.filename ? "导入的文件里没有这一年的博文。" : ""
+        hint: pane.work.filename ? "导入的文件里没有这一年的记录。" : ""
     }
 
     Flickable {
@@ -58,7 +58,7 @@ Item {
             Label {
                 Layout.topMargin: 24
                 Layout.bottomMargin: 14
-                text: "发博节奏"
+                text: "记录节奏"
                 font.family: pane.api.readingFamily
                 font.pixelSize: Theme.annualSectionSize
                 font.bold: true
@@ -69,7 +69,9 @@ Item {
                 Layout.bottomMargin: 8
                 Label {
                     Layout.fillWidth: true
-                    text: "点选月份、日期或时段查看博文，再点一次回到全年。"
+                    objectName: "reviewPeriodHint"
+                    text: clock.hasPeak ? "点选月份、日期或时段查看记录，再点一次回到全年。"
+                                        : "点选月份或日期查看记录，再点一次回到全年。"
                     wrapMode: Text.Wrap
                     font.pixelSize: Theme.metaSize
                     color: Theme.muted
@@ -100,6 +102,7 @@ Item {
                 color: Theme.green
             }
             PostingClock {
+                id: clock
                 api: pane.api
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: 24
@@ -121,7 +124,7 @@ Item {
             Label {
                 visible: pane.report.layout.words.length > 0
                 Layout.fillWidth: true
-                text: pane.report.word ? "正在阅读「" + pane.report.word + "」的 " + pane.report.docs + " 篇原文" : "点选关键词，在左侧阅读相关原文。"
+                text: pane.report.word ? "正在阅读含「" + pane.report.word + "」的 " + pane.report.docs + " 条记录" : "点选关键词，在左侧阅读相关原文。"
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: Theme.muted
