@@ -10,6 +10,7 @@ from PySide6.QtCore import Property, QLockFile, QObject, QSettings, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from wordkeep_backend import AnalysisConfig
 
+from .about import LINKS, license_files, product_info
 from .storage import atomic_write
 from .word_lists import (
     DICTIONARY,
@@ -20,7 +21,7 @@ from .word_lists import (
     WordListStore,
 )
 
-SECTIONS = ("分析设置", "个人词典", "停用词", "应用维护")
+SECTIONS = ("分析设置", "个人词典", "停用词", "应用维护", "关于")
 LOG_LEVELS = (
     ("错误", "ERROR"),
     ("警告（默认）", "WARNING"),
@@ -220,7 +221,7 @@ class SettingsSession(QObject):
                 self.saved = self.preferences.analysis_values()
             elif section == 3:
                 self.saved = dict(level=self.preferences.log_level())
-            else:
+            elif section in (1, 2):
                 base = self.preferences.word_lists.read()
                 self.saved = dict(text=base.cleaned.text(self._kind))
                 self._base = base
@@ -418,6 +419,24 @@ class SettingsSession(QObject):
         ):
             self.error = "无法打开应用数据目录。"
             self.changed.emit()
+
+    @Slot(result="QVariantMap")
+    def aboutInfo(self) -> dict:
+        return product_info(self.preferences.resources)
+
+    @Slot(str, result=str)
+    def licenseText(self, name: str) -> str:
+        path = license_files(self.preferences.resources).get(name)
+        if path:
+            try:
+                return path.read_text(encoding="utf-8").strip()
+            except OSError, UnicodeError:
+                pass
+        return "无法读取许可文件，请前往项目主页查看。"
+
+    @Slot(str, result=bool)
+    def openSupport(self, key: str) -> bool:
+        return key in LINKS and QDesktopServices.openUrl(QUrl(LINKS[key][2]))
 
     @Slot()
     def uninstall(self) -> None:

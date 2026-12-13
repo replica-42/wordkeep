@@ -6,6 +6,8 @@
 
 在 Wordkeep Releases 下载以 `wordkeep-qt-` 开头的安装包。macOS 打开 `.dmg` 后将拾言拖入「应用程序」，Windows 运行 `.exe` 安装程序。[Wordkeep Releases](https://github.com/replica-42/wordkeep/releases)
 
+打开 **设置 → 关于** 可以查看当前版本和开源许可，也可以前往项目主页、使用指南、问题反馈和版本发布页。
+
 ## 1. 导入内容并分析词频
 
 ### 普通文章

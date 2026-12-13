@@ -10,6 +10,8 @@ ColumnLayout {
     readonly property bool canSaveAndAnalyze: canAnalyze && (settings.section === 1 || settings.section === 2)
     signal saveAndAnalyze()
     readonly property var settings: session.state
+    readonly property bool showingAbout: settings.section === 4
+    readonly property bool licenseOpen: !!about.item && about.item.licenseOpen
     spacing: 0
 
     RowLayout {
@@ -24,6 +26,7 @@ ColumnLayout {
             color: Theme.green
         }
         ActionButton {
+            objectName: "backFromSettings"
             text: "返回工作区"
             icon.source: "../assets/arrow-left.svg"
             onClicked: pane.session.navigate(-1)
@@ -48,6 +51,7 @@ ColumnLayout {
                     id: sectionButton
                     required property int index
                     required property string modelData
+                    objectName: "settingsSection" + index
                     Layout.fillWidth: true
                     implicitHeight: 32
                     highlighted: pane.settings.section === index
@@ -85,7 +89,8 @@ ColumnLayout {
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: pane.settings.section === 0 ? 0 : pane.settings.section === 3 ? 2 : 1
+                // The two word lists share one editor.
+                currentIndex: [0, 1, 1, 2, 3][pane.settings.section]
 
                 ScrollView {
                     contentWidth: availableWidth
@@ -265,11 +270,21 @@ ColumnLayout {
                         Layout.fillHeight: true
                     }
                 }
+                Loader {
+                    id: about
+                    active: pane.showingAbout
+                    sourceComponent: AboutPane {
+                        session: pane.session
+                        readingFamily: pane.readingFamily
+                    }
+                }
             }
             Divider {
+                visible: !pane.showingAbout
                 Layout.fillWidth: true
             }
             RowLayout {
+                visible: !pane.showingAbout
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.toolbarHeight
                 spacing: 8

@@ -10,7 +10,7 @@ ApplicationWindow {
     readonly property var articles: controller.articles
     readonly property var articleState: articles.state
     readonly property bool sheet: articleState.importing || articleState.editing
-    readonly property bool modalOpen: shareCard.opened || textMask.opened || wordPrompt.visible || articlePrompt.visible || sheet
+    readonly property bool modalOpen: shareCard.opened || textMask.opened || wordPrompt.visible || articlePrompt.visible || sheet || settingsPane.licenseOpen
     property bool appendFiles: false
 
     function chooseFiles(append, folder) {
@@ -250,6 +250,7 @@ ApplicationWindow {
         }
 
         SettingsPane {
+            id: settingsPane
             session: root.controller.settings
             readingFamily: root.controller.readingFamily
             canAnalyze: root.work.canAnalyze && !root.controller.edits.state.pending.length
