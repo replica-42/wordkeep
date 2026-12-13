@@ -9,6 +9,12 @@ source = root / "src/wordkeep_qt"
 shared = run_path(str(root.parent / "wordkeep-backend/packaging/build.py"))
 macos = sys.platform == "darwin"
 signing_identity = (os.environ.get("WORDKEEP_CODESIGN_IDENTITY") or None) if macos else None
+version = os.environ.get("WORDKEEP_QT_BUNDLE_VERSION")
+if version is None:
+    with (root / "pyproject.toml").open("rb") as stream:
+        version = tomllib.load(stream)["project"]["version"]
+version_file = Path(workpath) / "version.txt"
+version_file.write_text(version, encoding="utf-8")
 
 application = Analysis(
     [str(root / "packaging/entry.py")],
@@ -17,6 +23,7 @@ application = Analysis(
     datas=[
         (str(source / "qml"), "wordkeep_qt/qml"),
         (str(source / "assets"), "wordkeep_qt/assets"),
+        (str(version_file), "wordkeep_qt"),
     ],
     hiddenimports=list(shared["EXECUTORCH_IMPORTS"]),
     hooksconfig={"matplotlib": {"backends": ["Agg"]}},
@@ -38,10 +45,6 @@ bundle = COLLECT(
     executable, application.binaries, application.datas, upx=False, name="wordkeep-app"
 )
 if macos:
-    version = os.environ.get("WORDKEEP_QT_BUNDLE_VERSION")
-    if version is None:
-        with (root / "pyproject.toml").open("rb") as stream:
-            version = tomllib.load(stream)["project"]["version"]
     app = BUNDLE(
         bundle,
         name="wordkeep-app.app",
