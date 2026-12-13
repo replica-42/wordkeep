@@ -17,7 +17,7 @@ from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent, QTextDocumentFragm
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from wordkeep_backend import AnalysisResult, Term, WordCloudResult
 from wordkeep_backend.core.workspace import WorkspaceStore
 
@@ -1209,8 +1209,15 @@ class QmlTest(TestCase):
     def test_compact_layout_reveals_advanced_fields(self) -> None:
         with TemporaryDirectory() as directory:
             with self.open_window(Preferences(Path(directory))) as (_, window):
+                # Visibility changes before the grid has recomputed field bounds.
+                frame = QSignalSpy(window.frameSwapped)
+
+                def wait_for_layout() -> None:
+                    window.update()
+                    self.assertTrue(frame.wait(2000), "等待排版区域完成绘制超时")
+
                 window.resize(window.minimumSize())
-                QTest.qWait(40)
+                wait_for_layout()
                 more = window.findChild(QQuickItem, "moreLayout")
                 fields = window.findChild(QQuickItem, "layoutFields")
                 self.assertTrue(more.isVisible())
@@ -1219,7 +1226,7 @@ class QmlTest(TestCase):
                     QTest.mouseClick(
                         window, Qt.LeftButton, Qt.NoModifier, center.toPoint()
                     )
-                    QTest.qWait(60)
+                    wait_for_layout()
                     viewport = fields.mapRectToScene(fields.boundingRect())
                     for name in ("wordLimit", "exportScale"):
                         field = window.findChild(QQuickItem, name)
