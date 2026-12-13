@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from wordcloud.wordcloud import FONT_PATH
 from wordkeep_backend import AnalysisResult, Post, Term
 
@@ -370,13 +370,14 @@ class WorkbenchAnalysisTest(TestCase):
     def test_status_expires_and_a_new_task_supersedes_old_notices(self):
         work = self.work
         self.assertEqual(work.state["statusKind"], "notice")
+        expired = QSignalSpy(work.jobs._timeout.timeout)
         work.jobs.notify("文件已读取", duration_ms=10)
-        QTest.qWait(50)
+        self.assertTrue(expired.wait(1000))
         self.assertEqual(work.state["statusKind"], "idle")
         self.assertEqual(work.status, "")
         work.jobs.notify("已保存", duration_ms=10)
         work.jobs.notify("已换色")
-        QTest.qWait(50)
+        self.assertFalse(expired.wait(50))
         self.assertEqual(work.status, "已换色")
         work.analyze()
         self.assertEqual(work.state["statusKind"], "running")
