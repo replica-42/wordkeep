@@ -4,6 +4,8 @@
 
 [阅读使用指南](docs/usage/Usage.md)，了解如何导入博文、粘贴或批量追加文章、生成和导出词云，以及查看年度回顾。
 
+[用 AI 整理词云素材](docs/usage/LLM_USAGE.md)。复制指令给 AI 助手，它会根据原文是否带日期，选择博文 JSONL 或普通文章格式。
+
 - [wordkeep-qt](wordkeep-qt/README.md) 提供 PySide6 Qt Quick 桌面客户端和 macOS、Windows 安装包构建入口。
 - [wordkeep-backend](wordkeep-backend/README.md) 提供分词、词频统计和词云生成的 Python API，由 Qt 客户端直接调用。
 

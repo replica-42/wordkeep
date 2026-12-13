@@ -10,7 +10,8 @@ ApplicationWindow {
     readonly property var articles: controller.articles
     readonly property var articleState: articles.state
     readonly property bool sheet: articleState.importing || articleState.editing
-    readonly property bool modalOpen: shareCard.opened || textMask.opened || wordPrompt.visible || articlePrompt.visible || sheet || settingsPane.licenseOpen
+    readonly property bool modalOpen: shareCard.opened || textMask.opened || wordPrompt.visible
+        || articlePrompt.visible || sheet || settingsPane.licenseOpen || promptPreview.visible
     property bool appendFiles: false
 
     function chooseFiles(append, folder) {
@@ -112,6 +113,7 @@ ApplicationWindow {
                         api: root.controller
                         chooseFiles: root.chooseFiles
                         onEditArticle: update => editor.begin(update)
+                        onPreviewPrompt: promptPreview.showPrompt()
                     }
                     Reader {
                         anchors.fill: parent
@@ -258,6 +260,11 @@ ApplicationWindow {
         }
     }
 
+    ImportPromptDialog {
+        id: promptPreview
+        api: root.controller
+    }
+
     WordPrompt {
         id: wordPrompt
         objectName: "wordPrompt"
@@ -373,7 +380,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequences: [StandardKey.Close]
-        onActivated: root.close()
+        onActivated: promptPreview.visible ? promptPreview.close() : root.close()
     }
     Shortcut {
         sequences: [StandardKey.Quit]

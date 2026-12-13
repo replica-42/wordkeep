@@ -1,7 +1,8 @@
-"""Product information and notices for source and packaged installations."""
+"""Product information and bundled documentation for source and packaged installs."""
 
 import sys
 import tomllib
+from html import escape
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -33,6 +34,32 @@ def app_version() -> str:
         return version("wordkeep-qt")
     except PackageNotFoundError:
         return "开发版"
+
+
+def import_prompt() -> dict[str, str]:
+    """Preview and copy the same plain-text block published in the usage guide."""
+    module = Path(__file__).resolve()
+    path = module.with_name("LLM_USAGE.md")
+    if not path.is_file():
+        path = module.parents[3] / "docs/usage/LLM_USAGE.md"
+    guide = path.read_text(encoding="utf-8")
+    _, start, rest = guide.partition("```text\n")
+    text, end, _ = rest.partition("\n```")
+    if not start or not end or not text.strip():
+        raise ValueError("整理指令正文缺失")
+
+    paragraphs = []
+    for block in escape(text).split("\n\n"):
+        # Multi-line sections start with a heading. Standalone paragraphs do not.
+        title, newline, body = block.partition("\n")
+        if newline:
+            block = f"<b>{title}</b>\n{body}"
+        paragraphs.append(
+            '<p style="line-height:120%; margin:0 0 16px">'
+            + block.replace("\n", "<br>")
+            + "</p>"
+        )
+    return dict(text=text, preview="".join(paragraphs))
 
 
 def license_files(resources: Path) -> dict[str, Path]:

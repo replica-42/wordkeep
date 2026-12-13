@@ -23,6 +23,7 @@ application = Analysis(
     datas=[
         (str(source / "qml"), "wordkeep_qt/qml"),
         (str(source / "assets"), "wordkeep_qt/assets"),
+        (str(root.parent / "docs/usage/LLM_USAGE.md"), "wordkeep_qt"),
         (str(version_file), "wordkeep_qt"),
     ],
     hiddenimports=list(shared["EXECUTORCH_IMPORTS"]),

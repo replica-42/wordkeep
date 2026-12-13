@@ -8,11 +8,27 @@ from unittest.mock import patch
 
 from PySide6.QtCore import QObject
 
-from wordkeep_qt.about import app_version, license_files
+from wordkeep_qt.about import app_version, import_prompt, license_files
 from wordkeep_qt.settings import Preferences, SettingsSession, resource_root
 
 
 class SettingsTest(TestCase):
+    def test_bundled_import_prompt_keeps_source_text_and_escapes_preview(self) -> None:
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            guide = folder / "LLM_USAGE.md"
+            text = '正文里的 <标签> 和 &\n\n格式\n{"content":"第一行\\n第二行"}'
+            with patch("wordkeep_qt.about.__file__", str(folder / "about.py")):
+                guide.write_text(f"前言\n```text\n{text}\n```\n说明", encoding="utf-8")
+                prompt = import_prompt()
+                self.assertEqual(prompt["text"], text)
+                self.assertIn("&lt;标签&gt; 和 &amp;", prompt["preview"])
+                self.assertIn("<b>格式</b>", prompt["preview"])
+                for invalid in ("说明", "```text\n\n```", "```text\n正文"):
+                    guide.write_text(invalid, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        import_prompt()
+
     def test_about_reads_local_notices_without_opening_word_lists(self) -> None:
         with TemporaryDirectory() as directory:
             preferences = Preferences(Path(directory))

@@ -83,6 +83,40 @@ class Workflows(TestCase):
         ui.checkpoint(checkpoint)
         return ui.work.studio.output
 
+    def test_preview_and_copy_import_prompt(self):
+        guide = Path(__file__).resolve().parents[3] / "docs/usage/LLM_USAGE.md"
+        expected = (
+            guide.read_text(encoding="utf-8").split("```text\n")[1].split("\n```")[0]
+        )
+        with self.window() as ui:
+            ui.window.resize(1180, 780)
+            QTest.qWait(50)
+            ui.checkpoint("home")
+            # Keep the user's clipboard intact when exercising a visible window.
+            with patch("wordkeep_qt.controller.QGuiApplication") as gui:
+                write = gui.clipboard.return_value.setText
+                ui.click("previewImportPrompt")
+                write.assert_not_called()
+                self.assertIn(
+                    "先确定素材范围", ui.item("importPromptBody").property("text")
+                )
+                ui.checkpoint("preview")
+                ui.click("copyImportPrompt")
+                write.assert_called_once_with(expected)
+                self.assertIn("已复制", ui.item("promptCopyFeedback").property("text"))
+                ui.checkpoint("copied")
+                ui.click("closeImportPrompt")
+            ui.window.resize(900, 660)
+            QTest.qWait(50)
+            ui.checkpoint("compact")
+            ui.click("previewImportPrompt")
+            self.assertEqual(ui.item("promptCopyFeedback").property("text"), "")
+            ui.checkpoint("compact-preview")
+            QTest.keyClick(ui.window, Qt.Key_Escape)
+            ui.wait(lambda: not ui.item("importPromptBody").isVisible(), "关闭指令预览")
+            self.load_posts(ui)
+            self.assertFalse(ui.item("previewImportPrompt").isVisible())
+
     def test_import_analyze_and_read(self):
         with self.window() as ui:
             self.analyze(ui)

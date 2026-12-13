@@ -7,11 +7,13 @@ ColumnLayout {
     required property var api
     required property var chooseFiles
     signal editArticle(bool update)
+    signal previewPrompt()
     readonly property var articles: api.articles.state
     readonly property bool reading: articles.reading
     readonly property var work: api.state
     readonly property bool welcome: !work.filename
-    readonly property real inset: welcome ? Math.max(14, width * 0.09) : 0
+    // Keep room for the welcome text when the user narrows the left pane.
+    readonly property real inset: welcome ? Math.max(14, Math.min(width * 0.09, (width - 264) / 2)) : 0
     spacing: 0
 
     Item {
@@ -156,10 +158,47 @@ ColumnLayout {
         color: Theme.muted
         font.pixelSize: Theme.metaSize
     }
+    ColumnLayout {
+        visible: panel.welcome
+        Layout.fillWidth: true
+        Layout.leftMargin: panel.inset
+        Layout.rightMargin: panel.inset
+        Layout.topMargin: panel.height < 650 ? 18 : 26
+        spacing: 10
+        Divider {
+            Layout.fillWidth: true
+            Layout.bottomMargin: 10
+        }
+        Label {
+            Layout.fillWidth: true
+            text: "想用聊天记录或日记做词云？"
+            color: Theme.green
+            font.family: panel.api.readingFamily
+            font.pixelSize: Math.min(Theme.titleSize, Math.floor(width / 13))
+            font.bold: true
+            wrapMode: Text.Wrap
+        }
+        Label {
+            Layout.fillWidth: true
+            text: "让 AI 助手把原文整理成可导入的文件。"
+            color: Theme.muted
+            font.pixelSize: Theme.bodySize
+            wrapMode: Text.Wrap
+            lineHeight: 1.35
+        }
+        ActionButton {
+            objectName: "previewImportPrompt"
+            text: "预览整理指令…"
+            controlHeight: 36
+            leftPadding: 14
+            enabled: !panel.work.busy
+            onClicked: panel.previewPrompt()
+        }
+    }
     Item {
         visible: panel.welcome
         Layout.fillHeight: true
-        Layout.preferredHeight: 280
+        Layout.preferredHeight: 140
     }
 
     GridLayout {

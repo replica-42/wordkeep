@@ -11,6 +11,7 @@ from wordkeep_backend import AnalysisResult, AnalysisRunner, Term
 from wordkeep_backend.core.font_catalog import font_catalog_path
 from wordkeep_backend.core.workspace import WorkspaceStore
 
+from .about import import_prompt
 from .analysis import AnalysisInputs, AnalysisScope, AnalysisSession
 from .annual import excerpt_choices, reading_family, render_card
 from .article_files import FORMATS
@@ -610,6 +611,16 @@ class Workbench(QObject):
                 self.review.keyword = None
                 self.annualChanged.emit()
             self.readerChanged.emit()
+
+    @Slot(result="QVariantMap")
+    def importPrompt(self) -> dict:
+        try:
+            return import_prompt()
+        except OSError, ValueError:
+            self.jobs.report_error(
+                "无法读取整理指令，请从使用指南打开「用 AI 整理拾言词云素材」。"
+            )
+            return {}
 
     @Slot(str)
     def copy(self, text: str) -> None:
