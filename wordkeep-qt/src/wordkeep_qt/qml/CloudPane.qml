@@ -10,13 +10,14 @@ PaneSplit {
     readonly property var cloud: studio.cloud
     readonly property bool generating: work.job === "generate"
     readonly property bool prior: work.articles && !!cloud.previous && !cloud.image && !cloud.mask && !generating
-    readonly property bool example: !prior && !cloud.image && !cloud.mask && !work.analyzed && !generating
     readonly property bool hasWords: work.hasTerms && !work.stale
-    readonly property bool blankCanvas: !prior && hasWords && !generating && !cloud.image && !cloud.mask
     readonly property bool narrow: width <= 620
-    readonly property string previewSource: generating ? "" : prior ? cloud.previous : example ? "../assets/example-cloud.png" : cloud.image || cloud.maskPreview || (cloud.maskPreviewPending ? "" : cloud.maskImage)
-    readonly property int previewWidth: example || prior ? preview.sourceSize.width : cloud.image ? cloud.imageWidth : cloud.maskImage ? cloud.width : 0
-    readonly property int previewHeight: example || prior ? preview.sourceSize.height : cloud.image ? cloud.imageHeight : cloud.maskImage ? cloud.height : 0
+    readonly property string previewSource: generating ? "" : prior ? cloud.previous
+        : cloud.image || cloud.maskPreview || (cloud.maskPreviewPending ? "" : cloud.maskImage)
+    readonly property bool blankCanvas: !previewSource && !generating && !cloud.maskPreviewPending
+        && (!work.analyzed || hasWords)
+    readonly property int previewWidth: prior ? preview.sourceSize.width : cloud.image ? cloud.imageWidth : cloud.width
+    readonly property int previewHeight: prior ? preview.sourceSize.height : cloud.image ? cloud.imageHeight : cloud.height
     signal createTextMask()
     layoutName: "cloud"
     orientation: Qt.Vertical
@@ -69,8 +70,6 @@ PaneSplit {
                 text: {
                     if (pane.prior)
                         return "上次成图 · " + pane.cloud.sourceCount + " 篇";
-                    if (pane.example)
-                        return "示例词云";
                     if (pane.generating)
                         return "正在生成词云";
                     if (!pane.cloud.image) {
@@ -172,7 +171,7 @@ PaneSplit {
                     cache: false
                     fillMode: Image.PreserveAspectFit
                     opacity: pane.prior || (pane.cloud.image && pane.cloud.stale) ? 0.7 : 1
-                    Accessible.name: pane.example ? "示例词云" : pane.prior ? "上次成图" : pane.cloud.image ? "根据词频生成的词云" : pane.cloud.maskPreview ? "蒙版填充示例" : "词云蒙版预览"
+                    Accessible.name: pane.prior ? "上次成图" : pane.cloud.image ? "根据词频生成的词云" : pane.cloud.maskPreview ? "蒙版填充示例" : "词云蒙版预览"
                 }
             }
             Column {
@@ -180,12 +179,20 @@ PaneSplit {
                 visible: !pane.previewSource
                 spacing: 8
                 Label {
+                    objectName: "cloudPreviewHint"
                     anchors.horizontalCenter: parent.horizontalCenter
-                    visible: !pane.generating
-                    text: pane.blankCanvas ? "尚未生成词云"
-                        : pane.cloud.maskPreviewPending ? "正在准备配色预览…"
-                        : pane.work.stale ? "等待重新分析"
-                        : pane.work.articles ? "尚无符合条件的词语" : "未提取到词语，请调整日期或词表"
+                    visible: !pane.generating && text.length > 0
+                    text: {
+                        if (pane.cloud.maskPreviewPending)
+                            return "正在准备配色预览…";
+                        if (!pane.work.analyzed)
+                            return pane.work.filename ? "分析后可生成词云" : "";
+                        if (pane.work.stale)
+                            return "等待重新分析";
+                        if (pane.hasWords)
+                            return "尚未生成词云";
+                        return pane.work.articles ? "尚无符合条件的词语" : "未提取到词语，请调整日期或词表";
+                    }
                     color: Theme.muted
                     font.pixelSize: Theme.metaSize
                 }

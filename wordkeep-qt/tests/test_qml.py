@@ -19,6 +19,7 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from wordkeep_backend import AnalysisResult, Term, WordCloudResult
+from wordkeep_backend.core.workspace import WorkspaceStore
 
 import wordkeep_qt
 from wordkeep_qt.controller import Workbench
@@ -274,6 +275,13 @@ class QmlTest(TestCase):
                     return result
 
                 zoom = window.findChild(QObject, "cloudZoom")
+                self.assertFalse(zoom.property("visible"))
+                png = Path(wordkeep_qt.__file__).with_name("assets") / "wordkeep.png"
+                workbench.studio.set_output(
+                    WordCloudResult(png.read_bytes(), 64, 64, ("词",))
+                )
+                self.app.processEvents()
+                self.assertTrue(zoom.property("visible"))
                 evaluate(zoom, "forceActiveFocus(); popup.open()")
                 self.app.processEvents()
                 self.assertTrue(evaluate(zoom, "popup.y > height"))
@@ -698,6 +706,40 @@ class QmlTest(TestCase):
                     .startswith("image://wordkeep/cloud/")
                 )
 
+    def test_unavailable_saved_mask_falls_back_to_blank_canvas(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            preferences = Preferences(root / "profile")
+            settings = dict(
+                text="A",
+                font_path=str(root / "missing.ttf"),
+                width=300,
+                height=200,
+                font_size=None,
+            )
+            WorkspaceStore(preferences.profile).save(
+                {"mask": {"kind": "text", "settings": settings}}
+            )
+            with self.open_window(preferences) as (work, window):
+                hint = window.findChild(QQuickItem, "cloudPreviewHint")
+                canvas = window.findChild(QQuickItem, "emptyCanvas")
+                self.assertTrue(hint.isVisible())
+                self.assertFalse(canvas.isVisible())
+                with (
+                    patch("wordkeep_qt.studio.list_system_fonts", return_value=()),
+                    patch("wordkeep_qt.studio.list_colormaps", return_value=("ocean",)),
+                    self.assertLogs("wordkeep_qt.studio", level="WARNING"),
+                ):
+                    work.load_resources()
+                    deadline = monotonic() + 5
+                    while work.studio.resources and monotonic() < deadline:
+                        self.app.processEvents()
+                        sleep(0.01)
+                self.assertIsNone(work.studio.resources)
+                self.assertFalse(hint.isVisible())
+                self.assertTrue(canvas.isVisible())
+                self.assertFalse(work.studio.cloud["maskPreviewPending"])
+
     def test_reopened_window_restores_layout_and_text_mask_only(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -742,7 +784,19 @@ class QmlTest(TestCase):
                     "未应用的草稿", str(font), 440, 300, 18, False, True
                 )
 
-            with self.open_window(Preferences(root / "profile")) as (restored, _):
+            with self.open_window(Preferences(root / "profile")) as (restored, window):
+                hint = window.findChild(QQuickItem, "cloudPreviewHint")
+                self.assertTrue(hint.isVisible())
+                self.assertEqual(hint.property("text"), "正在准备配色预览…")
+                self.assertTrue(
+                    window.findChild(QObject, "cloudPreview")
+                    .property("source")
+                    .isEmpty()
+                )
+                self.assertFalse(
+                    window.findChild(QQuickItem, "emptyCanvas").isVisible()
+                )
+                self.assertFalse(window.findChild(QQuickItem, "cloudZoom").isVisible())
                 self.assertEqual(
                     restored.studio.options.remembered(),
                     {
@@ -778,6 +832,9 @@ class QmlTest(TestCase):
                     wait_for_workbench(restored)
                 self.assertEqual(restored.studio.options.canvas(), (420, 380))
                 self.assertIn("mask", restored.images.frames)
+                self.finish_mask_preview(restored)
+                self.assertFalse(hint.isVisible())
+                self.assertTrue(window.findChild(QQuickItem, "cloudZoom").isVisible())
                 restored.openPosts(QUrl.fromLocalFile(str(posts)))
                 wait_for_workbench(restored)
                 self.assertEqual(restored.timeline.start, "2020-01-01")
@@ -795,6 +852,10 @@ class QmlTest(TestCase):
                 saved = restored.workspace_store.read()
                 self.assertIsNone(saved["mask"])
                 self.assertEqual(saved["text_mask"]["text"], "未应用的草稿")
+
+            with self.open_window(preferences) as (work, window):
+                self.assertFalse(work.studio.cloud["maskPreviewPending"])
+                self.assertTrue(window.findChild(QQuickItem, "emptyCanvas").isVisible())
 
     def test_invalid_dates_cannot_reactivate_exports_after_word_list_change(
         self,
@@ -1006,7 +1067,19 @@ class QmlTest(TestCase):
             with self.open_window(Preferences(root / "profile")) as (workbench, window):
                 title = window.findChild(QObject, "cloudPreviewTitle")
                 placeholder = window.findChild(QQuickItem, "emptyCanvas")
-                self.assertEqual(title.property("text"), "示例词云")
+                self.assertEqual(title.property("text"), "词云预览")
+                self.assertTrue(placeholder.isVisible())
+                self.assertTrue(
+                    window.findChild(QObject, "cloudPreview")
+                    .property("source")
+                    .isEmpty()
+                )
+                self.assertFalse(
+                    window.findChild(QQuickItem, "cloudPreviewHint").isVisible()
+                )
+                workbench.studio.setCloud("width", 1080)
+                self.assertAlmostEqual(placeholder.width() / placeholder.height(), 1)
+                workbench.studio.setCloud("width", 1920)
                 self.assertFalse(workbench.timeline.posts)
                 self.assertFalse(workbench.studio.cloud["exportable"])
                 url = QUrl.fromLocalFile(str(path))

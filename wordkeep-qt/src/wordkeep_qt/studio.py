@@ -78,6 +78,8 @@ class CloudStudio(QObject):
         self.source_count = 0
         self._text_request = 0
         self._mask_version = 0
+        # The first QML frame precedes the asynchronous resource load.
+        self._restoring_mask = self._workspace.get("mask") is not None
         self._mask_preview = MaskCloudPreview()
         self._mask_preview_job: Job | None = None
         self._sample_request: tuple[int, str, str] | None = None
@@ -162,7 +164,8 @@ class CloudStudio(QObject):
             maskPreview=f"image://wordkeep/mask-preview/{self._sample_version}"
             if has_sample
             else "",
-            maskPreviewPending=bool(
+            maskPreviewPending=(self._restoring_mask and self._mask_version == 0)
+            or bool(
                 sample
                 and not has_sample
                 and (
@@ -270,18 +273,20 @@ class CloudStudio(QObject):
     @Slot(object, object)
     def _resources_loaded(self, result, error) -> None:
         self.resources = None
+        self._restoring_mask = False
         if self.jobs.closing:
             self.stopped.emit()
-        elif result is not None:
+            return
+        if result is not None:
             fonts, colormaps, mask_version, mask = result
             self.options.load_resources(fonts, colormaps)
             self._sample_request = None
             if mask is not None and mask_version == self._mask_version:
                 self.options.mask = mask
                 self.images.frames["mask"] = QImage.fromData(mask.data)
-            self.cloudChanged.emit()
         else:
             self.jobs.report_error(f"无法读取系统字体，可选择字体文件。{error}")
+        self.cloudChanged.emit()
 
     @staticmethod
     def _restore_text_mask(saved: object) -> MaskImage | None:

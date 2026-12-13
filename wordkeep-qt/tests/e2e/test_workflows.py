@@ -58,10 +58,17 @@ class Workflows(TestCase):
 
     def load_posts(self, ui):
         self.assertFalse(ui.item("annualTab").isVisible())
+        self.assertTrue(ui.item("emptyCanvas").isVisible())
+        self.assertFalse(ui.item("cloudPreviewHint").isVisible())
+        self.assertFalse(ui.item("cloudZoom").isVisible())
         ui.file("importPosts", "postsFile", self.source.name)
         self.assertEqual(ui.work.state["totalPosts"], str(len(POSTS)))
         self.assertTrue(ui.item("annualTab").isVisible())
         self.assertEqual(ui.item("reviewYear").property("currentText"), "2026")
+        self.assertTrue(ui.item("emptyCanvas").isVisible())
+        self.assertEqual(
+            ui.item("cloudPreviewHint").property("text"), "分析后可生成词云"
+        )
         ui.checkpoint("import")
 
     def analyze(self, ui):
@@ -71,6 +78,7 @@ class Workflows(TestCase):
         ui.click("analyzePosts")
         ui.ready()
         self.assertTrue(ui.item("emptyCanvas").isVisible())
+        self.assertEqual(ui.item("cloudPreviewHint").property("text"), "尚未生成词云")
         self.assertEqual(ui.work.termDetail["word"], "朋友")
         self.assertEqual(ui.item("readTerm").property("text"), "查看 8 篇原文")
         ui.checkpoint("analysis")
@@ -78,6 +86,7 @@ class Workflows(TestCase):
     def generate(self, ui, checkpoint="generated"):
         ui.click("generateCloud")
         ui.ready()
+        self.assertTrue(ui.item("cloudZoom").isVisible())
         self.assertTrue(ui.item("exportCloud").isEnabled())
         self.assertTrue(ui.work.studio.output.rendered_words)
         ui.checkpoint(checkpoint)
