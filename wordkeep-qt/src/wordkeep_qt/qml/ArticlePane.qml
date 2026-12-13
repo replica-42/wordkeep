@@ -6,6 +6,7 @@ ColumnLayout {
     id: pane
     required property var api
     signal editArticle()
+    signal previewPrompt()
     readonly property var articles: api.articles
     readonly property var info: articles.state
     readonly property var page: articles.page
@@ -234,12 +235,12 @@ ColumnLayout {
                     const start = matches[index];
                     select(start, start + pane.doc.word.length);
                     const y = positionToRectangle(start).y;
-                    scroll.contentItem.contentY = Math.max(0, Math.min(height - scroll.height, y - scroll.height * 0.3));
+                    (scroll.contentItem as Flickable).contentY = Math.max(0, Math.min(height - scroll.height, y - scroll.height * 0.3));
                 }
                 function reset() {
                     deselect();
                     index = -1;
-                    scroll.contentItem.contentY = 0;
+                    (scroll.contentItem as Flickable).contentY = 0;
                     const positions = [];
                     if (pane.doc.word) {
                         const value = getText(0, length);
@@ -274,16 +275,26 @@ ColumnLayout {
         }
     }
 
+    Divider { Layout.fillWidth: true }
     RowLayout {
-        visible: pane.info.canUndo
         Layout.fillWidth: true
         Layout.preferredHeight: Theme.toolbarHeight
+        ActionButton {
+            objectName: "articleDateHelp"
+            text: "如何按日期查看？"
+            flat: true
+            leftPadding: 6
+            enabled: !pane.busy
+            onClicked: pane.previewPrompt()
+        }
         Label {
             Layout.fillWidth: true
-            text: "已从列表移除"
+            text: pane.info.canUndo ? "已从列表移除" : ""
+            elide: Text.ElideRight
             color: Theme.muted
         }
         ActionButton {
+            visible: pane.info.canUndo
             objectName: "undoRemove"
             text: "撤销"
             flat: true

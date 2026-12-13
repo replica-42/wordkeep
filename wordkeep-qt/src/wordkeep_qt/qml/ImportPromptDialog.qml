@@ -23,7 +23,7 @@ Dialog {
     onOpened: {
         body.cursorPosition = 0;
         body.deselect();
-        paper.contentItem.contentY = 0;
+        (paper.contentItem as Flickable).contentY = 0;
         body.forceActiveFocus();
     }
     onClosed: copied.stop()
@@ -40,23 +40,42 @@ Dialog {
     contentItem: ColumnLayout {
         spacing: 12
         Label {
-            text: "预览整理指令"
+            text: "预览 AI 整理指令"
             color: Theme.green
             font.family: dialog.api.readingFamily
             font.pixelSize: Theme.readingTitleSize
             font.bold: true
         }
         Label {
+            objectName: "articleDateExplanation"
+            visible: dialog.api.state.articles || dialog.api.articles.state.editing
             Layout.fillWidth: true
-            text: "把指令发给常用的 AI 助手，再告诉它你想用哪些文字做词云。"
+            text: "文档或粘贴的文字会按整篇文章读取，日期也是正文的一部分。要按日期查看，需要把每条原文和对应的日期整理成一份记录文件。"
+            wrapMode: Text.Wrap
+            font.pixelSize: Theme.bodySize
+            color: Theme.ink
+        }
+        Label {
+            Layout.fillWidth: true
+            text: "把指令发给常用的 AI 助手，附上原文，告诉它你想用哪些内容。拿到文件后，拖进拾言工作台即可。"
             wrapMode: Text.Wrap
             font.pixelSize: Theme.bodySize
             color: Theme.muted
+        }
+        Label {
+            Layout.fillWidth: true
+            text: "比如「只用我发的消息，保留日期，我想按月看。」"
+            padding: 10
+            wrapMode: Text.Wrap
+            font.pixelSize: Theme.bodySize
+            color: Theme.green
+            background: Rectangle { color: Theme.hover; radius: Theme.controlRadius }
         }
         ScrollView {
             id: paper
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 0
             contentWidth: availableWidth
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             ScrollBar.vertical.policy: ScrollBar.AlwaysOn

@@ -133,6 +133,7 @@ ApplicationWindow {
                         anchors.rightMargin: 8
                         visible: root.articleState.editing
                         api: root.controller
+                        onPreviewPrompt: promptPreview.showPrompt()
                     }
                 }
 
@@ -288,6 +289,7 @@ ApplicationWindow {
     }
 
     DropArea {
+        id: fileDrop
         anchors.fill: parent
         enabled: !root.work.settings && !root.work.busy && !root.modalOpen
         property string actionText: ""
@@ -310,7 +312,7 @@ ApplicationWindow {
             color: Theme.dropOverlay
             Label {
                 anchors.centerIn: parent
-                text: parent.parent.actionText
+                text: fileDrop.actionText
                 font.family: root.controller.readingFamily
                 font.pixelSize: 30
                 color: Theme.green
@@ -404,7 +406,8 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: !wordPrompt.visible && !articlePrompt.visible && (root.sheet || (!root.modalOpen && (root.work.settings || root.work.cancellable || !!root.controller.reader.word || root.articleState.reading)))
+        enabled: !wordPrompt.visible && !articlePrompt.visible && !promptPreview.visible
+            && (root.sheet || (!root.modalOpen && (root.work.settings || root.work.cancellable || !!root.controller.reader.word || root.articleState.reading)))
         onActivated: {
             if (root.work.settings)
                 root.controller.settings.navigate(-1);

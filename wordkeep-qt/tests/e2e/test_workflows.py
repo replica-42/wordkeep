@@ -100,12 +100,15 @@ class Workflows(TestCase):
         with self.window() as ui:
             ui.window.resize(1180, 780)
             QTest.qWait(50)
+            self.assertEqual(ui.item("pasteArticle").property("text"), "粘贴文字…")
+            self.assertFalse(ui.item("importFormats").isVisible())
             ui.checkpoint("home")
             # Keep the user's clipboard intact when exercising a visible window.
             with patch("wordkeep_qt.controller.QGuiApplication") as gui:
                 write = gui.clipboard.return_value.setText
                 ui.click("previewImportPrompt")
                 write.assert_not_called()
+                self.assertFalse(ui.item("articleDateExplanation").isVisible())
                 self.assertIn(
                     "先确定素材范围", ui.item("importPromptBody").property("text")
                 )
@@ -118,13 +121,65 @@ class Workflows(TestCase):
             ui.window.resize(900, 660)
             QTest.qWait(50)
             ui.checkpoint("compact")
+            ui.click("toggleImportFormats")
+            formats = ui.item("importFormats")
+            self.assertTrue(formats.isVisible())
+            for suffix in ("TXT", "MD", "DOC", "DOCX", "JSONL", "NDJSON"):
+                self.assertIn(suffix, formats.property("text"))
+            ui.checkpoint("formats")
             ui.click("previewImportPrompt")
             self.assertEqual(ui.item("promptCopyFeedback").property("text"), "")
             ui.checkpoint("compact-preview")
             QTest.keyClick(ui.window, Qt.Key_Escape)
             ui.wait(lambda: not ui.item("importPromptBody").isVisible(), "关闭指令预览")
+            self.assertTrue(formats.isVisible())
+            ui.click("toggleImportFormats")
+            self.assertFalse(formats.isVisible())
             self.load_posts(ui)
             self.assertFalse(ui.item("previewImportPrompt").isVisible())
+            self.assertFalse(ui.item("articleDateHelp").isVisible())
+            ui.click("sourceMenu")
+            ui.click("blogImportPrompt")
+            self.assertTrue(ui.item("importPromptBody").isVisible())
+            self.assertFalse(ui.item("articleDateExplanation").isVisible())
+            ui.click("closeImportPrompt")
+            self.assertTrue(ui.item("annualTab").isVisible())
+
+    def test_article_date_help_preserves_draft_and_result(self):
+        with self.window() as ui:
+            ui.window.resize(900, 660)
+            text = "2026-03-02 朋友约我去书店。\n2026-04-07 和朋友在书店喝咖啡。"
+            ui.click("pasteArticle")
+            ui.item("articleTitle").setProperty("text", "春天")
+            ui.item("articleBody").setProperty("text", text)
+            ui.click("editorDateHelp")
+            self.assertTrue(ui.item("articleDateExplanation").isVisible())
+            QTest.keyClick(ui.window, Qt.Key_Escape)
+            ui.wait(lambda: not ui.item("importPromptBody").isVisible(), "关闭预览")
+            self.assertTrue(ui.item("articleBody").isVisible())
+            self.assertEqual(ui.item("articleTitle").property("text"), "春天")
+            self.assertEqual(ui.item("articleBody").property("text"), text)
+            ui.click("saveArticle")
+            ui.ready()
+            cloud = self.generate(ui)
+            result = ui.work.details.analysis
+            ui.click("sourcesTab")
+            ui.checkpoint("source")
+            with patch("wordkeep_qt.controller.QGuiApplication") as gui:
+                copy = gui.clipboard.return_value.setText
+                ui.click("articleDateHelp")
+                copy.assert_not_called()
+                self.assertTrue(ui.item("articleDateExplanation").isVisible())
+                ui.checkpoint("dates")
+                ui.click("copyImportPrompt")
+                copy.assert_called_once_with(ui.work.importPrompt()["text"])
+                ui.click("closeImportPrompt")
+            self.assertTrue(ui.item("articleText").isVisible())
+            self.assertEqual(ui.work.articles.document["plain"], text)
+            self.assertIs(ui.work.details.analysis, result)
+            self.assertIs(ui.work.studio.output, cloud)
+            self.assertTrue(ui.item("exportCloud").isEnabled())
+            self.assertFalse(ui.item("annualTab").isVisible())
 
     def test_import_analyze_and_read(self):
         with self.window() as ui:
@@ -162,6 +217,11 @@ class Workflows(TestCase):
             self.assertEqual(ui.item("articlePosition").property("text"), "1 / 2")
             ui.click("nextMatch")
             self.assertEqual(ui.item("articlePosition").property("text"), "2 / 2")
+            ui.click("articleDateHelp")
+            QTest.keyClick(ui.window, Qt.Key_Escape)
+            ui.wait(lambda: not ui.item("importPromptBody").isVisible(), "关闭预览")
+            self.assertTrue(ui.item("articlePosition").isVisible())
+            self.assertEqual(ui.item("articlePosition").property("text"), "2 / 2")
             ui.click("articleBack")
             self.generate(ui)
             mime = QMimeData()
@@ -192,6 +252,7 @@ class Workflows(TestCase):
                 ui.item("cloudPreviewTitle").property("text"), "上次成图 · 1 篇"
             )
             self.assertEqual(ui.item("analyzePosts").property("text"), "分析 3 篇")
+            self.assertTrue(ui.item("articleDateHelp").isVisible())
             ui.checkpoint("pending")
             ui.click("removeArticle1")
             ui.click("undoRemove")

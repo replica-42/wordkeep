@@ -92,6 +92,27 @@ class QmlTest(TestCase):
                 work.setDates("2025-01-01", "2025-12-31")
                 self.assertTrue(tab.property("visible"))
 
+    def test_import_formats_and_prompt_fit_narrow_sidebar(self) -> None:
+        with TemporaryDirectory() as directory:
+            preferences = Preferences(Path(directory) / "profile")
+            preferences.set_split("workspace", 0.3)
+            with self.open_window(preferences) as (work, window):
+                window.resize(window.minimumSize())
+                work.jobs.report_error("请选择本地文件或文件夹。")
+                self.click_button(window, "toggleImportFormats")
+                split = window.findChild(QQuickItem, "workspaceSplit")
+                bounds = split.mapRectToScene(split.boundingRect())
+                for name in ("importFormats", "previewImportPrompt"):
+                    item = window.findChild(QQuickItem, name)
+                    self.assertTrue(item.isVisible())
+                    self.assertTrue(
+                        bounds.contains(item.mapRectToScene(item.boundingRect()))
+                    )
+                self.click_button(window, "previewImportPrompt")
+                self.assertTrue(
+                    window.findChild(QQuickItem, "importPromptBody").isVisible()
+                )
+
     def test_workbench_and_settings(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)

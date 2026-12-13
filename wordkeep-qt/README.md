@@ -127,7 +127,8 @@ WORDKEEP_E2E_SCREENSHOTS=1 uv run --no-sync python -m unittest discover -s tests
 | 用例筛选词 | 验证内容 |
 | --- | --- |
 | `import` | 导入 JSONL，选择年份，分析词频，核对命中原文和返回入口 |
-| `preview_and_copy` | 从首页预览、复制整理指令，核对正文和复制反馈，检查导入后入口收起 |
+| `preview_and_copy` | 展开文件类型说明，从首页预览和复制 AI 整理指令，核对正文、复制反馈与导入博文后的菜单入口 |
+| `article_date_help` | 从粘贴编辑器和原文页打开日期说明，关闭后保留草稿、分析结果与成图 |
 | `article` | 粘贴和追加、ZIP 长清单、重复项与损坏文件、跨篇统计、命中定位、成图有效性，以及文章与博文互相切换 |
 | `recolor` | 换色保留排版，倍率变更与还原同步更新导出按钮，核对 PNG 尺寸和内容 |
 | `text_mask` | 手动预览字形，修改后重新预览，应用蒙版，检查 ZIP 中的透明 PNG |

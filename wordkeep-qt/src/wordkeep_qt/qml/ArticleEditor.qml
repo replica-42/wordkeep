@@ -5,6 +5,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: pane
     required property var api
+    signal previewPrompt()
     readonly property var articles: api.articles
     spacing: 8
 
@@ -24,11 +25,18 @@ ColumnLayout {
     }
     Label {
         Layout.topMargin: 12
-        text: pane.articles.state.updating ? "编辑正文" : "粘贴文章"
+        text: pane.articles.state.updating ? "编辑正文" : "粘贴文字"
         color: Theme.green
         font.family: pane.api.readingFamily
         font.bold: true
         font.pixelSize: Theme.titleSize
+    }
+    Label {
+        visible: !pane.articles.state.updating
+        Layout.fillWidth: true
+        text: "这里的文字会作为一篇文章一起分析。"
+        wrapMode: Text.Wrap
+        color: Theme.muted
     }
     InputField {
         id: titleField
@@ -62,6 +70,14 @@ ColumnLayout {
             background: null
         }
     }
+    ActionButton {
+        objectName: "editorDateHelp"
+        text: "如何按日期查看？"
+        flat: true
+        leftPadding: 4
+        enabled: !pane.api.state.busy
+        onClicked: pane.previewPrompt()
+    }
     RowLayout {
         Layout.fillWidth: true
         Layout.bottomMargin: 10
@@ -70,7 +86,7 @@ ColumnLayout {
             Layout.fillWidth: true
             color: Theme.muted
             font.pixelSize: Theme.metaSize
-            text: "仅在本次会话使用"
+            text: "关闭工作台后不保留这段文字"
             wrapMode: Text.Wrap
         }
         ActionButton {
