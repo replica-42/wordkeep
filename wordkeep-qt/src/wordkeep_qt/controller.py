@@ -270,7 +270,7 @@ class Workbench(QObject):
             annual=self.review.keyword is not None,
             countText=(
                 f"{self.reading.occurrences:,} 次 · "
-                f"{self.reading.document_count:,} 篇博文"
+                f"{self.reading.document_count:,} 条记录"
             )
             if self.reading
             else "",
@@ -353,7 +353,7 @@ class Workbench(QObject):
             self.articles.load(paths, append)
         else:
             self.jobs.report_error(
-                "请选择 JSONL、NDJSON 博文或 TXT、MD、DOC、DOCX、ZIP 文章。"
+                "请选择带日期的记录（JSONL、NDJSON）或普通文章（TXT、MD、DOC、DOCX、ZIP）。"
             )
             return False
         return True
@@ -436,9 +436,9 @@ class Workbench(QObject):
 
             if self.articles.items:
                 self.articles.ask(
-                    "切换到博文？",
+                    "切换到带日期的记录？",
                     f"用「{path.name}」替换 {len(self.articles.items):,} 篇文章。",
-                    "打开博文",
+                    "打开记录",
                     accept,
                 )
             else:
@@ -461,7 +461,7 @@ class Workbench(QObject):
 
         self.jobs.start(
             "import",
-            "正在读取博文…",
+            "正在读取记录…",
             lambda *_: (read_posts(path), path.stat().st_size),
             loaded,
         )

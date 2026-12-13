@@ -1114,7 +1114,7 @@ class QmlTest(TestCase):
                 self.assertTrue(workbench.state["fullFile"])
                 self.assertEqual(
                     window.findChild(QObject, "analyzePosts").property("text"),
-                    "分析 54 篇",
+                    "分析 54 条",
                 )
                 # One other post contains the same characters but wasn't a token match.
                 ids = frozenset(str(i) for i in range(53))

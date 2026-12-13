@@ -9,6 +9,7 @@ PaneSplit {
     readonly property bool editable: !work.busy && !work.stale
     readonly property bool picking: multiple.checked
     readonly property var work: api.state
+    readonly property string unit: work.articles ? "篇" : "条"
     readonly property var pageData: api.termPage
     readonly property var detail: api.termDetail
     function actionFor(item, target) {
@@ -131,7 +132,7 @@ PaneSplit {
             Layout.preferredHeight: 32
             spacing: 0
             Repeater {
-                model: panel.work.single ? ["词语", "出现次数"] : ["词语", "出现次数", panel.work.articles ? "文章数" : "博文数"]
+                model: panel.work.single ? ["词语", "出现次数"] : ["词语", "出现次数", panel.work.articles ? "文章数" : "记录数"]
                 delegate: ActionButton {
                     id: sortButton
                     required property int index
@@ -205,7 +206,7 @@ PaneSplit {
                 readonly property bool chosen: panel.draft.selected.includes(text)
                 readonly property string target: typeof panel.draft.targets[text] === "string" ? panel.draft.targets[text] : ""
                 highlighted: panel.picking ? chosen : panel.detail.word === modelData.word
-                Accessible.name: text + "，" + modelData.count + " 次，" + modelData.docs + " 篇"
+                Accessible.name: text + "，" + modelData.count + " 次，" + modelData.docs + " " + panel.unit
                 background: Rectangle {
                     color: row.highlighted ? Theme.selection : row.hovered || row.visualFocus ? Theme.hover : "transparent"
                     Rectangle {
@@ -276,7 +277,7 @@ PaneSplit {
                         Layout.fillHeight: true
                         enabled: !panel.work.stale && !panel.work.busy
                         hoverEnabled: true
-                        Accessible.name: "查看「" + row.modelData.word + "」的 " + row.modelData.docs + " 篇原文"
+                        Accessible.name: "查看「" + row.modelData.word + "」的 " + row.modelData.docs + " " + panel.unit + "原文"
                         ToolTip.visible: hovered
                         ToolTip.text: Accessible.name
                         contentItem: Label {
@@ -360,7 +361,7 @@ PaneSplit {
                     objectName: "readTerm"
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    text: panel.work.single ? "在原文中查看" : "查看 " + panel.detail.docs + " 篇原文"
+                    text: panel.work.single ? "在原文中查看" : "查看 " + panel.detail.docs + " " + panel.unit + "原文"
                     enabled: !panel.work.stale && !panel.work.busy
                     onClicked: panel.api.readTerm(panel.detail.word)
                 }
@@ -447,7 +448,7 @@ PaneSplit {
             }
             Label {
                 Layout.fillWidth: true
-                text: (panel.work.articles ? "保存后重新分析全部 " + panel.work.scopeCount + " 篇文章。" : "保存后重新分析所选的 " + panel.work.scopeCount + " 篇博文。") + (panel.draft.cleanup ? "\n" + panel.draft.cleanup : "")
+                text: (panel.work.articles ? "保存后重新分析全部 " + panel.work.scopeCount + " 篇文章。" : "保存后重新分析所选的 " + panel.work.scopeCount + " 条记录。") + (panel.draft.cleanup ? "\n" + panel.draft.cleanup : "")
                 color: Theme.muted
                 wrapMode: Text.Wrap
             }

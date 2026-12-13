@@ -295,8 +295,8 @@ ApplicationWindow {
         property string actionText: ""
         onEntered: drag => {
             drag.accepted = drag.hasUrls;
-            const blog = drag.urls.length === 1 && /\.(jsonl|ndjson)$/i.test(drag.urls[0].toString());
-            actionText = blog ? "松开以导入博文" : root.work.articles ? "松开以追加文章" : "松开以导入文章";
+            const dated = drag.urls.length === 1 && /\.(jsonl|ndjson)$/i.test(drag.urls[0].toString());
+            actionText = dated ? "松开以导入带日期的记录" : root.work.articles ? "松开以追加文章" : "松开以导入文章";
         }
         onDropped: drop => {
             if (root.controller.dropPosts(drop.urls))
@@ -340,7 +340,7 @@ ApplicationWindow {
         title: root.appendFiles ? "追加文章" : "打开文件"
         fileMode: FileDialog.OpenFiles
         nameFilters: root.appendFiles ? ["文章 (*.txt *.md *.doc *.docx *.zip)"] :
-            ["支持的文件 (*.jsonl *.ndjson *.txt *.md *.doc *.docx *.zip)", "博文 (*.jsonl *.ndjson)", "文章 (*.txt *.md *.doc *.docx *.zip)", "所有文件 (*)"]
+            ["支持的文件 (*.jsonl *.ndjson *.txt *.md *.doc *.docx *.zip)", "带日期的记录 (*.jsonl *.ndjson)", "文章 (*.txt *.md *.doc *.docx *.zip)", "所有文件 (*)"]
         onAccepted: root.controller.openFiles(selectedFiles, root.appendFiles)
     }
     FolderDialog {

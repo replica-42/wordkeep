@@ -162,7 +162,7 @@ ScrollView {
             }
             Label {
                 visible: !panel.welcome && !panel.work.articles
-                text: "共 " + panel.work.totalPosts + " 篇"
+                text: "共 " + panel.work.totalPosts + " 条"
                 color: Theme.muted
                 font.pixelSize: Theme.metaSize
             }

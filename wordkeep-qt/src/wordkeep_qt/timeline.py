@@ -86,7 +86,7 @@ class Timeline:
             reviewYear=f"{review_year:04d}",
             invalid=bool(self.posts) and self.period is None,
             selectionKey=chart_selection.key if chart_selection else "",
-            selectionLabel=f"{scope} · {len(self.visible):,} 篇博文"
+            selectionLabel=f"{scope} · {len(self.visible):,} 条记录"
             if selection
             else "",
             selectionCalendar=bool(

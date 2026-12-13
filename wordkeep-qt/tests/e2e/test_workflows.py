@@ -74,13 +74,13 @@ class Workflows(TestCase):
     def analyze(self, ui):
         self.load_posts(ui)
         ui.choose("analysisYear", "2026")
-        self.assertEqual(ui.item("analyzePosts").property("text"), "分析 8 篇")
+        self.assertEqual(ui.item("analyzePosts").property("text"), "分析 8 条")
         ui.click("analyzePosts")
         ui.ready()
         self.assertTrue(ui.item("emptyCanvas").isVisible())
         self.assertEqual(ui.item("cloudPreviewHint").property("text"), "尚未生成词云")
         self.assertEqual(ui.work.termDetail["word"], "朋友")
-        self.assertEqual(ui.item("readTerm").property("text"), "查看 8 篇原文")
+        self.assertEqual(ui.item("readTerm").property("text"), "查看 8 条原文")
         ui.checkpoint("analysis")
 
     def generate(self, ui, checkpoint="generated"):
@@ -461,15 +461,19 @@ class Workflows(TestCase):
             self.load_posts(ui)
             ui.click("annualTab")
             ui.ready()
+            self.assertIn("记录", ui.item("sourcesTab").property("text"))
             ui.click("reviewMonth-3")
-            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 4 篇")
-            self.assertIn("3 月", ui.item("activeFilter").property("text"))
+            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 4 条")
+            self.assertEqual(
+                ui.item("activeFilter").property("text"), "2026 年 3 月 · 4 条记录"
+            )
             ui.checkpoint("march")
             ui.click("reviewMonth-3")
-            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 8 篇")
+            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 8 条")
             ui.scroll_to_keywords()
             ui.click("reviewKeyword-朋友")
             self.assertEqual(ui.item("readingWord").property("text"), "朋友")
+            self.assertEqual(ui.work.reader["countText"], "8 次 · 8 条记录")
             self.assertEqual(ui.item("backFromReader").property("text"), "返回年度回顾")
             ui.checkpoint("keyword")
             ui.click("openShareCard")

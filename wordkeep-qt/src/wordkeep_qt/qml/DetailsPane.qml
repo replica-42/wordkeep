@@ -85,7 +85,7 @@ ColumnLayout {
             }
             TabLabel {
                 objectName: "sourcesTab"
-                text: panel.work.single ? "原文" : panel.work.articles ? "文章   " + panel.work.scopeCount : "博文   " + panel.api.postPage.count
+                text: panel.work.single ? "原文" : panel.work.articles ? "文章   " + panel.work.scopeCount : "记录   " + panel.api.postPage.count
             }
         }
         Item {
@@ -95,7 +95,7 @@ ColumnLayout {
             objectName: "analyzePosts"
             enabled: panel.work.canAnalyze
             primary: !panel.work.analyzed || panel.work.stale
-            text: panel.work.job === "analyze" ? "正在分析…" : !primary ? "重新分析" : panel.work.single ? "分析全文" : "分析 " + panel.work.scopeCount + " 篇"
+            text: panel.work.job === "analyze" ? "正在分析…" : !primary ? "重新分析" : panel.work.single ? "分析全文" : "分析 " + panel.work.scopeCount + (panel.work.articles ? " 篇" : " 条")
             onClicked: panel.api.analyze()
         }
     }

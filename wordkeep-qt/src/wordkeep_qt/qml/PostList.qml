@@ -17,13 +17,13 @@ ColumnLayout {
         clip: true
         model: panel.pageData.rows
         onModelChanged: positionViewAtBeginning()
-        Accessible.name: panel.reading ? "含所选词的原文" : "博文列表"
+        Accessible.name: panel.reading ? "含所选词的原文" : "记录列表"
         ScrollBar.vertical: ScrollBar {}
         Label {
             visible: list.count === 0
             x: 8
             y: 16
-            text: panel.reading ? "没有可查看的原文。" : "所选日期内没有博文。"
+            text: panel.reading ? "没有可查看的原文。" : "所选日期内没有记录。"
             color: Theme.muted
         }
         delegate: Rectangle {

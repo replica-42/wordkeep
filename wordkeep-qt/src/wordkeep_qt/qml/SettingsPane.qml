@@ -330,7 +330,7 @@ ColumnLayout {
 
         contentItem: Label {
             wrapMode: Text.Wrap
-            text: "卸载拾言 Wordkeep 并删除本机数据？\n\n应用、设置、个人词典、停用词、日志和缓存将被移除。导入的博文、自选文件和导出图片会保留。"
+            text: "卸载拾言 Wordkeep 并删除本机数据？\n\n应用、设置、个人词典、停用词、日志和缓存将被移除。导入的原始文件、自选文件和导出图片会保留。"
         }
         footer: DialogButtonBox {
             ActionButton {

@@ -140,8 +140,10 @@ class Articles(QObject):
             action = "确认变更" if updates else f"追加 {added:,} 篇"
         elif self.items or self.blog_count:
             title = "替换全部"
-            summary = f"将替换 {len(self.items) or self.blog_count:,} 篇" + (
-                "文章" if self.items else "博文"
+            summary = (
+                f"将替换 {len(self.items):,} 篇文章"
+                if self.items
+                else f"将替换 {self.blog_count:,} 条记录"
             )
             action = f"替换为 {total:,} 篇文章"
         else:
@@ -265,7 +267,7 @@ class Articles(QObject):
         if self.blog_count:
             self.ask(
                 "切换到文章？",
-                f"将替换当前的 {self.blog_count:,} 篇博文。",
+                f"将替换当前的 {self.blog_count:,} 条记录。",
                 "替换并分析",
                 save,
             )

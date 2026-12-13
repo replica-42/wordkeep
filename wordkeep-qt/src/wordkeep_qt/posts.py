@@ -45,7 +45,7 @@ def read_posts(path: Path) -> tuple[BlogPost, ...]:
     except UnicodeError as error:
         raise ValueError("文件不是有效的 UTF-8 文本。") from error
     if not posts:
-        raise ValueError("文件中没有博文。")
+        raise ValueError("文件中没有记录。")
     # Keep the author's local day and clock. Equal timestamps retain file order.
     posts.sort(key=lambda p: (p.day, p.local_time or time.min), reverse=True)
     return tuple(posts)
@@ -65,7 +65,7 @@ def _post_id(value: object, line_number: int, used: set[str]) -> str:
 
 def _parse_record(line: str, line_number: int, used: set[str]) -> BlogPost:
     if not line.strip():
-        raise ValueError("空行不是有效的博文记录。")
+        raise ValueError("请删除空行，每行保留一条记录。")
     try:
         row = json.loads(line)
     except json.JSONDecodeError as error:

@@ -14,7 +14,7 @@ ColumnLayout {
         ActionButton {
             objectName: "backFromReader"
             icon.source: "../assets/arrow-left.svg"
-            text: reader.dataSource.annual ? "返回年度回顾" : reader.api.state.detailIndex === 0 ? "返回词频" : "返回博文"
+            text: reader.dataSource.annual ? "返回年度回顾" : reader.api.state.detailIndex === 0 ? "返回词频" : "返回记录"
             onClicked: reader.api.closeReader()
         }
         Label {

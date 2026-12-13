@@ -125,7 +125,7 @@ class DetailModels:
         first, last = start + 1 if count else 0, min(start + PAGE_SIZE, count)
         return dict(
             **posts.navigation(),
-            label=f"{first}–{last} / {count:,} 篇",
+            label=f"{first}–{last} / {count:,} 条",
             count=count,
             rows=[
                 dict(
@@ -180,10 +180,10 @@ class DetailModels:
         if term is None:
             return dict(word="", counts="", docs=0, examples="")
         article = bool(self.term_sources and isinstance(self.term_sources[0], Article))
-        unit = "文章" if article else "博文"
         counts = f"{term.occurrences:,} 次"
         if not article or len(self.term_sources) > 1:
-            counts += f" · {term.document_count:,} 篇{unit}"
+            unit = "篇文章" if article else "条记录"
+            counts += f" · {term.document_count:,} {unit}"
         return dict(
             word=term.text,
             counts=counts,
