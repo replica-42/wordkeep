@@ -24,6 +24,11 @@ from wordkeep_backend.core.analysis import (
     TextAnalyzer,
 )
 from wordkeep_backend.core.config import AnalysisConfig
+from wordkeep_backend.core.memory import (
+    available_memory,
+    is_allocation_error,
+    worker_limit,
+)
 from wordkeep_backend.core.wordlists import WordSets
 
 if TYPE_CHECKING:
@@ -60,12 +65,15 @@ class _Model:
                         "缺少 ExecuTorch 运行库，请按项目 README 安装。"
                     ) from error
                 raise
+            except Exception as error:
+                error.add_note("Model initialization failed")
+                raise
             self.home = config.hanlp_home
         return self.annotator.annotate(sentences, dictionary)
 
 
 def _watch_parent() -> None:
-    # The desktop may terminate its RPC worker while it still owns a pool.
+    # Stop child processes if the desktop exits unexpectedly.
     parent = parent_process()
     if parent is not None:
         Thread(target=_exit_after_parent, args=(parent,), daemon=True).start()
@@ -125,92 +133,7 @@ class AnalysisRunner:
         *,
         word_lists: WordSets | None = None,
     ) -> TextAnalyzer:
-        workers = self.workers if self._can_spawn else 1
-        dispatch = replace(config, batch_size=workers * config.batch_size)
-        return _ParallelAnalyzer(self, dispatch, config, cancelled, word_lists)
-
-    def _annotate(
-        self,
-        config: AnalysisConfig,
-        sentences: Sequence[str],
-        dictionary: frozenset[str],
-        cancelled: Event,
-        advance: Callable[[int], None],
-    ) -> list[AnnotatedSentence]:
-        check_cancelled(cancelled)
-        step = config.batch_size
-        batches = [
-            sentences[start : start + step] for start in range(0, len(sentences), step)
-        ]
-        # Keep the original batches so encoding, annotation and example order agree.
-        enough_work = len(batches) > 1 and len(sentences) >= min(
-            64, step * self.workers
-        )
-        if (
-            self._can_spawn
-            and self.workers > 1
-            and (self._pool is not None or enough_work)
-        ):
-            results = self._annotate_parallel(
-                config, batches, dictionary, cancelled, advance
-            )
-            if results is not None:
-                return results
-
-        local: list[AnnotatedSentence] = []
-        for batch in batches:
-            check_cancelled(cancelled)
-            local.extend(self._local_model.annotate(config, batch, dictionary))
-            advance(len(batch))
-        check_cancelled(cancelled)
-        return local
-
-    def _annotate_parallel(
-        self,
-        config: AnalysisConfig,
-        batches: Sequence[Sequence[str]],
-        dictionary: frozenset[str],
-        cancelled: Event,
-        advance: Callable[[int], None],
-    ) -> list[AnnotatedSentence] | None:
-        try:
-            if self._pool is None:
-                self._pool = ProcessPoolExecutor(
-                    max_workers=self.workers,
-                    mp_context=get_context("spawn"),
-                    initializer=_watch_parent,
-                )
-            futures = {
-                self._pool.submit(_annotate_in_worker, config, batch, dictionary): index
-                for index, batch in enumerate(batches)
-            }
-        except OSError:
-            self._close_pool(terminate=True)
-            self._can_spawn = False
-            logger.warning(
-                "Cannot start analysis workers; using local inference", exc_info=True
-            )
-            return None
-        except BrokenProcessPool as error:
-            self._close_pool(terminate=True)
-            raise RuntimeError("分析进程意外退出，请重试。") from error
-
-        results: list[list[AnnotatedSentence]] = [[] for _ in batches]
-        pending = set(futures)
-        try:
-            while pending:
-                done, pending = wait(pending, timeout=0.05, return_when=FIRST_COMPLETED)
-                check_cancelled(cancelled)
-                for future in done:
-                    index = futures[future]
-                    results[index] = future.result()
-                    advance(len(batches[index]))
-        except Exception as error:
-            self._close_pool(terminate=True)
-            if isinstance(error, BrokenProcessPool):
-                raise RuntimeError("分析进程意外退出，请重试。") from error
-            raise
-        return [annotation for batch in results for annotation in batch]
+        return _ParallelAnalyzer(self, config, cancelled, word_lists)
 
     def _close_pool(self, *, terminate: bool = False) -> None:
         pool, self._pool = self._pool, None
@@ -226,15 +149,21 @@ class _ParallelAnalyzer(TextAnalyzer):
     def __init__(
         self,
         runner: AnalysisRunner,
-        dispatch: AnalysisConfig,
-        batch_config: AnalysisConfig,
+        config: AnalysisConfig,
         cancelled: Event,
         word_lists: WordSets | None,
     ) -> None:
-        super().__init__(dispatch, word_lists=word_lists)
+        super().__init__(config, word_lists=word_lists)
         self._runner = runner
-        self._batch_config = batch_config
+        self._batch_config = config
         self._cancelled = cancelled
+
+    def _context(self) -> str:
+        return (
+            f"stage={self._stage} sentences={self._completed}/{self._total} "
+            f"workers={self._workers} batch_size={self._batch_config.batch_size} "
+            f"available_bytes={self._available} remaining_bytes={available_memory()}"
+        )
 
     def analyze(
         self,
@@ -242,12 +171,36 @@ class _ParallelAnalyzer(TextAnalyzer):
         *,
         on_progress: AnalysisProgressCallback | None = None,
     ) -> AnalysisResult:
-        with self._runner._analysis_lock:
+        def progress(completed: int, total: int) -> None:
+            self._completed, self._total = completed, total
+            if on_progress is not None:
+                on_progress(completed, total)
+
+        runner = self._runner
+        with runner._analysis_lock:
+            check_cancelled(self._cancelled)
+            # A prepared analyzer can be reused. Budget each run separately,
+            # keeping the per-model batch size and the word-list snapshot intact.
+            self._available = available_memory()
+            self._workers = worker_limit(
+                runner.workers if runner._can_spawn else 1, self._available
+            )
+            self.config = replace(
+                self._batch_config,
+                batch_size=self._workers * self._batch_config.batch_size,
+            )
+            self._completed = self._total = 0
+            self._retried = False
+            self._stage = "split"
             try:
-                check_cancelled(self._cancelled)
-                return super().analyze(posts, on_progress=on_progress)
+                return super().analyze(posts, on_progress=progress)
+            except CancelledError:
+                raise
+            except Exception as error:
+                error.add_note(self._context())
+                raise
             finally:
-                self._runner._close_pool()
+                runner._close_pool()
 
     def _annotate_batch(
         self,
@@ -255,6 +208,116 @@ class _ParallelAnalyzer(TextAnalyzer):
         dictionary: frozenset[str],
         advance: Callable[[int], None],
     ) -> list[AnnotatedSentence]:
-        return self._runner._annotate(
-            self._batch_config, sentences, dictionary, self._cancelled, advance
-        )
+        check_cancelled(self._cancelled)
+        step = self._batch_config.batch_size
+        batches = [
+            sentences[start : start + step] for start in range(0, len(sentences), step)
+        ]
+        runner = self._runner
+        if runner._pool is None:
+            if len(sentences) < min(64, step * self._workers):
+                self._workers = 1
+            else:
+                self._workers = min(self._workers, len(batches))
+
+        # Only successful batches advance progress. A retry fills the missing
+        # slots without repeating work or changing the ordering of examples.
+        results: dict[int, list[AnnotatedSentence]] = {}
+        if self._workers > 1:
+            try:
+                self._parallel(batches, dictionary, results, advance)
+            except CancelledError:
+                runner._close_pool(terminate=True)
+                raise
+            except Exception as error:
+                memory_failure = is_allocation_error(error)
+                startup_failure = self._stage == "start_workers" and isinstance(
+                    error, OSError
+                )
+                if not (memory_failure or startup_failure):
+                    runner._close_pool(terminate=True)
+                    if isinstance(error, BrokenProcessPool):
+                        raise RuntimeError("分析进程意外退出，请重试。") from error
+                    raise
+                check_cancelled(self._cancelled)
+                logger.warning(
+                    "Falling back to one local model for unfinished batches: %s",
+                    self._context(),
+                    exc_info=True,
+                )
+                # terminate_workers() does not wait for the processes to exit.
+                # Wait for their allocations to be released before loading locally.
+                runner._close_pool()
+                if not memory_failure:
+                    runner._can_spawn = False
+                self._workers = 1
+                self._retried = True
+
+        if self._workers == 1:
+            self._stage = "local_inference"
+            for index, batch in enumerate(batches):
+                if index in results:
+                    continue
+                check_cancelled(self._cancelled)
+                results[index] = self._local(batch, dictionary)
+                advance(len(batch))
+        check_cancelled(self._cancelled)
+        self._stage = "aggregate"
+        return [row for index in range(len(batches)) for row in results[index]]
+
+    def _local(
+        self, batch: Sequence[str], dictionary: frozenset[str]
+    ) -> list[AnnotatedSentence]:
+        runner = self._runner
+        try:
+            return runner._local_model.annotate(self._batch_config, batch, dictionary)
+        except Exception as error:
+            if self._retried or not is_allocation_error(error):
+                raise
+            check_cancelled(self._cancelled)
+            logger.warning(
+                "Retrying the current batch with a fresh local model: %s",
+                self._context(),
+                exc_info=True,
+            )
+            self._retried = True
+            runner._local_model = _Model()
+
+        # Leave the exception scope so its traceback releases the previous model.
+        check_cancelled(self._cancelled)
+        return runner._local_model.annotate(self._batch_config, batch, dictionary)
+
+    def _parallel(
+        self,
+        batches: Sequence[Sequence[str]],
+        dictionary: frozenset[str],
+        results: dict[int, list[AnnotatedSentence]],
+        advance: Callable[[int], None],
+    ) -> None:
+        runner = self._runner
+        self._stage = "start_workers"
+        if runner._pool is None:
+            # Release a model cached by an earlier, single-process analysis.
+            runner._local_model = _Model()
+            runner._pool = ProcessPoolExecutor(
+                max_workers=self._workers,
+                mp_context=get_context("spawn"),
+                initializer=_watch_parent,
+            )
+        futures = {
+            runner._pool.submit(
+                _annotate_in_worker, self._batch_config, batch, dictionary
+            ): index
+            for index, batch in enumerate(batches)
+        }
+        self._stage = "parallel_inference"
+        pending = set(futures)
+        while pending:
+            done, pending = wait(pending, timeout=0.05, return_when=FIRST_COMPLETED)
+            check_cancelled(self._cancelled)
+            # A single wait can return successful and failed batches together.
+            # Save all successes before a failure triggers local inference.
+            for future in sorted(done, key=lambda item: item.exception() is not None):
+                index = futures[future]
+                results[index] = future.result()
+                advance(len(batches[index]))
