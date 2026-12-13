@@ -7,10 +7,12 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from PySide6.QtCore import QMimeData, QPointF, QSize, Qt, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QImage
+from PySide6.QtTest import QTest
 from ui import ARTIFACTS, application, launch
 from wordkeep_backend.core.font_catalog import cached_system_fonts, font_catalog_path
 
@@ -343,6 +345,57 @@ class Workflows(TestCase):
             image = QImage(str(png))
             self.assertEqual(image.size(), QSize(900, 1350))
             self.assertEqual(image.convertToFormat(expected.format()), expected)
+
+    def test_about_and_licenses(self):
+        with self.window() as ui:
+            ui.click("openSettings")
+            ui.click("minimumOccurrences")
+            ui.key("minimumOccurrences", Qt.Key_Up)
+            ui.click("settingsSection4")
+            ui.click("wordPromptCancel")
+            self.assertTrue(ui.work.settings.state["dirty"])
+            ui.click("settingsSection4")
+            ui.click("wordPromptOther")
+            self.assertFalse(ui.item("saveSettings").isVisible())
+            info = ui.work.settings.aboutInfo()
+            version = ui.item("aboutVersion").property("text")
+            self.assertIn(info["version"], version)
+            self.assertIn(info["platform"], version)
+            ui.checkpoint("about")
+
+            ui.window.resize(900, 660)
+            QTest.qWait(40)
+            ui.checkpoint("compact")
+            with patch("wordkeep_qt.settings.QDesktopServices") as desktop:
+                desktop.openUrl.return_value = True
+                for link in info["links"]:
+                    ui.click("support-" + link["key"])
+                    desktop.openUrl.assert_called_with(QUrl(link["url"]))
+
+            ui.click("openLicenses")
+            self.assertIn("MIT License", ui.item("licenseText").property("text"))
+            ui.checkpoint("licenses")
+            ui.click("licenseChoice")
+            ui.key("licenseChoice", Qt.Key_Down)
+            ui.key("licenseChoice", Qt.Key_Down)
+            ui.key("licenseChoice", Qt.Key_Return)
+            self.assertEqual(
+                ui.item("licenseChoice").property("currentText"), "Qt for Python"
+            )
+            self.assertIn("PySide6", ui.item("licenseText").property("text"))
+            ui.checkpoint("qt-license")
+            ui.key("licenseChoice", Qt.Key_Down)
+            self.assertIn(
+                "GNU LESSER GENERAL PUBLIC LICENSE",
+                ui.item("licenseText").property("text"),
+            )
+            ui.click("closeLicenses")
+            ui.click("openLicenses")
+            QTest.keyClick(ui.window, Qt.Key_Escape)
+            ui.wait(lambda: not ui.item("licenseText").isVisible(), "关闭许可弹窗")
+            self.assertTrue(ui.work.in_settings)
+            ui.click("backFromSettings")
+            self.assertFalse(ui.work.in_settings)
 
     def test_settings_survive_restart(self):
         with self.window() as ui:

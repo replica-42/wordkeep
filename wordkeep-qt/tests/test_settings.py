@@ -1,14 +1,73 @@
 import json
 import sys
+import tomllib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from wordkeep_qt.settings import Preferences
+from PySide6.QtCore import QObject
+
+from wordkeep_qt.about import app_version, license_files
+from wordkeep_qt.settings import Preferences, SettingsSession, resource_root
 
 
 class SettingsTest(TestCase):
+    def test_about_reads_local_notices_without_opening_word_lists(self) -> None:
+        with TemporaryDirectory() as directory:
+            preferences = Preferences(Path(directory))
+            parent = QObject()
+            session = SettingsSession(preferences, parent)
+            with patch.object(preferences.word_lists, "read") as read:
+                session.open(4)
+                read.assert_not_called()
+            self.assertEqual(session.state["draft"], {})
+            info = session.aboutInfo()
+            project = Path(__file__).resolve().parents[1] / "pyproject.toml"
+            with project.open("rb") as stream:
+                self.assertEqual(
+                    info["version"], tomllib.load(stream)["project"]["version"]
+                )
+            files = license_files(preferences.resources)
+            for name in info["licenses"]:
+                self.assertEqual(
+                    session.licenseText(name),
+                    files[name].read_text(encoding="utf-8").strip(),
+                )
+            self.assertFalse(session.openSupport("unknown"))
+
+    def test_about_uses_the_packaged_version_and_notices(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "version.txt").write_text("1.2.3-rc.1", encoding="utf-8")
+            with patch("wordkeep_qt.about.__file__", str(root / "about.py")):
+                self.assertEqual(app_version(), "1.2.3-rc.1")
+            for platform, executable, folder in (
+                (
+                    "darwin",
+                    "Contents/MacOS/wordkeep-app",
+                    "Contents/Resources/licenses",
+                ),
+                ("win32", "wordkeep-app.exe", "licenses"),
+            ):
+                with (
+                    self.subTest(platform=platform),
+                    patch.object(sys, "frozen", True, create=True),
+                    patch.object(sys, "platform", platform),
+                    patch.object(sys, "executable", str(root / executable)),
+                ):
+                    files = license_files(resource_root())
+                    self.assertTrue(
+                        all(
+                            path.is_relative_to(root / folder)
+                            for path in files.values()
+                        )
+                    )
+                    self.assertIn(
+                        root / folder / "Wordkeep-LICENSE.txt", files.values()
+                    )
+                    self.assertIn(root / folder / "qt/NOTICE.md", files.values())
+
     def test_uses_managed_word_lists_and_ignores_old_paths(self) -> None:
         with TemporaryDirectory() as directory:
             base = Path(directory).resolve()
