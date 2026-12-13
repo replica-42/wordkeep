@@ -241,6 +241,42 @@ class Workflows(TestCase):
             )
             self.assertFalse(ui.work.articles.batch)
 
+    def test_article_empty_terms_settings_shortcut(self):
+        with self.window() as ui:
+            ui.window.resize(900, 660)
+            shortcut = ui.item("emptyTermsSettings")
+            self.assertFalse(shortcut.isVisible())
+            ui.click("pasteArticle")
+            ui.item("articleBody").setProperty(
+                "text", "周末坐火车去海边。午后逛了书店，傍晚在码头看日落。"
+            )
+            ui.click("saveArticle")
+            ui.ready()
+            self.assertTrue(shortcut.isVisible())
+            hint = ui.item("emptyTerms").property("hint")
+            self.assertIn("可能太短", hint)
+            self.assertIn("至少出现 2 次", hint)
+            self.assertIn("设置", hint)
+            self.assertNotIn("400", hint)
+            self.assertFalse(ui.item("generateCloud").isEnabled())
+            ui.checkpoint("short")
+
+            ui.click("emptyTermsSettings")
+            ui.click("minimumOccurrences")
+            ui.key("minimumOccurrences", Qt.Key_Down)
+            ui.click("saveSettings")
+            ui.click("backFromSettings")
+            self.assertTrue(ui.work.state["stale"])
+            self.assertFalse(ui.item("emptyTerms").isVisible())
+            self.assertFalse(shortcut.isVisible())
+            ui.click("analyzePosts")
+            ui.ready()
+            self.assertTrue(ui.item("generateCloud").isEnabled())
+            ui.work.searchTerms("不存在的词语")
+            self.assertEqual(ui.work.termPage["rows"], [])
+            self.assertFalse(ui.item("emptyTerms").isVisible())
+            self.assertFalse(shortcut.isVisible())
+
     def test_article_file_and_blog_switch(self):
         path = self.root / "春天.txt"
         path.write_text("周末和朋友出去散步。", encoding="utf-8")

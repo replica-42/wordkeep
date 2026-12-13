@@ -6,11 +6,26 @@ from html import escape
 from PySide6.QtCore import QCollator, QLocale
 from wordkeep_backend import AnalysisResult, Term
 
+from .analysis import AnalysisInputs
 from .article_files import Article
 from .posts import BlogPost
 from .review import Documents, example_html, highlight
 
 PAGE_SIZE = 50
+SHORT_TEXT_LIMIT = 400
+
+
+def empty_terms_hint(posts: Documents, minimum: int) -> str:
+    lines = []
+    if sum(len(entry.post.text) for entry in posts) < SHORT_TEXT_LIMIT:
+        lines.append("输入的文字可能太短了。")
+    lines.append(
+        f"一个词至少出现 {minimum} 次，才能放进词云。"
+        if minimum > 1
+        else "只出现 1 次的词也可以放进词云。"
+    )
+    lines.append("你可以在设置里调整「最少出现次数」。")
+    return "\n".join(lines)
 
 
 class Page[T]:
@@ -125,11 +140,16 @@ class DetailModels:
             ],
         )
 
-    def term_page(self, words: tuple[frozenset[str], frozenset[str]]) -> dict:
-        dictionary, stopwords = words
+    def term_page(self, inputs: AnalysisInputs | None) -> dict:
+        dictionary, stopwords = (
+            inputs.lists.words if inputs else (frozenset(), frozenset())
+        )
         count = len(self.terms.rows)
         return dict(
             **self.terms.navigation(),
+            emptyHint=empty_terms_hint(self.term_sources, inputs.config.min_occurrences)
+            if inputs and self.analysis and not self.analysis.terms
+            else "",
             query=self.query,
             column=self.column,
             ascending=self.ascending,

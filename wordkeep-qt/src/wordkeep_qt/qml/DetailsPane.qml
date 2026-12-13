@@ -330,13 +330,25 @@ ColumnLayout {
         currentIndex: panel.reading ? 1 : panel.work.detailIndex
         Item {
             TermList {
+                id: terms
                 anchors.fill: parent
-                visible: panel.work.analyzed
+                visible: panel.work.hasTerms
                 api: panel.api
             }
             EmptyState {
-                visible: !panel.work.analyzed
-                title: "尚未分析词频"
+                objectName: "emptyTerms"
+                visible: !panel.work.hasTerms && !panel.work.stale
+                title: panel.work.analyzed ? "这次没有找到合适的词" : "尚未分析词频"
+                hint: terms.pageData.emptyHint
+                ActionButton {
+                    objectName: "emptyTermsSettings"
+                    visible: panel.work.analyzed
+                    enabled: !panel.work.busy
+                    text: "去设置"
+                    flat: true
+                    leftPadding: 4
+                    onClicked: panel.api.openSettings(0)
+                }
             }
         }
         Item {

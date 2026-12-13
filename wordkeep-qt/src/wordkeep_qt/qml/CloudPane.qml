@@ -191,7 +191,7 @@ PaneSplit {
                             return "等待重新分析";
                         if (pane.hasWords)
                             return "尚未生成词云";
-                        return pane.work.articles ? "尚无符合条件的词语" : "未提取到词语，请调整日期或词表";
+                        return "暂时无法生成词云";
                     }
                     color: Theme.muted
                     font.pixelSize: Theme.metaSize

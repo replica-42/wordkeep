@@ -96,6 +96,17 @@ class ArticleWorkspaceTest(TestCase):
         self.articles.back()
         self.assertEqual(self.work.termPage["query"], "朋")
 
+    def test_empty_terms_hint_counts_bodies_across_articles(self):
+        self.paste("标题不计入正文", "春" * 399)
+        self.assertIn("可能太短", self.work.termPage["emptyHint"])
+        self.paste("第二篇", "夏")
+        self.assertEqual(self.work.termPage["emptyHint"], "")
+        self.work.analyze()
+        self.finish()
+        hint = self.work.termPage["emptyHint"]
+        self.assertNotIn("可能太短", hint)
+        self.assertIn("至少出现 2 次", hint)
+
     def test_edit_and_duplicate_confirmation(self):
         self.paste("", "朋友\n朋友")
         article = self.articles.items[0]

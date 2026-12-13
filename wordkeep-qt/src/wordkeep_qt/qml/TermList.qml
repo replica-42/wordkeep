@@ -187,7 +187,7 @@ PaneSplit {
                 width: Math.max(0, list.width - 16)
                 wrapMode: Text.WordWrap
                 visible: list.count === 0
-                text: panel.work.hasTerms ? "没有匹配的词语。" : panel.work.articles ? "当前设置下没有符合条件的词，可继续追加文章或检查词表。" : "未分析出词语，可扩大日期范围或检查词表。"
+                text: "没有匹配的词语。"
                 font.pixelSize: Theme.metaSize
                 color: Theme.muted
             }

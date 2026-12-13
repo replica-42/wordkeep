@@ -496,6 +496,32 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertIs(work.details.analysis, refreshed)
         self.assertIs(work.review.result, refreshed)
 
+    def test_empty_terms_hint_uses_selected_dates_and_configured_minimum(self) -> None:
+        work = self.work
+        path = Path(self.url.toLocalFile())
+        outside_period = "夏" * 400
+        path.write_text(
+            '{"created_at":"2026-03-04","text":"春天"}\n'
+            f'{{"created_at":"2026-05-01","text":"{outside_period}"}}\n',
+            encoding="utf-8",
+        )
+        work.openPosts(self.url)
+        self.finish()
+        self.preferences.set_analysis(32, 3)
+        work.setDates("2026-03-01", "2026-03-31")
+        work.analyze()
+        self.finish()
+        self.assertIn("可能太短", work.termPage["emptyHint"])
+        self.assertIn("至少出现 3 次", work.termPage["emptyHint"])
+
+        self.preferences.set_analysis(32, 1)
+        work.showAllYears()
+        work.analyze()
+        self.finish()
+        hint = work.termPage["emptyHint"]
+        self.assertNotIn("可能太短", hint)
+        self.assertIn("1 次", hint)
+
     def test_reimport_and_config_changes_invalidate_even_empty_results(self) -> None:
         work = self.work
         work.setResultTab(1)

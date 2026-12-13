@@ -279,10 +279,7 @@ class Workbench(QObject):
 
     @Property(dict, notify=termPageChanged)
     def termPage(self) -> dict:
-        inputs = self.analysis.inputs
-        return self.details.term_page(
-            inputs.lists.words if inputs else (frozenset(), frozenset())
-        )
+        return self.details.term_page(self.analysis.inputs)
 
     @Property(dict, notify=termChanged)
     def termDetail(self) -> dict:

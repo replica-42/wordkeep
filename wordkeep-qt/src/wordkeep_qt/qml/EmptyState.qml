@@ -6,7 +6,9 @@ ColumnLayout {
     id: state
     required property string title
     property string hint: ""
-    anchors.fill: parent
+    anchors.top: parent.top
+    anchors.left: parent.left
+    anchors.right: parent.right
     anchors.leftMargin: 4
     anchors.rightMargin: 4
     anchors.topMargin: 24
@@ -20,12 +22,10 @@ ColumnLayout {
     Label {
         Layout.fillWidth: true
         visible: text.length > 0
-        wrapMode: Text.WordWrap
+        wrapMode: Text.Wrap
+        lineHeight: 1.4
         text: state.hint
         color: Theme.muted
-        font.pixelSize: Theme.metaSize
-    }
-    Item {
-        Layout.fillHeight: true
+        font.pixelSize: Theme.textSize
     }
 }
