@@ -228,9 +228,10 @@ class CloudStudio(QObject):
             SystemFont(item["name"], Path(item["path"])) for item in self.options.fonts
         )
         job = Job(
+            "mask-preview",
             lambda *_: self._mask_preview.render(
                 version, mask.data, Path(font) if font else None, fonts, palette
-            )
+            ),
         )
         self._mask_preview_job = job
         job.signals.finished.connect(self._mask_preview_finished)
@@ -260,12 +261,13 @@ class CloudStudio(QObject):
         mask_version = self._mask_version
         saved = self._workspace.get("mask")
         self.resources = Job(
+            "load-resources",
             lambda *_: (
                 cached_system_fonts(self.profile, list_system_fonts),
                 colormap_samples(list_colormaps()),
                 mask_version,
                 self._restore_text_mask(saved),
-            )
+            ),
         )
         self.resources.signals.finished.connect(self._resources_loaded)
         self.jobs.pool.start(self.resources)

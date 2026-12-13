@@ -1,17 +1,17 @@
 """Exercise article workspaces with the real queue and a counted analyzer."""
 
 import os
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
-from time import monotonic
 from unittest import TestCase
 from unittest.mock import patch
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QEventLoop, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtTest import QTest
 from wordkeep_backend import AnalysisResult, Post, Term
+from wordkeep_backend.core.memory import available_memory
 
 from wordkeep_qt.controller import Workbench
 from wordkeep_qt.settings import Preferences
@@ -41,7 +41,12 @@ class ArticleWorkspaceTest(TestCase):
         self.work = Workbench(Preferences(self.root / "profile"))
         self.addCleanup(self.work.shutdown)
         self.run_analysis = self.enterContext(
-            patch.object(self.work.backend, "analyze", side_effect=analyze)
+            patch.object(
+                self.work.backend,
+                "analyze",
+                wraps=self.work.backend.analyze,
+                side_effect=analyze,
+            )
         )
         self.articles = self.work.articles
 
@@ -51,9 +56,17 @@ class ArticleWorkspaceTest(TestCase):
         return QUrl.fromLocalFile(str(path))
 
     def finish(self, error=""):
-        deadline = monotonic() + 5
-        while self.work.job and monotonic() < deadline:
-            QTest.qWait(10)
+        if self.work.job:
+            loop = QEventLoop()
+
+            def stop_when_idle():
+                if self.work.job is None:
+                    loop.quit()
+
+            self.work.jobs.changed.connect(stop_when_idle)
+            QTimer.singleShot(5000, loop, loop.quit)
+            loop.exec()
+            self.work.jobs.changed.disconnect(stop_when_idle)
         self.assertIsNone(self.work.job)
         self.assertEqual(self.work.error, error)
 
@@ -184,11 +197,41 @@ class ArticleWorkspaceTest(TestCase):
             self.work.dropPosts([other])
             self.assertTrue(waiting.wait(2))
             self.assertTrue(self.work.state["cancellable"])
-            self.work.cancel()
-            self.finish()
+            with self.assertNoLogs("wordkeep_qt.tasks", level="ERROR"):
+                self.work.cancel()
+                self.finish()
         self.assertFalse(self.articles.batch)
         self.assertIs(before, self.work.details.analysis)
         self.assertEqual(len(self.articles.items), 1)
+
+    def test_persistent_allocation_failure_reports_once_and_keeps_original(self):
+        if sys.platform in ("win32", "darwin"):
+            self.assertIsInstance(available_memory(), int)
+        self.run_analysis.side_effect = None
+        with (
+            patch(
+                "wordkeep_backend.core.inference._Model.annotate",
+                side_effect=MemoryError("bad allocation"),
+            ) as annotate,
+            self.assertLogs("wordkeep_backend.core.inference", "WARNING") as retries,
+            self.assertLogs("wordkeep_qt.tasks", level="ERROR") as logs,
+        ):
+            self.articles.beginEdit(False)
+            self.articles.saveText("", "文章正文只在本地处理。")
+            self.finish("可用内存不足。请关闭一些占用内存较多的应用后重试。")
+        self.run_analysis.assert_called_once()
+        self.assertEqual(annotate.call_count, 2)
+        self.assertEqual(len(retries.output), 1)
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("analyze", logs.output[0])
+        self.assertIn("Traceback", logs.output[0])
+        self.assertIn("MemoryError: bad allocation", logs.output[0])
+        self.assertNotIn("文章正文只在本地处理", logs.output[0])
+        self.assertFalse(self.work.state["analyzed"])
+        self.run_analysis.side_effect = analyze
+        self.work.analyze()
+        self.finish()
+        self.assertTrue(self.work.state["analyzed"])
 
     def test_search_update_remove_undo_and_failure_retry(self):
         first = self.source("春.txt", "朋友朋友")
@@ -217,8 +260,9 @@ class ArticleWorkspaceTest(TestCase):
         self.articles.accept()
         self.assertEqual(self.articles.items[0].post.id, items[0].post.id)
         self.run_analysis.side_effect = ValueError("模拟失败")
-        self.work.analyze()
-        self.finish("模拟失败")
+        with self.assertLogs("wordkeep_qt.tasks", level="ERROR"):
+            self.work.analyze()
+            self.finish("模拟失败")
         self.assertEqual(len(self.articles.items), 2)
         self.assertFalse(self.work.state["analyzed"])
         self.run_analysis.side_effect = analyze

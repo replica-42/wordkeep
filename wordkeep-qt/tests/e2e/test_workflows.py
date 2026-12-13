@@ -338,6 +338,78 @@ class Workflows(TestCase):
             self.assertFalse(ui.item("emptyTerms").isVisible())
             self.assertFalse(shortcut.isVisible())
 
+    def import_docx(self, ui, sentences):
+        path = self.root / "日记.docx"
+        body = "<w:p><w:r><w:t>和朋友去书店。</w:t></w:r></w:p>" * sentences
+        with ZipFile(path, "w") as archive:
+            archive.writestr(
+                "word/document.xml",
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/'
+                f'wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>',
+            )
+        ui.file("importPosts", "postsFile", path.name)
+
+    def analyze_docx_once(self, ui, sentences):
+        tasks = ui.work.jobs
+        states = []
+
+        def record():
+            states.append((id(tasks.job) if tasks.job else None, tasks.error))
+
+        tasks.changed.connect(record)
+        try:
+            ui.click("analyzePosts")
+            ui.ready()
+        finally:
+            tasks.changed.disconnect(record)
+        self.assertEqual(len({job for job, _ in states if job}), 1)
+        self.assertFalse(any(error for _, error in states), states)
+        self.assertEqual(ui.work.details.analysis.frequencies["朋友"], sentences)
+        self.assertTrue(ui.item("generateCloud").isEnabled())
+
+    def test_article_docx_retries_local_model_load_in_background(self):
+        from wordkeep_backend.core.hanlp_backend import HanLPAnnotator
+
+        attempts = 0
+
+        def load(config):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise MemoryError("bad allocation")
+            return HanLPAnnotator(config)
+
+        with self.window() as ui:
+            self.import_docx(ui, 3)
+            with (
+                patch("wordkeep_backend.core.hanlp_backend.HanLPAnnotator", new=load),
+                self.assertLogs("wordkeep_backend.core.inference", "WARNING") as logs,
+            ):
+                self.analyze_docx_once(ui, 3)
+            self.assertEqual(attempts, 2)
+            self.assertIn("stage=local_inference sentences=0/3", logs.output[0])
+            self.assertIn("Model initialization failed", logs.output[0])
+
+    def test_article_docx_recovers_from_worker_allocation_failure(self):
+        with self.window() as ui:
+            self.import_docx(ui, 65)
+            backend = "wordkeep_backend.core.inference"
+            # Fail only pool startup. The fallback uses the full inference model.
+            with (
+                patch.object(ui.work.backend, "workers", 2),
+                patch(f"{backend}.available_memory", return_value=6 * 1024**3),
+                patch(
+                    f"{backend}.ProcessPoolExecutor",
+                    side_effect=MemoryError("bad allocation"),
+                ) as pool,
+                self.assertLogs(backend, level="WARNING") as logs,
+            ):
+                self.analyze_docx_once(ui, 65)
+            pool.assert_called_once()
+            self.assertIn("stage=start_workers sentences=0/65", logs.output[0])
+            self.assertIn("MemoryError: bad allocation", logs.output[0])
+            ui.checkpoint("docx-recovered")
+
     def test_article_file_and_blog_switch(self):
         path = self.root / "春天.txt"
         path.write_text("周末和朋友出去散步。", encoding="utf-8")

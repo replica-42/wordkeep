@@ -1,5 +1,6 @@
 """Run backend work off the GUI thread."""
 
+import logging
 from collections.abc import Callable
 from concurrent.futures import CancelledError
 from enum import StrEnum
@@ -8,6 +9,15 @@ from threading import Event
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal, Slot
 from wordkeep_backend.core.analysis import AnalysisProgressCallback
 from wordkeep_backend.core.inference import check_cancelled
+from wordkeep_backend.core.memory import is_allocation_error
+
+logger = logging.getLogger(__name__)
+
+
+def _error_message(error: Exception) -> str:
+    if is_allocation_error(error):
+        return "可用内存不足。请关闭一些占用内存较多的应用后重试。"
+    return str(error) or "操作失败，请查看日志。"
 
 
 class StatusKind(StrEnum):
@@ -26,9 +36,10 @@ class JobSignals(QObject):
 
 class Job(QRunnable):
     def __init__(
-        self, action: Callable[[Event, AnalysisProgressCallback], object]
+        self, kind: str, action: Callable[[Event, AnalysisProgressCallback], object]
     ) -> None:
         super().__init__()
+        self.kind = kind
         self.action = action
         self.cancelled = Event()
         self.signals = JobSignals()
@@ -39,6 +50,8 @@ class Job(QRunnable):
             result = self.action(self.cancelled, self.signals.progress.emit)
             check_cancelled(self.cancelled)
         except Exception as error:
+            if not isinstance(error, CancelledError) and not self.cancelled.is_set():
+                logger.exception("Background task failed: %s", self.kind)
             self.signals.finished.emit(None, error)
         else:
             self.signals.finished.emit(result, None)
@@ -131,7 +144,7 @@ class TaskRunner(QObject):
         self._reset_notice()
         self.error = ""
         self.job_kind, self._progress_text, self.completed = kind, status, done
-        self.job = Job(action)
+        self.job = Job(kind, action)
         self.job.signals.progress.connect(
             self._analysis_progress, Qt.ConnectionType.QueuedConnection
         )
@@ -161,7 +174,7 @@ class TaskRunner(QObject):
     def _finish(self, result: object, error: Exception | None) -> None:
         assert self.job is not None and self.completed is not None
         cancelled = self.job.cancelled.is_set() or isinstance(error, CancelledError)
-        done = self.completed
+        done, kind = self.completed, self.job_kind
         self.job = self.completed = None
         self.job_kind = self._progress_text = ""
         self.analysis_progress = -1.0
@@ -172,11 +185,12 @@ class TaskRunner(QObject):
             if cancelled:
                 self.notify("已取消，已完成的结果仍保留。")
             elif error:
-                self.error = str(error)
+                self.error = _error_message(error)
             else:
                 done(result)
-        except (OSError, ValueError) as failure:
-            self.error = str(failure)
+        except Exception as failure:
+            logger.exception("Cannot apply task result: %s", kind)
+            self.error = _error_message(failure)
         self.changed.emit()
         QTimer.singleShot(0, self, self.finished.emit)
 

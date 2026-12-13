@@ -145,7 +145,9 @@ ColumnLayout {
                             }
                         }
                         Label {
-                            text: "默认 32 句，内存不足时可调小。"
+                            text: "默认每批 32 句。拾言会根据可用内存自动调整并行任务数。"
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
                             color: Theme.muted
                             font.pixelSize: Theme.metaSize
                         }

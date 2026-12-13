@@ -167,8 +167,10 @@ class WorkbenchAnalysisTest(TestCase):
         path = Path(self.url.toLocalFile()).with_name("next.jsonl")
         url = QUrl.fromLocalFile(str(path))
         path.write_text("broken", encoding="utf-8")
-        work.openPosts(url)
-        self.finish("第 1 行：JSON 格式无效。")
+        with self.assertLogs("wordkeep_qt.tasks", level="ERROR") as logs:
+            work.openPosts(url)
+            self.finish("第 1 行：JSON 格式无效。")
+        self.assertIn("import", logs.output[0])
         self.assertFalse(work.awaiting_confirmation)
         path.write_text('{"created_at":"2024-02-01","text":"看书"}', encoding="utf-8")
         self.assertTrue(work.dropPosts([url]))
@@ -402,12 +404,16 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertEqual(work.status, "词云已生成")
         studio.setCloud("width", 480)
         self.assertEqual(work.state["statusKind"], "stale")
-        with patch(
-            "wordkeep_qt.studio.generate_wordcloud", side_effect=ValueError("失败")
+        with (
+            patch(
+                "wordkeep_qt.studio.generate_wordcloud", side_effect=ValueError("失败")
+            ),
+            self.assertLogs("wordkeep_qt.tasks", level="ERROR") as logs,
         ):
             studio.generate()
             self.assertEqual(work.state["statusKind"], "running")
             self.finish(error="失败")
+        self.assertIn("generate", logs.output[0])
         self.assertEqual(work.state["statusKind"], "error")
         self.assertFalse(work.status)
         work.dismissError()
@@ -572,8 +578,10 @@ class WorkbenchAnalysisTest(TestCase):
         self.assertIn("已取消", work.status)
         self.assertFalse(work.state["analyzed"])
         self.run_analysis.side_effect = ValueError("分析失败")
-        work.setResultTab(1)
-        self.finish(error="分析失败")
+        with self.assertLogs("wordkeep_qt.tasks", level="ERROR") as logs:
+            work.setResultTab(1)
+            self.finish(error="分析失败")
+        self.assertIn("annual", logs.output[0])
         self.assertIsNone(work.review.result)
         self.run_analysis.side_effect = None
         work.analyzeYear()
