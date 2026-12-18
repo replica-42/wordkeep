@@ -40,6 +40,7 @@ class _Dictionary:
     """在词性标注前合并词条。带空格的词条按指定的分词边界匹配。"""
 
     def __init__(self, entries: frozenset[str]) -> None:
+        """将词典分为连续字词和空格分隔的短语，分别建立前缀集合。"""
         self.words = set[str]()
         self.phrases = set[tuple[str, ...]]()
         for entry in entries:

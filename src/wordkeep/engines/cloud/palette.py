@@ -42,6 +42,7 @@ def palette_color_func(name: str) -> Callable[..., tuple[int, ...]]:
     def color(
         *_args: object, random_state: Random, **_kwargs: object
     ) -> tuple[int, ...]:
+        """使用调用方的随机状态采样调色盘，返回八位 RGB 三元组。"""
         return tuple(
             round(component * 255)
             for component in palette(random_state.uniform(0, 1))[:3]

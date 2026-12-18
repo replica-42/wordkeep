@@ -18,7 +18,11 @@ if TYPE_CHECKING:
 
 
 def _ordered(frequencies: Mapping[str, int]) -> dict[str, int]:
-    """校验正整数词频并稳定排序，使同频词的排版顺序与传入顺序无关。"""
+    """校验正整数词频，按频次降序、同频词按词语升序排列。
+
+    >>> list(_ordered({"散步": 2, "读书": 3, "咖啡": 2}))
+    ['读书', '咖啡', '散步']
+    """
     if not frequencies:
         raise ValueError("wordcloud needs at least one word")
     for word, count in frequencies.items():

@@ -45,6 +45,7 @@ def _markdown(text: str) -> str:
 
 
 def _read_member(archive: ZipFile, info: ZipInfo) -> bytes:
+    """检查 ZIP 成员的加密标记与展开大小，按字节上限多读一字节。"""
     if info.flag_bits & 1:
         raise ValueError("文件已加密")
     if info.file_size > MAX_BYTES:
@@ -54,6 +55,7 @@ def _read_member(archive: ZipFile, info: ZipInfo) -> bytes:
 
 
 def _docx(data: bytes) -> str:
+    """从 Word 主文档提取段落正文，识别加密文档和格式错误。"""
     if data.startswith(b"\xd0\xcf\x11\xe0"):
         if "EncryptedPackage".encode("utf-16-le") in data:
             raise ValueError("文档已加密")
@@ -69,6 +71,7 @@ def _docx(data: bytes) -> str:
     out = []
 
     def collect(node: ElementTree.Element) -> None:
+        """按文档顺序保留文本、段落和制表符，跳过删除的内容与嵌入对象。"""
         if node.tag in {
             ns + "del",
             ns + "drawing",
@@ -140,6 +143,7 @@ class DocumentFile:
 
 
 def _reason(path: PurePosixPath) -> str:
+    """返回跳过候选文件的原因，可读取的文档返回空字符串。"""
     if any(part.startswith((".", "~$")) or part == "__MACOSX" for part in path.parts):
         return "隐藏或临时文件"
     if path.suffix.lower() == ".zip":
@@ -148,6 +152,7 @@ def _reason(path: PurePosixPath) -> str:
 
 
 def _scan(path: Path, skipped: Counter[str], cancel: Event) -> Iterator[DocumentFile]:
+    """按来源遍历文件、目录或 ZIP，累计跳过原因并响应取消请求。"""
     if path.is_symlink():
         skipped["符号链接"] += 1
     elif path.is_dir():

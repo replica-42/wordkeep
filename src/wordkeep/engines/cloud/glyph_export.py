@@ -18,6 +18,15 @@ def export_glyph_zip(
     glyphs 来自生成这张词云的文字蒙版，scale 取自成图的 layout.scale。
     透明成图保留笔画内的透明度，RGB 成图在笔画外填白。
     缺少字形或裁剪区域与画布无交集时抛出 ValueError。
+    文件名按顺序编号，文件名中的保留字符用 Unicode 码位表示。
+
+    >>> from PIL import Image
+    >>> image = encode_png(Image.new("RGB", (2, 1), "green"))
+    >>> pixel = encode_png(Image.new("L", (1, 1), 255))
+    >>> glyphs = [TextMaskGlyph("拾", 0, 0, pixel), TextMaskGlyph("/", 1, 0, pixel)]
+    >>> with ZipFile(BytesIO(export_glyph_zip(image, glyphs, 1))) as archive:
+    ...     archive.namelist()
+    ['01-拾.png', '02-U+002F.png']
     """
     from PIL import Image, ImageChops
 

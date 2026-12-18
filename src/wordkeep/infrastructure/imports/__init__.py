@@ -6,6 +6,7 @@
     未提供时钟时 local_time 为 None。标识分配和排序由调用方完成。
 
 普通文档
+    FORMATS 列出能直接提取正文的文档扩展名，使用带点的小写形式。
     scan_files(paths, cancel, max_files=...) 递归扫描目录与 ZIP，返回
     DocumentFile 列表和跳过原因计数。DocumentReader.read(entry) 提取正文，
     bytes_read 记录累计字节数。使用 contextlib.closing 管理批次内的 ZIP。

@@ -65,11 +65,13 @@ def _init_worker(load_annotator: Callable[[], Annotator]) -> None:
 
 
 def _exit_after_parent(parent: BaseProcess) -> None:
+    """等待父进程结束，随后立即退出推理子进程。"""
     parent.join()
     os._exit(0)
 
 
 def _annotate_in_worker(sentences: Sequence[str], dictionary: frozenset[str]) -> Batch:
+    """用子进程内的标注器处理一批句子，按输入顺序返回标注。"""
     if _get_worker_annotator is None:
         raise RuntimeError("analysis worker is not initialized")
     # 标注器可以逐句产出结果，跨进程传递前需要在工作进程内消费完这一批。
@@ -155,6 +157,7 @@ class _Run:
         cancelled: Event,
         on_progress: Progress | None,
     ) -> None:
+        """为单次分析记录可用内存、并发上限、进度和重试状态。"""
         self.runner = runner
         self.batch_size = batch_size
         self.cancelled = cancelled
@@ -235,6 +238,7 @@ class _Run:
         """复用本地标注器，首次分配失败时重新创建标注器并重试当前批次。"""
 
         def infer() -> Batch:
+            """每次尝试都从运行器获取当前标注器，允许重试时重新加载模型。"""
             annotator = self.runner._get_local_annotator()
             return list(annotator.annotate(batch, dictionary))
 

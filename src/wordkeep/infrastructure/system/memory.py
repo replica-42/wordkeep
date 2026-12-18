@@ -27,6 +27,7 @@ class _MemoryStatus(ctypes.Structure):
 
 
 def _mac_available() -> int:
+    """按 macOS 空闲页和非活跃页估算可用字节数。"""
     # HOST_VM_INFO 的前三项依次为空闲页、活跃页和非活跃页数。
     # 非活跃页可回收，因此预算包含第 0 项和第 2 项。
     lib = ctypes.CDLL(None)

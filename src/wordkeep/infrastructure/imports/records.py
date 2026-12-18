@@ -27,7 +27,19 @@ class RecordFields:
 
 
 def iter_records(path: Path) -> Iterator[RecordFields]:
-    """按文件顺序逐行解析 UTF-8 记录，错误信息标明原始行号。"""
+    """按文件顺序逐行解析 UTF-8 记录，错误信息标明原始行号。
+
+    日期和小时采用原文所在时区的当地时间。缺省 id 时将标识分配留给调用方。
+
+    >>> from tempfile import TemporaryDirectory
+    >>> with TemporaryDirectory() as folder:
+    ...     path = Path(folder) / "记录.jsonl"
+    ...     row = {"create_at": "2025-04-01T00:15+08:00", "content": "夜读"}
+    ...     _ = path.write_text(json.dumps(row), encoding="utf-8")
+    ...     (entry,) = iter_records(path)
+    ...     entry.line, entry.identifier, entry.day.isoformat(), entry.local_time.hour
+    (1, None, '2025-04-01', 0)
+    """
     with path.open(encoding="utf-8-sig") as stream:
         try:
             for line_number, line in enumerate(stream, 1):
@@ -41,6 +53,7 @@ def iter_records(path: Path) -> Iterator[RecordFields]:
 
 
 def _parse_record(line: str, line_number: int) -> RecordFields:
+    """从单行 JSON 选择有效正文和时间字段，保留可选的原始标识。"""
     if not line.strip():
         raise ValueError("请删除空行，每行保留一条记录。")
     try:

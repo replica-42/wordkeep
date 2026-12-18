@@ -6,12 +6,14 @@ from pathlib import Path
 
 
 def _positive_integer(value: object, name: str) -> int:
+    """校验要求为正整数的排版参数，排除布尔值。"""
     if type(value) is not int or value < 1:
         raise ValueError(f"{name} must be a positive integer")
     return value
 
 
 def _nonempty_string(value: object, name: str) -> str:
+    """拒绝空字符串和纯空白，保留有效字符串的原始内容。"""
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{name} must be a nonempty string")
     return value
@@ -36,6 +38,7 @@ def validate_scale(value: object) -> float:
 
 
 def _validate_orientation(value: object) -> float:
+    """将闭区间 [0, 1] 内的横排概率转换为浮点数。"""
     if (
         not isinstance(value, (int, float))
         or isinstance(value, bool)

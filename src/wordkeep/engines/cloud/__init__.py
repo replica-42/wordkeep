@@ -1,16 +1,21 @@
 """在内存中生成蒙版、排布词语、换色并导出图像。
 
 成图与换色
-    generate_wordcloud 接收词语到权重的映射、WordCloudConfig 和可选的
+    generate_wordcloud 接收词语到正整数词频的映射、WordCloudConfig 和可选的
     蒙版字节。配置指定字体、画布、词数上限、调色盘、倍率、背景和横排概率。
+    提供 mask 时使用图片尺寸作为画布，纯白和全透明处留空。通过 seed 固定
+    随机种子，可在相同条件下复现排版。
     返回的 WordCloudResult 包含 png 字节、实际宽高和 WordCloudLayout。
     rendered_words 给出实际排入的词，Placement 记录每个词的相对权重和位置。
-    recolor_wordcloud(layout, colormap) 保留排版，返回新配色的成图。
+    row、column 使用缩放前的像素坐标。validate_scale(value) 将合法倍率转为
+    大于或等于 1 的有限浮点数。recolor_wordcloud(layout, colormap) 保留排版，
+    返回新配色的成图。
 
 蒙版与导出
     generate_text_mask 按文字、字体、画布和字形参数生成 TextMaskResult，
-    其中包含蒙版 PNG 和各字的 TextMaskGlyph。layout_mask 使用指定蒙版
-    排版。export_glyph_zip 按字形和输出倍率裁切成图，返回 ZIP 字节。
+    其中包含蒙版 PNG 和各字的 TextMaskGlyph。layout_mask 在限制最长边的蒙版
+    上试排，返回 WordCloudLayout。repeat=True 允许重复放置样例词。
+    export_glyph_zip(png, glyphs, scale) 按字形和成图倍率裁切，返回 ZIP 字节。
     list_colormaps 提供调色盘名称，colormap_samples 提供配色样本。
 """
 

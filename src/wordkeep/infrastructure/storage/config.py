@@ -21,7 +21,16 @@ def read_config(path: Path) -> dict[str, Any]:
 
 
 def update_config(path: Path, section: str, changes: dict[str, object]) -> None:
-    """锁内重读并合并指定分区，最后原子替换原文件。"""
+    """锁内重读并合并指定分区，最后原子替换原文件。
+
+    >>> from tempfile import TemporaryDirectory
+    >>> with TemporaryDirectory() as folder:
+    ...     path = Path(folder) / "config.json"
+    ...     update_config(path, "analysis", {"min_occurrences": 3})
+    ...     update_config(path, "runtime", {"batch_size": 16})
+    ...     read_config(path)["analysis"]
+    {'min_occurrences': 3}
+    """
     with file_lock(path.with_suffix(".lock")):
         config = read_config(path)
         target = config.setdefault(section, {})
