@@ -1,6 +1,5 @@
 """用小型本地压缩包验证资源校验、损坏修复与导出复用。"""
 
-import importlib.util
 import json
 from pathlib import Path
 from unittest.mock import Mock
@@ -8,16 +7,14 @@ from zipfile import ZipFile
 
 import pytest
 
+from scripts import prepare_models
+
 
 @pytest.fixture
 def preparation(tmp_path, monkeypatch):
-    path = Path(__file__).resolve().parents[2] / "scripts/prepare_models.py"
-    spec = importlib.util.spec_from_file_location("prepare_models", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    monkeypatch.setattr(module, "BUILD", tmp_path / "build")
-    monkeypatch.setattr(module, "MANIFEST", tmp_path / "manifest.json")
-    return module
+    monkeypatch.setattr(prepare_models, "BUILD", tmp_path / "build")
+    monkeypatch.setattr(prepare_models, "MANIFEST", tmp_path / "manifest.json")
+    return prepare_models
 
 
 @pytest.fixture

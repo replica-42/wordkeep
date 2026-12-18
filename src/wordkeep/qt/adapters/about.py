@@ -66,7 +66,7 @@ def import_prompt() -> dict[str, str]:
 def license_files() -> dict[str, Path]:
     """返回关于页可查看的许可名称与本地路径。"""
     if getattr(sys, "frozen", False):
-        # macOS 将许可放在模型旁，Windows 放在程序旁。
+        # macOS 将许可放在应用资源目录，Windows 放在程序旁。
         root = Path(sys.executable).resolve().parent
         if sys.platform == "darwin":
             root = root.parent / "Resources"
