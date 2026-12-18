@@ -5,12 +5,13 @@ import json
 import sys
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
-from scripts.bundle import __main__ as bundle
-from scripts.bundle import licenses, resources
-from scripts.prepare_models import ROOT, digest
+from tools import ROOT, digest
+from tools.bundle import __main__ as bundle
+from tools.bundle import licenses, resources
 from wordkeep.infrastructure.models import (
     MODEL_DIRECTORY,
     REQUIRED_RESOURCES,
@@ -74,16 +75,29 @@ def test_license_text_matches_manifest():
         assert digest(directory / item["file"]) == item["sha256"]
 
 
-def test_windows_installer_uses_registered_app_and_release_name(tmp_path, monkeypatch):
-    """检查 Windows 的 NSIS 参数、升级标识与发行物命名。"""
-    monkeypatch.delenv("WIN_CSC_LINK", raising=False)
+@pytest.mark.parametrize("signed", [False, True])
+def test_windows_installer_uses_registered_app_and_release_name(
+    tmp_path, monkeypatch, signed
+):
+    """检查 Windows 安装脚本、图标和卸载签名工具在同一目录中。"""
+    certificate = tmp_path / "test.p12"
+    certificate.touch()
+    monkeypatch.setenv("WIN_CSC_LINK", str(certificate) if signed else "")
+    sign = Mock()
+    monkeypatch.setattr(bundle, "sign_windows", sign)
     monkeypatch.setattr(bundle, "INSTALLERS", tmp_path)
 
     def compile_installer(args, **kwargs):
         assert args[0] == "makensis"
         assert f"/DAPP_DIR={ROOT / 'dist/wordkeep-app'}" in args
         assert "/DVERSION=1.2.3" in args
-        source = Path(args[-1]).read_text(encoding="utf-8")
+        installer = Path(args[-1])
+        assert (installer.parent / "icons/icon.ico").is_file()
+        assert ("/DSIGN_UNINSTALLER" in args) == signed
+        if signed:
+            script = Path(kwargs["env"]["WORDKEEP_SIGNING_SCRIPT"])
+            assert script.samefile(installer.with_name("signing.py"))
+        source = installer.read_text(encoding="utf-8")
         assert 'GUID "aee74126-52a2-56ce-8eb6-37b93746cd5b"' in source
         assert 'UNINSTALLER "Uninstall wordkeep-app.exe"' in source
         output = next(a for a in args if a.startswith("/DINSTALLER="))
@@ -91,6 +105,7 @@ def test_windows_installer_uses_registered_app_and_release_name(tmp_path, monkey
 
     monkeypatch.setattr(bundle.subprocess, "run", compile_installer)
     bundle.build_windows_installer("1.2.3", "makensis")
+    assert sign.call_count == (2 if signed else 0)
     assert (tmp_path / "wordkeep-qt-1.2.3-win-x64.exe").exists()
 
 

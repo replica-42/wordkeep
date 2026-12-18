@@ -10,10 +10,10 @@
 
 ## Python 计算引擎
 
-[模型准备脚本](../scripts/prepare_models.py)按[资源清单](../resources/model-manifest.json)校验下载与解压结果。源文件在 `resources/hanlp/`，下载缓存在 `build/downloads/`。`model-export` 组的依赖单独安装到 `build/model-export-venv/`。更新导出脚本、模型清单、推理图规格或导出依赖后，重新运行以下命令。
+[模型准备脚本](../tools/models/prepare.py)按[资源清单](../resources/model-manifest.json)校验下载与解压结果。源文件在 `resources/hanlp/`，下载缓存在 `build/downloads/`。`model-export` 组的依赖单独安装到 `build/model-export-venv/`。更新[导出脚本](../tools/models/export.py)、模型清单、推理图规格或导出依赖后，重新运行以下命令。
 
 ```sh
-uv run --no-sync python scripts/prepare_models.py
+uv run --no-sync python -m tools.models.prepare
 ```
 
 准备脚本用平台、图规格、Python 版本、导出脚本、资源清单和锁定的导出依赖计算指纹。指纹和五个推理文件的摘要一致时直接复用。GitHub Actions 的[准备步骤](../.github/actions/prepare/action.yml)使用同一指纹查找缓存。
@@ -90,7 +90,7 @@ with TemporaryDirectory() as directory:
 
 使用中文编写文档字符串和注释。文档字符串遵循 PEP 257，首句概括用途，按需补充参数约束、返回值、异常及调用示例。注释重点解释实现原因，例如区间的计量单位、重试时如何保留已完成的批次。Ruff 按 Google 风格检查文档字符串，保留中文句末标点。
 
-适合用少量输入展示的行为，直接在文档字符串中写 `>>>` 示例。根目录的 pytest 默认运行 `tests/` 下的测试和 `src/wordkeep/` 下的 doctest。单独验证示例时运行 `uv run --no-sync python -m pytest -q src/wordkeep`，无需准备分词模型。
+适合用少量输入展示的行为，直接在文档字符串中写 `>>>` 示例。根目录的 pytest 默认运行 `tests/` 下的测试和 `src/wordkeep/`、`tools/` 下的 doctest。单独验证示例时运行 `uv run --no-sync python -m pytest -q src/wordkeep tools`，无需准备分词模型。
 
 ## 构建桌面应用
 
@@ -98,7 +98,7 @@ with TemporaryDirectory() as directory:
 
 ```sh
 uv sync --locked --inexact --group packaging
-uv run --no-sync python -m scripts.bundle dist
+uv run --no-sync python -m tools.bundle dist
 ```
 
 将 `dist` 换成 `freeze` 可以只生成应用。默认版本来自 `pyproject.toml`，可用 `--version 1.2.3-rc.1` 指定。应用和安装包共用该版本。
@@ -108,6 +108,6 @@ uv run --no-sync python -m scripts.bundle dist
 | macOS | `dist/wordkeep-app.app` | `dist/installer/wordkeep-qt-<版本>-mac-arm64.dmg` |
 | Windows | `dist/wordkeep-app/wordkeep-app.exe` | `dist/installer/wordkeep-qt-<版本>-win-x64.exe` |
 
-[构建脚本](../scripts/bundle/)调用 [PyInstaller 配置](../packaging/wordkeep.spec)，从与开发环境相同的入口收集运行库、QML、图标、整理指令和版本文件。推理图、分词器、字符映射和标签按[模型清单接口](../src/wordkeep/infrastructure/models/__init__.py)打包。许可目录里的 `packages.json` 列出实际随包依赖及对应的许可文本。
+[构建脚本](../tools/bundle/)调用 [PyInstaller 配置](../tools/bundle/wordkeep.spec)，从与开发环境相同的入口收集运行库、QML、图标、整理指令和版本文件。推理图、分词器、字符映射和标签按[模型清单接口](../src/wordkeep/infrastructure/models/__init__.py)打包。许可目录里的 `packages.json` 列出实际随包依赖及对应的许可文本。
 
-[构建工作流](../.github/workflows/build.yml)在 Windows 上调用 [NSIS](../packaging/installer.nsi)，沿用原安装目录、注册表标识和卸载入口。在 macOS 上，未指定证书时使用本地临时签名。发行环境使用 Developer ID 签名并在公证通过后装订票据。手动补发已有版本的 DMG 前，工作流会对照标签检查源码、资源、打包脚本、锁文件、项目许可和整理指令。
+[构建工作流](../.github/workflows/build.yml)在 Windows 上调用 [NSIS](../tools/bundle/installer.nsi)，沿用原安装目录、注册表标识和卸载入口。在 macOS 上，未指定证书时使用本地临时签名。发行环境使用 Developer ID 签名并在公证通过后装订票据。手动补发已有版本的 DMG 前，工作流会对照标签检查源码、资源、打包脚本、锁文件、项目许可和整理指令。

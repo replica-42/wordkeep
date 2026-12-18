@@ -26,7 +26,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
-        run: uv run --no-sync python -m pytest -q tests/qt tests/e2e tests/scripts tests/application/test_preferences.py
+        run: uv run --no-sync python -m pytest -q tests/qt tests/e2e tests/tools tests/application/test_preferences.py
       - name: Build Qt installer
         shell: bash
         env:
@@ -35,9 +35,9 @@ jobs:
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: |
           if [[ -n "$RELEASE_TAG" ]]; then
-            uv run --no-sync python -m scripts.bundle dist --version "${RELEASE_TAG#v}"
+            uv run --no-sync python -m tools.bundle dist --version "${RELEASE_TAG#v}"
           else
-            uv run --no-sync python -m scripts.bundle dist
+            uv run --no-sync python -m tools.bundle dist
           fi
       - name: Test installer upgrade
         shell: pwsh
@@ -83,14 +83,14 @@ jobs:
         run: |
           git check-ref-format "refs/tags/$RELEASE_TAG"
           git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
-          git diff --exit-code FETCH_HEAD HEAD -- src resources packaging scripts \
+          git diff --exit-code FETCH_HEAD HEAD -- src resources tools \
             .python-version pyproject.toml uv.lock LICENSE docs/usage/LLM_USAGE.md
       - uses: ./.github/actions/prepare
       - name: Test Qt, user profile and packaging
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
-        run: uv run --no-sync python -m pytest -q tests/qt tests/e2e tests/scripts tests/application/test_preferences.py
+        run: uv run --no-sync python -m pytest -q tests/qt tests/e2e tests/tools tests/application/test_preferences.py
       - name: Build Qt DMG
         shell: bash
         env:
@@ -103,9 +103,9 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [[ -n "$RELEASE_TAG" ]]; then
-            uv run --no-sync python -m scripts.bundle dist --version "${RELEASE_TAG#v}"
+            uv run --no-sync python -m tools.bundle dist --version "${RELEASE_TAG#v}"
           else
-            uv run --no-sync python -m scripts.bundle dist
+            uv run --no-sync python -m tools.bundle dist
           fi
       - uses: actions/upload-artifact@v7
         with:

@@ -16,7 +16,7 @@
 ```sh
 uv sync --locked --inexact
 uv pip install --no-deps --index-url https://download.pytorch.org/whl/cpu executorch==1.6.0
-uv run --no-sync python scripts/prepare_models.py
+uv run --no-sync python -m tools.models.prepare
 uv run --no-sync python -m wordkeep
 ```
 
@@ -31,7 +31,7 @@ uv run --no-sync python -m wordkeep
 ```sh
 uv run --no-sync python -m pytest -q
 uv sync --locked --inexact --group packaging
-uv run --no-sync python -m scripts.bundle dist
+uv run --no-sync python -m tools.bundle dist
 ```
 
 安装包输出到 `dist/installer/`。macOS 使用 Apple Silicon，Windows x64 需要安装 NSIS 并将 `makensis.exe` 加入 `PATH`。

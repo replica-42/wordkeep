@@ -8,11 +8,22 @@ import sysconfig
 from importlib.metadata import Distribution
 from pathlib import Path
 
-from scripts.prepare_models import ROOT, checked_path
+from tools import ROOT, checked_path
 
 
 def bundled_distributions(resources: Path) -> list[Distribution]:
-    """按冻结目录中的实际文件识别发行依赖，包含引导程序。"""
+    """按冻结目录中的实际文件识别发行依赖，包含引导程序。
+
+    resources 是包含 _internal 的应用目录。返回值为当前构建环境中与成品
+    匹配的 Distribution 列表，供后续定位许可文件。
+
+    >>> from tempfile import TemporaryDirectory
+    >>> with TemporaryDirectory() as folder:
+    ...     bundled_distributions(Path(folder))
+    Traceback (most recent call last):
+        ...
+    RuntimeError: 请先构建桌面应用，再收集许可
+    """
     bundle = resources / "_internal"
     if not bundle.is_dir():
         raise RuntimeError("请先构建桌面应用，再收集许可")
@@ -23,6 +34,7 @@ def bundled_distributions(resources: Path) -> list[Distribution]:
     }
 
     def included(dist: Distribution) -> bool:
+        """匹配发行包持有的资源或编译模块，并计入引导程序的许可。"""
         if dist.metadata["Name"].lower() == "pyinstaller":
             return True  # 可执行文件嵌入了 PyInstaller 引导程序。
         for name in dist.files or []:

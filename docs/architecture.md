@@ -81,11 +81,13 @@ from wordkeep.domain.sources.records import Record
 
 ## 变更验证
 
-修改依赖边界时同步更新上表与[架构测试](../tests/architecture/test_dependencies.py)。Ruff 的 `TID252` 规则要求使用绝对导入。架构测试检查导入路径、目录、公开名称、依赖方向与包间循环。PySide6 与 shiboken6 的运行时导入集中在 `qt` 层。两个引擎各自独立。桌面入口只调用 `qt.bootstrap.main`，模型导出与打包工具通过 `infrastructure.models` 公开接口读取推理规格和文件清单。运行时与构建流程均从根项目取用代码。
+修改依赖边界时同步更新上表与[架构测试](../tests/architecture/test_dependencies.py)。Ruff 的 `TID252` 规则要求使用绝对导入。架构测试检查导入路径、目录、公开名称、依赖方向与包间循环。PySide6 与 shiboken6 的运行时导入集中在 `qt` 层。两个引擎各自独立。桌面入口只调用 `qt.bootstrap.main`。
+
+[模型工具](../tools/models/)和[桌面打包工具](../tools/bundle/)通过 `wordkeep.infrastructure.models` 公开接口读取推理规格和文件清单。应用运行时独立于 `tools/`。构建工具共用的路径和摘要函数由 [tools](../tools/__init__.py) 导出。
 
 小型调用示例写成 doctest。模块行为放在对应层的测试中，跨功能的确认、取消和过期结果通过 [WorkbenchAPI 测试](../tests/application/workbench/) 验证。
 
 ```sh
-uv run --no-sync python -m pytest -q tests/architecture src/wordkeep
+uv run --no-sync python -m pytest -q tests/architecture src/wordkeep tools
 uv run --no-sync python -m pytest -q
 ```

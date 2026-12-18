@@ -42,9 +42,14 @@ model-export = [
 ]
 
 [tool.pytest.ini_options]
-addopts = ["--import-mode=importlib", "--doctest-modules"]
+addopts = [
+    "--import-mode=importlib",
+    "--doctest-modules",
+    # 模型导出脚本使用独立环境中的 PyTorch。
+    "--ignore=tools/models/export.py",
+]
 pythonpath = ["."]
-testpaths = ["tests", "src/wordkeep"]
+testpaths = ["tests", "src/wordkeep", "tools"]
 norecursedirs = ["build", "dist", ".*"]
 markers = ["integration: 需要本地推理模型的集成测试"]
 

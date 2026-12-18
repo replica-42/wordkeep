@@ -11,10 +11,11 @@ import tomllib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts.bundle.licenses import collect_licenses
-from scripts.bundle.signing import certificate_file, mac_signing_identity, sign_windows
-from scripts.prepare_models import ROOT
+from tools import ROOT
+from tools.bundle.licenses import collect_licenses
+from tools.bundle.signing import certificate_file, mac_signing_identity, sign_windows
 
+BUNDLE_DIR = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 APP = DIST / "wordkeep-app"
 MAC_APP = DIST / "wordkeep-app.app"
@@ -33,7 +34,7 @@ def freeze(version: str, identity: str | None) -> None:
             str(DIST),
             "--workpath",
             str(ROOT / "build/pyinstaller"),
-            str(ROOT / "packaging/wordkeep.spec"),
+            str(BUNDLE_DIR / "wordkeep.spec"),
         ],
         cwd=ROOT,
         check=True,
@@ -129,7 +130,7 @@ def build_windows_installer(version: str, makensis: str) -> None:
             env.update(
                 WORDKEEP_SIGNING_CERTIFICATE=str(certificate),
                 WORDKEEP_SIGNING_PYTHON=sys.executable,
-                WORDKEEP_SIGNING_SCRIPT=str(ROOT / "scripts/bundle/signing.py"),
+                WORDKEEP_SIGNING_SCRIPT=str(BUNDLE_DIR / "signing.py"),
             )
             signing = ["/DSIGN_UNINSTALLER"]
         subprocess.run(
@@ -142,7 +143,7 @@ def build_windows_installer(version: str, makensis: str) -> None:
                 f"/DINSTALLER={installer}",
                 f"/DVERSION={version}",
                 *signing,
-                str(ROOT / "packaging/installer.nsi"),
+                str(BUNDLE_DIR / "installer.nsi"),
             ],
             env=env,
             check=True,

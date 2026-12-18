@@ -1,11 +1,14 @@
+"""为 PyInstaller 指定拾言桌面入口、平台资源和应用元数据。"""
+
 import os
 import sys
 import tomllib
 from pathlib import Path
 
-root = Path(SPECPATH).parent
+bundle_dir = Path(SPECPATH).resolve()
+root = bundle_dir.parents[1]
 sys.path.insert(0, str(root))
-from scripts.bundle.resources import application_data, executorch_binaries
+from tools.bundle.resources import application_data, executorch_binaries
 
 macos = sys.platform == "darwin"
 signing_identity = (
@@ -38,7 +41,7 @@ executable = EXE(
     exclude_binaries=True,
     name="wordkeep-app",
     console=not (macos or os.name == "nt"),
-    icon=str(root / "packaging/icons/icon.ico") if os.name == "nt" else None,
+    icon=str(bundle_dir / "icons/icon.ico") if os.name == "nt" else None,
     codesign_identity=signing_identity,
     upx=False,
 )
@@ -49,7 +52,7 @@ if macos:
     app = BUNDLE(
         bundle,
         name="wordkeep-app.app",
-        icon=str(root / "packaging/icons/icon.icns"),
+        icon=str(bundle_dir / "icons/icon.icns"),
         bundle_identifier="com.replica42.wordkeep",
         version=version,
         info_plist={

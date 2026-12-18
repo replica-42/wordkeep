@@ -7,7 +7,8 @@ from zipfile import ZipFile
 
 import pytest
 
-from scripts import prepare_models
+from tools import digest
+from tools.models import prepare as prepare_models
 
 
 @pytest.fixture
@@ -29,8 +30,8 @@ def resource(preparation, tmp_path):
     entry = dict(
         resource="mtl/model.zip",
         url=archive.as_uri(),
-        sha256=preparation.digest(archive),
-        files={"mtl/model/weights.bin": preparation.digest(source)},
+        sha256=digest(archive),
+        files={"mtl/model/weights.bin": digest(source)},
     )
     preparation.MANIFEST.write_text(json.dumps([entry]), encoding="utf-8")
     return entry
@@ -126,6 +127,8 @@ def test_model_export_environment_is_separate(preparation, tmp_path, monkeypatch
     env = command.call_args.kwargs["env"]
     assert "--locked" in args
     assert args[args.index("--only-group") + 1] == "model-export"
+    script = Path(args[args.index("python") + 1])
+    assert script.samefile(Path(preparation.__file__).with_name("export.py"))
     assert "VIRTUAL_ENV" not in env
     assert (
         Path(env["UV_PROJECT_ENVIRONMENT"]) == preparation.BUILD / "model-export-venv"

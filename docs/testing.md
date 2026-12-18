@@ -11,16 +11,18 @@ uv run --no-sync mypy src
 uv run --no-sync python -m pytest -q -ra
 ```
 
-首次执行 `uv run --no-sync pre-commit install` 可启用提交检查。pytest 默认收集 `tests/` 下的测试和 `src/wordkeep/` 下的 doctest。按改动范围选择其中一组时，在 `uv run --no-sync python -m pytest -q` 后追加对应参数。
+首次执行 `uv run --no-sync pre-commit install` 可启用提交检查。pytest 默认收集 `tests/` 下的测试和 `src/wordkeep/`、`tools/` 下的 doctest。模型导出脚本 `tools/models/export.py` 依赖独立环境中的 PyTorch，默认跳过该文件。
+
+按改动范围选择其中一组时，在 `uv run --no-sync python -m pytest -q` 后追加对应参数。
 
 | 参数 | 验证范围 |
 | --- | --- |
 | `-m "not integration"` | 无需真实分词模型的用例 |
-| `tests/architecture src/wordkeep` | 公开接口、依赖方向、独立导入和文档示例 |
+| `tests/architecture src/wordkeep tools` | 公开接口、依赖方向、独立导入和文档示例 |
 | `tests/engines tests/infrastructure` | 计算引擎、推理资源、文件解析和存储 |
 | `tests/domain tests/application` | 业务规则、状态、任务与工作台命令 |
 | `tests/qt tests/e2e` | 桌面启动、窗口、原文阅读、词表、成图、年度回顾与设置 |
-| `tests/scripts` | 模型准备、打包文件清单、安装标识与许可 |
+| `tests/tools` | 模型准备、打包文件清单、安装标识与许可 |
 
 ## 查看窗口操作
 

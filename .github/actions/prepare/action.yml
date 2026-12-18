@@ -15,11 +15,11 @@ runs:
       id: model
       shell: bash
       run: |
-        uv run --no-sync python -c 'from scripts.prepare_models import fingerprint; print("key=" + fingerprint())' >> "$GITHUB_OUTPUT"
+        uv run --no-sync python -c 'from tools.models.prepare import fingerprint; print("key=" + fingerprint())' >> "$GITHUB_OUTPUT"
     - uses: actions/cache@v5
       with:
         path: resources/hanlp/executorch
         key: hanlp-${{ runner.os }}-${{ runner.arch }}-${{ steps.model.outputs.key }}
     - name: Verify or export the inference model
       shell: bash
-      run: uv run --no-sync python scripts/prepare_models.py
+      run: uv run --no-sync python -m tools.models.prepare

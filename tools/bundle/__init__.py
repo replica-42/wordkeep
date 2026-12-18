@@ -1,6 +1,6 @@
 """拾言桌面发行工具。
 
-在仓库根目录运行 python -m scripts.bundle freeze 生成应用，
+在仓库根目录运行 python -m tools.bundle freeze 生成应用，
 用 dist 追加当前平台的安装包。可用 --version 指定发行版本，
 默认读取 pyproject.toml。输出位于 dist/ 与 dist/installer/。
 

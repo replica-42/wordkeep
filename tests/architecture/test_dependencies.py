@@ -73,7 +73,7 @@ def _project_imports(path: Path) -> Iterator[tuple[int, str]]:
                     f"{relative}:{node.lineno} Qt 依赖应放在桌面层"
                 )
             if path.is_relative_to(PACKAGE):
-                assert module != "scripts", f"{relative}:{node.lineno} 引用开发脚本"
+                assert module != "tools", f"{relative}:{node.lineno} 引用开发脚本"
             if name == "wordkeep" or name.startswith("wordkeep."):
                 yield node.lineno, name.removeprefix("wordkeep.")
 
@@ -153,15 +153,10 @@ def test_entrypoint_and_packaging_only_use_public_runtime_interfaces():
     assert [name for _, name in _project_imports(PACKAGE / "__main__.py")] == [
         "qt.bootstrap.main"
     ]
-    scripts = ROOT / "scripts"
+    tools = ROOT / "tools"
     public = import_module("wordkeep.infrastructure.models").__all__
     allowed = {f"infrastructure.models.{name}" for name in public}
-    for path in (
-        scripts / "prepare_models.py",
-        scripts / "export_models.py",
-        *sorted((scripts / "bundle").glob("*.py")),
-        ROOT / "packaging/wordkeep.spec",
-    ):
+    for path in [*sorted(tools.rglob("*.py")), tools / "bundle/wordkeep.spec"]:
         for line, name in _project_imports(path):
             assert name in allowed, f"{path}:{line} 引用未开放的实现 {name}"
 

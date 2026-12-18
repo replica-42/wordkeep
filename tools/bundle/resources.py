@@ -4,7 +4,8 @@ import importlib.metadata
 import os
 from pathlib import Path
 
-from scripts.prepare_models import MANIFEST, ROOT, prepare
+from tools import ROOT
+from tools.models.prepare import MANIFEST, prepare
 from wordkeep.infrastructure.models import MODEL_DIRECTORY, REQUIRED_RESOURCES
 
 

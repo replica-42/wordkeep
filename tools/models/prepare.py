@@ -12,6 +12,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from tools import ROOT, checked_path, digest
 from wordkeep.infrastructure.models import (
     MODEL_BATCH_SIZE,
     MODEL_DIRECTORY,
@@ -20,28 +21,27 @@ from wordkeep.infrastructure.models import (
     WINDOW_SIZE,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "resources/model-manifest.json"
-EXPORT = ROOT / "scripts/export_models.py"
+EXPORT = Path(__file__).resolve().with_name("export.py")
 BUILD = ROOT / "build"
 
 
-def digest(path: Path) -> str:
-    """计算文件内容的 SHA-256，返回与资源清单同格式的十六进制摘要。"""
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def checked_path(root: Path, name: str) -> Path:
-    """拼接资源路径，解析符号链接后若目标超出 root 则抛出 ValueError。"""
-    target = root / name
-    if not target.resolve().is_relative_to(root.resolve()):
-        raise ValueError(f"resource escapes its directory: {name}")
-    return target
-
-
 def download(url: str, sha: str, archive: Path) -> None:
-    """优先复用摘要匹配的压缩包，新下载内容通过校验后再替换本地文件。"""
+    """优先复用摘要匹配的压缩包，新下载内容通过校验后再替换本地文件。
+
+    url 为下载地址，sha 是清单中的 SHA-256 十六进制摘要，archive 是缓存路径。
+    命中本地缓存时可离线使用，即使源文件已移走。
+
+    >>> with tempfile.TemporaryDirectory() as folder:
+    ...     root = Path(folder)
+    ...     archive = root / "model.zip"
+    ...     with zipfile.ZipFile(archive, "w") as package:
+    ...         package.writestr("labels.txt", "n")
+    ...     download((root / "source.zip").as_uri(), digest(archive), archive)
+    ...     with zipfile.ZipFile(archive) as package:
+    ...         package.namelist()
+    ['labels.txt']
+    """
     if archive.is_file() and digest(archive) == sha:
         return
     archive.parent.mkdir(parents=True, exist_ok=True)
@@ -61,7 +61,11 @@ def download(url: str, sha: str, archive: Path) -> None:
 
 
 def prepare_sources(manifest: Path, home: Path, downloads: Path) -> None:
-    """按清单逐包检查模型源文件，仅在文件缺失或摘要不符时重新解压。"""
+    """按 manifest 清单校验 home 中的模型源文件。
+
+    发现文件缺失或摘要不符时，复用 downloads 中已校验的压缩包或重新下载。
+    每个压缩包内的目标文件全部校验通过后，再依次替换到 home。
+    """
     for resource in json.loads(manifest.read_text(encoding="utf-8")):
         files = resource["files"]
         targets = {name: checked_path(home, name) for name in files}
