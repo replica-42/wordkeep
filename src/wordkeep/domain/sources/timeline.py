@@ -37,7 +37,19 @@ class AnalysisRange:
         return cls(date(year, 1, 1), date(year, 12, 31), hour)
 
     def includes(self, record: Record) -> bool:
-        """判断记录是否落在所选日期和时段内。"""
+        """判断记录是否落在所选日期和时段内，首尾两天都计入范围。
+
+        只有日期的记录参与按天筛选。按小时筛选时，午夜需要明确的时钟。
+
+        >>> from datetime import time
+        >>> from wordkeep.engines.analysis import Post
+        >>> post, day = Post("1", "夜读"), date(2025, 1, 1)
+        >>> midnight = AnalysisRange.year(2025, hour=0)
+        >>> midnight.includes(Record(post, "2025-01-01", day))
+        False
+        >>> midnight.includes(Record(post, "2025-01-01T00:00", day, time(0)))
+        True
+        """
         return self.start <= record.day <= self.end and (
             self.hour is None
             or (record.local_time is not None and record.local_time.hour == self.hour)

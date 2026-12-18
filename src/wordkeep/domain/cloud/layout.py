@@ -12,6 +12,7 @@ from wordkeep.engines.cloud import (
 
 
 def _check_canvas(font_path: Path | None, width: int, height: int) -> None:
+    """排版和文字蒙版共用正整数像素尺寸及字体绝对路径校验。"""
     if font_path is not None and (
         not isinstance(font_path, Path) or not font_path.is_absolute()
     ):

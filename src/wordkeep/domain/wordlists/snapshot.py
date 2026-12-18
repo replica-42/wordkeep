@@ -58,6 +58,7 @@ class WordListSnapshot:
 
     @cached_property
     def _raw(self) -> tuple[frozenset[str], frozenset[str]]:
+        """分别解析两份词表，保留处理跨表重复前的词条集合。"""
         return parse_word_list(self.dictionary), parse_word_list(self.stopwords)
 
     @cached_property
@@ -84,6 +85,7 @@ class WordListSnapshot:
         return Membership.NORMAL
 
     def _value(self, kind: Membership) -> str:
+        """按归属读取原始文本，普通词没有对应的词表文件。"""
         if kind == Membership.DICTIONARY:
             return self.dictionary
         if kind == Membership.STOPWORDS:
@@ -100,6 +102,7 @@ class WordListSnapshot:
         )
 
     def _without(self, kind: Membership, removed: frozenset[str]) -> WordListSnapshot:
+        """删除指定词条所在行，保留其他行的换行符和文件开头的 BOM。"""
         if not removed:
             return self
         value = self._value(kind)

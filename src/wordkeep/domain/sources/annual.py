@@ -44,7 +44,17 @@ class AnnualSummary:
 
     @classmethod
     def for_year(cls, year: int, records: tuple[Record, ...]) -> AnnualSummary:
-        """一次汇总指定年份，日期和月份包含所有记录，小时只计有时钟的记录。"""
+        """汇总指定年份，日期和月份包含所有记录，小时只计有时钟的记录。
+
+        >>> from datetime import time
+        >>> from wordkeep.engines.analysis import Post
+        >>> day = date(2024, 2, 29)
+        >>> morning = Record(Post("1", "早读"), "2024-02-29T07:00", day, time(7))
+        >>> note = Record(Post("2", "散步"), "2024-02-29", day)
+        >>> review = AnnualSummary.for_year(2024, (morning, note))
+        >>> len(review.days), review.active_days, review.months[1], sum(review.hours)
+        (366, 1, 2, 1)
+        """
         entries = tuple(r for r in records if r.day.year == year)
         if not entries:
             raise ValueError("该年没有记录")
@@ -104,6 +114,7 @@ class AnnualSummary:
 
 
 def _suggest(text: str, word: str) -> str:
+    """优先截取首个命中句，以关键词前约二十个字符为起点，最多取七十二字。"""
     sentences = re.split(r"(?<=[。！？!?])|[\r\n]+", text)
     line = next((s.strip() for s in sentences if s.strip() and word in s), text.strip())
     start = max(0, min(line.find(word) - 20, len(line) - 72))
@@ -120,7 +131,20 @@ class Excerpt:
     def select(
         self, quote: str = "", *, show_date: bool = True
     ) -> tuple[str, date | None]:
-        """校验摘句是原文中不超过 72 字的连续片段，空输入使用推荐摘句。"""
+        """校验摘句是原文中不超过 72 字的连续片段，空输入使用推荐摘句。
+
+        返回摘句与原文日期，show_date=False 时日期为 None。
+
+        >>> from wordkeep.engines.analysis import Post
+        >>> note = Record(Post("1", "雨后散步。"), "2025-03-01", date(2025, 3, 1))
+        >>> (excerpt,) = AnnualSummary.for_year(2025, (note,)).excerpts()
+        >>> excerpt.select("散步", show_date=False)
+        ('散步', None)
+        >>> excerpt.select("雨中散步")
+        Traceback (most recent call last):
+            ...
+        ValueError: 请从原文中选择不超过 72 个字。
+        """
         text = quote.strip() or self.suggestion
         if text not in self.record.post.text or len(text) > 72:
             raise ValueError("请从原文中选择不超过 72 个字。")

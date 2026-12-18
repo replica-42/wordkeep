@@ -4,8 +4,19 @@ AnalysisInputs 冻结筛选配置、两张词表和每批句数。AnalysisReques
 代次、范围、有序正文与年度标记。AnalysisScope 可以是日期范围或文章集合版本。
 
 AnalysisInputs.change_reason 以实际生效的词表和配置判断是否需要重算，
-返回 StaleReason 或 None。
-每个工作区独享一个 AnalysisCache，以有序原文为键，保留最近八组结果。
+返回 StaleReason 或 None。传入 None 表示读取新条件失败。
+每个工作区独享一个 AnalysisCache。remember(posts, result) 以有序原文为键
+保留最近八组结果，lookup(posts) 返回匹配的分析结果，未命中时返回 None。
+
+>>> from wordkeep.domain.wordlists import WordListSnapshot
+>>> original = AnalysisInputs(lists=WordListSnapshot(" 拾言 "))
+>>> trimmed = AnalysisInputs(lists=WordListSnapshot("拾言"))
+>>> original.change_reason(trimmed) is None
+True
+>>> original.change_reason(AnalysisInputs()) is StaleReason.WORD_LISTS
+True
+>>> original.change_reason(None) is StaleReason.UNREADABLE
+True
 """
 
 from wordkeep.domain.analysis.cache import AnalysisCache

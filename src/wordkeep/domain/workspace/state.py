@@ -83,6 +83,7 @@ class Workspace:
         return self._articles
 
     def _reset_source(self) -> None:
+        """切换来源前递增来源版本，清空时间线、文章和派生结果。"""
         self._source_version += 1
         self._timeline = None
         self._records_path = None
@@ -114,6 +115,7 @@ class Workspace:
         self._change_articles(merge_articles(self._articles, articles))
 
     def _change_articles(self, updated: tuple[Article, ...]) -> None:
+        """更新文章集合及其版本，同时使先前的分析失效。"""
         self._articles = updated
         self._source_version += 1
         self._invalidate_analysis()
@@ -128,12 +130,13 @@ class Workspace:
         self._change_articles(updated)
 
     def _require_timeline(self) -> Timeline:
+        """返回当前记录时间线，缺少带日期的来源时抛出 ValueError。"""
         if self._timeline is None:
             raise ValueError("当前没有带日期的记录")
         return self._timeline
 
     def _set_range(self, updated: Timeline) -> None:
-        # 选择方式改变但日期范围相同时，仍可使用当前词频和成图。
+        """选择方式改变但日期范围相同时，仍可使用当前词频和成图。"""
         if self._require_timeline().period != updated.period:
             self._clear_analysis(StaleReason.PERIOD)
         self._timeline = updated
@@ -194,13 +197,14 @@ class Workspace:
             self._invalidate_analysis(reason)
 
     def _invalidate_analysis(self, reason: StaleReason | None = None) -> None:
-        # 来源或条件改变后，年度结果和所有时段的缓存一起失效。
+        """来源或条件改变后，年度结果和所有时段的缓存一起失效。"""
         self._generation += 1
         self._review_result = None
         self.clear_cache()
         self._clear_analysis(reason)
 
     def _clear_analysis(self, reason: StaleReason | None) -> None:
+        """清空主词频和成图，只在已有结果或失效提示时记录原因。"""
         if self._analysis is not None or self._stale_reason is not None:
             self._stale_reason = reason
         self._analysis = None
@@ -232,7 +236,11 @@ class Workspace:
         return self._review_result.terms[:24] if self._review_result else ()
 
     def request(self, *, annual: bool = False) -> AnalysisRequest:
-        """捕获本次分析需要的有序正文、配置和范围。"""
+        """捕获本次分析需要的有序正文、配置和范围，返回 AnalysisRequest。
+
+        annual=True 时按回顾年份取全年记录。缺少分析设置、范围内没有原文，
+        或对普通文章请求年度分析时抛出 ValueError。
+        """
         if self._inputs is None:
             raise ValueError("未读取分析设置或词表")
         scope = self.scope
@@ -249,7 +257,21 @@ class Workspace:
         return AnalysisRequest(self._generation, scope, self._inputs, posts, annual)
 
     def matches(self, request: AnalysisRequest) -> bool:
-        """检查分析请求是否仍然有效，年度分析只跟随回顾年份。"""
+        """检查输入版本、生效的分析条件、范围和有序原文是否仍与请求一致。
+
+        切换到某个月份会改变主分析范围，年度请求仍对应同一回顾年份。
+
+        >>> from wordkeep.engines.analysis import Post
+        >>> work = Workspace()
+        >>> work.configure(AnalysisInputs())
+        >>> march = Record(Post("1", "踏青"), "2025-03-01", date(2025, 3, 1))
+        >>> june = Record(Post("2", "看海"), "2025-06-01", date(2025, 6, 1))
+        >>> work.load_records(Path("记录.jsonl"), (march, june))
+        >>> main, review = work.request(), work.request(annual=True)
+        >>> work.set_period("month", "3")
+        >>> work.matches(main), work.matches(review)
+        (False, True)
+        """
         if (
             request.version != self._generation
             or request.inputs.change_reason(self._inputs) is not None
@@ -267,6 +289,7 @@ class Workspace:
         )
 
     def _check_request(self, request: AnalysisRequest) -> None:
+        """拒绝接收属于其他输入代次或分析范围的请求。"""
         if not self.matches(request):
             raise ValueError("分析输入已变化")
 
@@ -322,6 +345,7 @@ class Workspace:
         self._layout_version += 1
 
     def _clear_output(self) -> None:
+        """仅在实际移除成图时递增图片版本。"""
         if self._output is not None:
             self._output = None
             self._image_version += 1

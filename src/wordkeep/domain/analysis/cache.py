@@ -6,7 +6,16 @@ from wordkeep.engines.analysis import AnalysisResult, Post
 
 
 class AnalysisCache:
-    """共享最近八组有序原文的结果，包括未筛出词语的结果。"""
+    """共享最近八组有序原文的结果，包括未筛出词语的结果。
+
+    >>> cache = AnalysisCache()
+    >>> posts = (Post("a", "读书"), Post("b", "散步"))
+    >>> cache.remember(posts, AnalysisResult((), 2, 2))
+    >>> cache.lookup(posts).terms
+    ()
+    >>> cache.lookup(posts[::-1]) is None
+    True
+    """
 
     def __init__(self) -> None:
         """每个实例只服务于一个工作区。"""
