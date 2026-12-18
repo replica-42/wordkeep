@@ -73,11 +73,13 @@ class CloudStudio(QObject):
         )
 
     def _resources_failed(self, message: str) -> None:
+        """资源加载失败后结束等待，刷新现有画布并报告错误。"""
         self._ready = True
         self.refresh(force=True)
         self.failed.emit(message)
 
     def _loaded(self, result: CloudResources) -> None:
+        """用字体和配色初始化工作台，排版未变时主动刷新预览。"""
         self.fonts, self.palettes = result
         self._ready = True
         before = self.api.revision
@@ -86,6 +88,7 @@ class CloudStudio(QObject):
             self.refresh(force=True)
 
     def _image(self, name: str, data: bytes | None) -> None:
+        """替换预览图并用新地址触发 QML 刷新，空数据清除已有图像。"""
         if data:
             self._counter += 1
             self.images.frames[name] = QImage.fromData(data)
@@ -130,6 +133,7 @@ class CloudStudio(QObject):
         self.cloudChanged.emit()
 
     def _show_sample(self, data: bytes | None) -> None:
+        """把配色示例交给预览区，保留工作台的正式成图。"""
         self._image("example", data)
         self.cloudChanged.emit()
 
@@ -264,6 +268,7 @@ class CloudStudio(QObject):
         self.textMaskChanged.emit()
 
         def done(result: TextMaskResult) -> None:
+            """将试排结果绑定到这次预览的文字配方，供确认应用时使用。"""
             self._draft = recipe, result
             self._rendering = False
             self._image("text-mask", result.png)
@@ -274,6 +279,7 @@ class CloudStudio(QObject):
         )
 
     def _preview_error(self, message: str) -> None:
+        """结束本次试排并在蒙版编辑区显示错误。"""
         self._rendering = False
         self._error = message
         self.textMaskChanged.emit()
@@ -336,6 +342,7 @@ class CloudStudio(QObject):
         elif op.status == Status.RUNNING:
 
             def finished() -> None:
+                """导出成功后向窗口报告实际保存的文件名。"""
                 if op.status == Status.SUCCEEDED:
                     self.saved.emit(f"已保存 · {path.name}")
 

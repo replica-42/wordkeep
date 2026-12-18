@@ -183,6 +183,7 @@ class Articles(QObject):
         self.api.remove_article(key)
 
     def _filter(self) -> None:
+        """按标题或来源位置过滤文章，忽略大小写并刷新分页列表。"""
         query = self.query.strip().casefold()
         self.listing.replace(
             tuple(
@@ -228,6 +229,7 @@ class Articles(QObject):
         )
 
     def _document(self) -> Article | None:
+        """优先返回正在阅读的文章，只有一篇时自动选中它。"""
         return self.opened or (self.items[0] if len(self.items) == 1 else None)
 
     @Property(dict, notify=documentChanged)

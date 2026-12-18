@@ -21,4 +21,5 @@ class Dispatcher(QObject):
 
     @Slot(object)
     def _run(self, callback: Callable[[], None]) -> None:
+        """在接收信号的 Qt 对象所属线程执行回调。"""
         callback()

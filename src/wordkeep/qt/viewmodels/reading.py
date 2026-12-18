@@ -189,6 +189,7 @@ class Reading(QObject):
                 self._articles.read_term(term)
 
     def _read_posts(self, term: Term, posts: tuple[Record, ...]) -> None:
+        """按命中标识过滤记录，保留原文顺序并刷新阅读视图。"""
         self.reading = term
         self.matches.replace(tuple(p for p in posts if p.post.id in term.post_ids))
         self.readerChanged.emit()

@@ -1,9 +1,20 @@
 """提供 Qt 线程投递、图像、平台信息与本地文档。
 
-InstanceLock 按配置目录识别桌面实例。
-Dispatcher.post 将后台操作交回窗口线程。Images 供 QML 按名称读取预览图。
-calendar、keyword_layout 和 narrative 投影年度统计，render_card 生成分享卡。
-destination、export_path 与 save_export 处理保存对话框和分享卡文件。
+窗口与预览
+    InstanceLock 按配置目录识别桌面实例。Dispatcher.post 将回调交回窗口线程。
+    Previews.submit(name, build, display, failed) 在后台计算，每个名称只交付
+    最后一次请求的结果或错误。Images 供 QML 按名称读取预览图。
+
+年度回顾与分享
+    reading_family() 选择可用的阅读字体。calendar 和 keyword_layout 返回
+    日历与关键词布局数据，narrative 返回回顾富文本，render_card 绘制 QImage。
+    destination(filename) 提供保存对话框的初始 QUrl。export_path(path, suffix)
+    按小写扩展名补齐文件名，save_export(path, data) 将分享卡写入 PNG 文件。
+
+应用信息
+    product_info() 返回应用、平台、Qt 版本和 LINKS 中的支持链接。
+    license_files() 按名称提供本地许可文件路径。import_prompt() 返回
+    可复制的整理指令 text 和富文本预览 preview。
 """
 
 from wordkeep.qt.adapters.about import LINKS, import_prompt, license_files, product_info

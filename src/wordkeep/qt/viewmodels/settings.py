@@ -82,6 +82,7 @@ class SettingsSession(QObject):
         self._load(section)
 
     def _load(self, section: int) -> None:
+        """切换设置分区时清空旧草稿状态，载入目标分区的已保存值。"""
         self.keepEditing()
         self.section = section
         self.notice = self.error = self.cleanup = ""
@@ -127,6 +128,7 @@ class SettingsSession(QObject):
         self.changed.emit()
 
     def _navigation_prompt(self) -> dict[str, Any]:
+        """有待执行的跳转时，生成保存或放弃当前改动的确认内容。"""
         if self.pending is None:
             return {}
         return dict(
@@ -148,6 +150,7 @@ class SettingsSession(QObject):
             self._follow(section)
 
     def _follow(self, section: int) -> None:
+        """继续此前请求的分区切换、关闭设置页或退出应用。"""
         self.pending = None
         self.editor = None
         self.draft = dict(self.saved)
@@ -192,6 +195,7 @@ class SettingsSession(QObject):
             self.changed.emit()
 
     def _save(self, *, confirm: bool = False) -> None:
+        """提交当前分区的改动，遇到词表冲突或跨表移动时保留草稿等待处理。"""
         self.notice = self.error = ""
         try:
             if self.editor:

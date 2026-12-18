@@ -92,6 +92,7 @@ class Desktop(QObject):
         self.window.requestActivate()
 
     def _app_state_changed(self, state: Qt.ApplicationState) -> None:
+        """在 macOS 应用重新激活时唤起隐藏的窗口或重建已关闭的工作台。"""
         # 应用已激活时再次点 Dock 也会收到此事件。
         if state == Qt.ApplicationState.ApplicationActive and (
             self.window is None or not self.window.isVisible()
@@ -99,9 +100,11 @@ class Desktop(QObject):
             self.activate()
 
     def _last_window_closed(self) -> None:
+        """把资源释放推迟到下一轮事件循环，让当前窗口关闭事件先处理完。"""
         QTimer.singleShot(0, self, self._finish_close)
 
     def _finish_close(self) -> None:
+        """释放旧窗口后，根据退出和重开请求决定下一步。"""
         self.close_window()
         if self.quitting:
             self.app.exit(0)
@@ -110,12 +113,14 @@ class Desktop(QObject):
             self.activate()
 
     def _update_document(self) -> None:
+        """将工作台当前代表的文件同步到 macOS 窗口。"""
         if self.window is not None and self.controller is not None:
             path = self.controller.represented_file
             if self.window.filePath() != path:
                 self.window.setFilePath(path)
 
     def _cancel_quit(self) -> None:
+        """用户放弃退出时恢复窗口关闭后继续驻留的行为。"""
         self.quitting = False
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
@@ -135,6 +140,7 @@ class Desktop(QObject):
         return super().eventFilter(watched, event)
 
     def _uninstall(self) -> None:
+        """卸载失败时返回设置页报告错误，成功时释放工作台并退出应用。"""
         if self.controller is None:
             return
         try:

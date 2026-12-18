@@ -120,15 +120,18 @@ class Workbench(Reading):
         self.changed.emit()
 
     def _report(self, message: str) -> None:
+        """发布需要用户处理的错误并通知视图刷新。"""
         self._error = message
         self.changed.emit()
 
     def _notify(self, message: str) -> None:
+        """用新提示替换上一条短时反馈，并从头计时三秒。"""
         self._notice = message
         self._timer.start(3000)
         self.changed.emit()
 
     def _clear_notice(self) -> None:
+        """清除短时反馈，让状态栏重新呈现当前任务状态。"""
         self._notice = ""
         self.changed.emit()
 
@@ -251,7 +254,7 @@ class Workbench(Reading):
         self._finish_dates()
 
     def _finish_dates(self) -> None:
-        # 重新选回原来的时段时工作区版本保持不变，仍需结束界面的日期草稿。
+        """重新选回原来的时段时工作区版本保持不变，仍需结束界面的日期草稿。"""
         if self._dates is not None:
             self._dates = None
             self.changed.emit()
@@ -353,9 +356,11 @@ class Workbench(Reading):
         self._sync_interaction()
 
     def _applying(self, applying: bool) -> None:
+        """在对话框提交操作期间同步工作台的交互限制。"""
         self._sync_interaction(applying)
 
     def _sync_interaction(self, applying: bool = False) -> None:
+        """将设置页、对话框和确认状态合并为工作台的操作条件。"""
         self.api.set_interaction(
             Interaction(
                 self._in_settings,
@@ -374,6 +379,7 @@ class Workbench(Reading):
         self.settings_session.open(section)
 
     def _leave_settings(self) -> None:
+        """返回工作台并解除设置页占用。"""
         self._in_settings = False
         self._sync_interaction()
 
@@ -414,6 +420,7 @@ class Workbench(Reading):
         if op.status == Status.RUNNING:
 
             def done() -> None:
+                """操作结束后在下一轮事件循环通知宿主继续关闭窗口。"""
                 if op.done:
                     QTimer.singleShot(0, self, self.closeReady.emit)
 
@@ -421,6 +428,7 @@ class Workbench(Reading):
         return op.status == Status.SUCCEEDED
 
     def _quit_after_settings(self) -> None:
+        """设置页完成保存或放弃改动后，继续处理关闭请求。"""
         if self.requestClose():
             self.closeReady.emit()
 

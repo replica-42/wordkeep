@@ -54,6 +54,7 @@ def narrative(
     """以指定人称组织年度统计，分享卡使用适合导出的字号。"""
 
     def emphasize(text: str, tone: str = "") -> str:
+        """转义动态文本，用对应的字号和颜色突出回顾正文或分享卡中的数据。"""
         if card:
             color = "#804426" if tone == "warm" else "#203a2c"
             size = 53 if tone == "total" else 44

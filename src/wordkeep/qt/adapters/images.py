@@ -33,7 +33,13 @@ def destination(filename: str) -> QUrl:
 
 
 def export_path(path: Path, suffix: str) -> Path:
-    """为未指定对应扩展名的路径补齐后缀。"""
+    """为路径补齐带点的小写后缀，已有同名后缀时保留原大小写。
+
+    >>> export_path(Path("回顾"), ".png").name
+    '回顾.png'
+    >>> export_path(Path("回顾.PNG"), ".png").name
+    '回顾.PNG'
+    """
     return path if path.suffix.lower() == suffix else path.with_name(path.name + suffix)
 
 

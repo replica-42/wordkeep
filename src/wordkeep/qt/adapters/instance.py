@@ -45,6 +45,7 @@ class InstanceLock(QObject):
         return False
 
     def _activate(self) -> None:
+        """合并当前排队的本机连接，向已有窗口发送一次激活请求。"""
         while self.server.hasPendingConnections():
             self.server.nextPendingConnection().deleteLater()
         self.activationRequested.emit()

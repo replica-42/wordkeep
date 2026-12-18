@@ -26,7 +26,12 @@ def sources(term: Term, posts: Documents) -> list[tuple[str, Record | Article]]:
 
 
 def highlight(text: str, word: str) -> str:
-    """转义原文和关键词，保留换行并突出显示命中词。"""
+    """转义原文和非空关键词，保留换行并突出显示命中词。
+
+    >>> html = highlight("A&B <读书>", "读书")
+    >>> html.startswith("A&amp;B &lt;") and html.endswith(">读书</span>&gt;")
+    True
+    """
     marker = (
         '<span style="background-color:#dcebdd;color:#1c432e;font-weight:600">'
         f"{escape(word)}</span>"
@@ -68,7 +73,19 @@ def empty_terms_hint(posts: Documents, minimum: int) -> str:
 
 
 class Page[T]:
-    """对已排序的行进行窗口内分页。"""
+    """对已排序的行进行窗口内分页，页码从 0 开始。
+
+    >>> page = Page()
+    >>> page.replace(range(PAGE_SIZE + 1))
+    >>> page.turn(2)
+    >>> page.navigation()
+    {'page': 1, 'pages': 2}
+    >>> list(page.visible()) == [PAGE_SIZE]
+    True
+    >>> page.replace(())
+    >>> page.navigation()
+    {'page': 0, 'pages': 1}
+    """
 
     def __init__(self) -> None:
         """从空列表第一页开始。"""

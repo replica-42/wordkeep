@@ -47,6 +47,7 @@ class Previews:
         self._requests[name] = future
 
         def deliver() -> None:
+            """只向界面提交同名请求中最新一次的预览结果或错误。"""
             if self._requests.get(name) is not future:
                 return
             del self._requests[name]
