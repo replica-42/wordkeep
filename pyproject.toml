@@ -43,15 +43,15 @@ model-export = [
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib", "--doctest-modules"]
+pythonpath = ["."]
 testpaths = ["tests", "src/wordkeep"]
-norecursedirs = ["archive", "build", "dist", ".*", "wordkeep-backend", "wordkeep-qt"]
+norecursedirs = ["build", "dist", ".*"]
 markers = ["integration: 需要本地推理模型的集成测试"]
 
 [tool.ruff]
 target-version = "py314"
 line-length = 88
 include = ["*.py", "*.pyi"]
-extend-exclude = ["archive", "wordkeep-backend", "wordkeep-qt"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "D", "TID252"]
@@ -74,7 +74,6 @@ docstring-code-format = true
 python_version = "3.14"
 strict = true
 files = ["src"]
-exclude = ["^archive/"]
 
 [tool.uv]
 prerelease = "disallow"
