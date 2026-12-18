@@ -33,6 +33,12 @@ uv run --no-sync python -m pytest -q
 
 仅运行无需真实模型的测试可用 `uv run --no-sync python -m pytest -m "not integration"`。
 
+### 工作区与用户数据
+
+[工作区](src/wordkeep/domain/workspace.py)统一维护原文、分析时段、回顾年份、词表草稿、分析结果和成图。[本地导入](src/wordkeep/infrastructure/imports/)先解析文件，调用方确认后再替换或追加。传给分词引擎的每篇原文只包含标识和正文。
+
+通过 [`open_workspace(preferences)`](src/wordkeep/application/workspace.py) 恢复排版和分析设置。[Preferences](src/wordkeep/infrastructure/preferences.py) 默认使用桌面版用户目录。开发和测试时可传入临时目录，隔离 `config.json`、`wordlists/` 和 `workspace/`。完整调用示例见[跨年记录与词表重算测试](tests/infrastructure/runtime/test_workspace.py)。
+
 ### 代码说明与测试
 
 使用中文编写文档字符串和注释。文档字符串遵循 PEP 257，首句概括用途，按需补充参数约束、返回值、异常及调用示例。注释重点解释实现原因，例如区间的计量单位、重试时如何保留已完成的批次。Ruff 按 Google 风格检查文档字符串，保留中文句末标点。
