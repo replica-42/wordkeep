@@ -1,6 +1,5 @@
-"""按原有的独立 JSON 分区持久化工作区外观，隔离损坏的配置。"""
+"""在桌面版配置分区与排版对象之间转换，分区损坏时独立恢复。"""
 
-import json
 import logging
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -8,8 +7,8 @@ from typing import Any
 
 from wordkeep.domain.cloud import CloudSettings, Mask, TextMaskSettings
 from wordkeep.domain.workspace import Workspace
-
-from .storage import atomic_write
+from wordkeep.infrastructure.imports import read_image
+from wordkeep.infrastructure.storage import read_section, write_sections
 
 logger = logging.getLogger(__name__)
 SECTIONS = ("cloud", "text_mask", "mask", "cloud_zoom")
@@ -131,7 +130,7 @@ class WorkspaceStore:
         ):
             path = self.directory / f"{name}.json"
             try:
-                value = json.loads(path.read_text(encoding="utf-8-sig"))
+                value = read_section(path)
                 if name == "text_mask" and value is None:
                     continue
                 values[name] = decode(value)
@@ -143,25 +142,11 @@ class WorkspaceStore:
 
     def save(self, state: SavedLayout, *sections: str) -> None:
         """先验证全部待写分区，再逐项替换。省略分区名时保存所有偏好。"""
-        payloads = {
-            name: json.dumps(state.section(name), ensure_ascii=False, allow_nan=False)
-            + "\n"
-            for name in sections or SECTIONS
-        }
-        self.directory.mkdir(parents=True, exist_ok=True)
-        for name, text in payloads.items():
-            atomic_write(self.directory / f"{name}.json", text)
+        values = {name: state.section(name) for name in sections or SECTIONS}
+        write_sections(self.directory, values)
 
 
 def read_mask(path: Path) -> Mask:
-    """读取本次会话使用的图片蒙版，验证格式和尺寸后保留原始字节。"""
-    from io import BytesIO
-
-    from PIL import Image
-
-    data = path.read_bytes()
-    with Image.open(BytesIO(data), formats=["PNG", "JPEG", "BMP", "WEBP"]) as image:
-        if max(image.size) > 65_535:
-            raise ValueError("蒙版尺寸过大")
-        image.load()
-        return Mask(path.name, image.width, image.height, data)
+    """读取本次会话的图片，按原文件名和像素尺寸创建蒙版。"""
+    width, height, data = read_image(path)
+    return Mask(path.name, width, height, data)

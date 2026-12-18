@@ -8,10 +8,10 @@ from wordkeep.domain.cloud import Layout, Mask, TextMaskSettings
 from wordkeep.domain.wordlists import WordListSnapshot
 from wordkeep.domain.workspace import Workspace
 from wordkeep.engines.cloud import generate_text_mask
-from wordkeep.infrastructure.analysis_cache import AnalysisCache
-from wordkeep.infrastructure.fonts import SystemFont
-from wordkeep.infrastructure.preferences import Preferences
-from wordkeep.infrastructure.workspace import WorkspaceStore
+from wordkeep.infrastructure.system import SystemFont
+
+from .layout import WorkspaceStore
+from .preferences import Preferences
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +60,6 @@ def open_workspace(preferences: Preferences) -> Workspace:
         except (ValueError, OSError) as exc:
             logger.warning("无法恢复文字蒙版：%s", exc)
     workspace = Workspace(
-        AnalysisCache(),
         layout=Layout(settings, mask),
         text_mask=saved.text_mask,
         zoom=saved.cloud_zoom,

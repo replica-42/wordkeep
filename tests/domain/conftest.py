@@ -8,12 +8,11 @@ from wordkeep.domain.analysis import AnalysisInputs
 from wordkeep.domain.records import Record
 from wordkeep.domain.workspace import Workspace
 from wordkeep.engines.analysis import AnalysisResult, Post, Term
-from wordkeep.infrastructure.analysis_cache import AnalysisCache
 
 
 @pytest.fixture
 def work():
-    workspace = Workspace(AnalysisCache())
+    workspace = Workspace()
     workspace.configure(AnalysisInputs())
     return workspace
 

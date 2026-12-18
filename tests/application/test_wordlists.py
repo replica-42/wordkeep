@@ -2,7 +2,7 @@
 
 import pytest
 
-from wordkeep.infrastructure.wordlists import load_word_list, load_word_lists
+from wordkeep.application.wordlist_store import load_word_list, load_word_lists
 
 
 def test_word_files_accept_bom_but_abort_on_invalid_lines(tmp_path):

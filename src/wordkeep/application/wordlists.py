@@ -5,9 +5,9 @@ from enum import StrEnum
 
 from wordkeep.domain.wordlists import Membership, WordListSnapshot
 from wordkeep.domain.workspace import Workspace
-from wordkeep.infrastructure.preferences import Preferences
-from wordkeep.infrastructure.wordlists import WordListChanged
 
+from .preferences import Preferences
+from .wordlist_store import WordListChanged
 from .workspace import sync_inputs
 
 

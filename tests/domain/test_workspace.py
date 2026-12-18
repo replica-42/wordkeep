@@ -6,10 +6,22 @@ from datetime import date
 import pytest
 
 from wordkeep.domain.analysis import AnalysisInputs, StaleReason
+from wordkeep.domain.analysis_cache import AnalysisCache
 from wordkeep.domain.articles import pasted
 from wordkeep.domain.wordlists import Membership, WordListSnapshot
+from wordkeep.domain.workspace import Workspace
 from wordkeep.engines.analysis import AnalysisConfig, AnalysisResult, Post, Term
-from wordkeep.infrastructure.analysis_cache import AnalysisCache
+
+
+def test_workspaces_own_separate_caches(work, records, tmp_path, result):
+    other = Workspace()
+    other.configure(work.inputs)
+    for workspace in (work, other):
+        workspace.load_records(tmp_path / "a.jsonl", records)
+    work.accept_analysis(work.request(), result)
+    assert other.lookup(other.request()) is None
+    other.clear_cache()
+    assert work.lookup(work.request()) is result
 
 
 def test_cache_key_preserves_order_and_evicts_least_recent(result):
@@ -198,10 +210,8 @@ def test_pasted_duplicates_require_confirmation_and_renames_do_not(work, result)
 
 
 def test_undo_expires_without_sleeping():
-    from wordkeep.domain.workspace import Workspace
-
     clock = [10.0]
-    work = Workspace(AnalysisCache(), clock=lambda: clock[0])
+    work = Workspace(clock=lambda: clock[0])
     first, second = pasted("", "甲"), pasted("", "乙")
     work.replace_articles((first, second))
     work.remove_article(first.post.id)

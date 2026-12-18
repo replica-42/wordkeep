@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
 
 from wordkeep.engines.analysis import AnalysisConfig, AnalysisResult, Post
 
@@ -49,22 +48,6 @@ class AnalysisRequest:
     inputs: AnalysisInputs
     posts: tuple[Post, ...]
     annual: bool = False
-
-
-class ResultCache(Protocol):
-    """约定每个工作区独享的结果缓存，调用方负责选择存储方式。"""
-
-    def lookup(self, posts: tuple[Post, ...]) -> AnalysisResult | None:
-        """按有序原文查找同一版本的分析结果。"""
-        ...
-
-    def remember(self, posts: tuple[Post, ...], result: AnalysisResult) -> None:
-        """保存已完成且仍匹配当前输入的结果。"""
-        ...
-
-    def clear(self) -> None:
-        """输入版本改变时清空旧条目。"""
-        ...
 
 
 @dataclass(frozen=True, slots=True)

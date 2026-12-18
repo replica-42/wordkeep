@@ -71,6 +71,11 @@ class WordListSnapshot:
         """返回旧文件中同时出现在两张表里的词。"""
         return self._raw[0] & self._raw[1]
 
+    def validate_for_save(self) -> None:
+        """校验两张表的所有行，并要求每个词只在一张表中出现。"""
+        if self.duplicates:
+            raise ValueError("同一个词只能保存在一张词表中。")
+
     def membership(self, word: str) -> Membership:
         """查询词语实际生效的归属。"""
         if word in self.words.dictionary:

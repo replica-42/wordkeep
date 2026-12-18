@@ -27,7 +27,7 @@ forbidden = {
 assert forbidden.isdisjoint(sys.modules), forbidden.intersection(sys.modules)
 
 from wordkeep.application.workspace import open_workspace
-from wordkeep.infrastructure.preferences import Preferences
+from wordkeep.application.preferences import Preferences
 
 workspace = open_workspace(Preferences(Path.cwd()))
 assert isinstance(workspace, Workspace)

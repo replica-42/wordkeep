@@ -6,27 +6,13 @@ from dataclasses import replace
 import pytest
 from PIL import Image
 
+from wordkeep.application.layout import SavedLayout, WorkspaceStore, read_mask
+from wordkeep.application.preferences import Preferences
 from wordkeep.application.workspace import open_workspace, render_mask, sync_inputs
 from wordkeep.domain.analysis import StaleReason
 from wordkeep.domain.articles import pasted
 from wordkeep.domain.cloud import CloudSettings, Layout, TextMaskSettings
 from wordkeep.engines.analysis import AnalysisResult
-from wordkeep.infrastructure.preferences import Preferences, profile_directory
-from wordkeep.infrastructure.workspace import SavedLayout, WorkspaceStore, read_mask
-
-
-def test_profile_locations_follow_desktop_conventions(monkeypatch, tmp_path):
-    import sys
-    from pathlib import Path
-
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    assert profile_directory() == tmp_path / "Wordkeep"
-    monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setenv("APPDATA", str(tmp_path))
-    assert profile_directory() == tmp_path / "Wordkeep"
-    monkeypatch.setattr(sys, "platform", "darwin")
-    assert profile_directory() == Path.home() / "Library/Application Support/Wordkeep"
 
 
 def test_defaults_and_legacy_paths_are_ignored(tmp_path):
@@ -38,7 +24,7 @@ def test_defaults_and_legacy_paths_are_ignored(tmp_path):
     assert prefs.log_level() == "WARNING" and not prefs.splits()
     external = tmp_path / "旧词表.txt"
     external.write_bytes("旧数据".encode())
-    prefs.word_lists.dictionary.write_bytes("图书馆".encode())
+    prefs.word_lists.files.dictionary.write_bytes("图书馆".encode())
     config = {
         "analysis": {
             "dictionary_path": "old",

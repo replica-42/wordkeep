@@ -15,9 +15,9 @@ from .analysis import (
     AnalysisInputs,
     AnalysisRequest,
     AnalysisScope,
-    ResultCache,
     StaleReason,
 )
+from .analysis_cache import AnalysisCache
 from .articles import Article, merge_articles
 from .cloud import CloudOutput, Layout, OutputStatus, TextMaskSettings
 from .records import Record
@@ -41,15 +41,14 @@ class Workspace:
 
     def __init__(
         self,
-        cache: ResultCache,
         *,
         layout: Layout | None = None,
         text_mask: TextMaskSettings | None = None,
         zoom: str = "fit",
         clock: Callable[[], float] = monotonic,
     ) -> None:
-        """注入独享的结果缓存和已恢复的排版偏好，初始没有原文。"""
-        self._cache = cache
+        """创建独享的分析缓存，按恢复的排版偏好初始化空白工作区。"""
+        self._cache = AnalysisCache()
         self._timeline: Timeline | None = None
         self._records_path: Path | None = None
         self._articles: tuple[Article, ...] = ()

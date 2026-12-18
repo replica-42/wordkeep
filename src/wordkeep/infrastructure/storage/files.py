@@ -1,4 +1,4 @@
-"""用户配置与词表共用的文件锁和原子写入。"""
+"""本地文件的 UTF-8 原文读取、独占访问和原子写入。"""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -34,3 +34,8 @@ def atomic_write(path: Path, text: str) -> None:
         pending.replace(path)
     finally:
         pending.unlink(missing_ok=True)
+
+
+def read_text(path: Path) -> str:
+    """直接解码原始字节，保留 BOM 和换行符以识别外部修改。"""
+    return path.read_bytes().decode("utf-8")

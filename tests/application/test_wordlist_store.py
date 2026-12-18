@@ -2,6 +2,8 @@
 
 import pytest
 
+from wordkeep.application.preferences import Preferences
+from wordkeep.application.wordlist_store import WordListChanged
 from wordkeep.application.wordlists import Decision, WordListEditor, save_edits
 from wordkeep.application.workspace import open_workspace
 from wordkeep.domain.analysis import StaleReason
@@ -9,10 +11,7 @@ from wordkeep.domain.articles import pasted
 from wordkeep.domain.wordlists import Membership as M
 from wordkeep.domain.wordlists import WordListSnapshot
 from wordkeep.engines.analysis import AnalysisResult
-from wordkeep.infrastructure import wordlists
-from wordkeep.infrastructure.preferences import Preferences
-from wordkeep.infrastructure.storage import atomic_write, file_lock
-from wordkeep.infrastructure.wordlists import WordListChanged
+from wordkeep.infrastructure.storage import atomic_write, file_lock, wordlists
 
 
 @pytest.fixture
@@ -26,25 +25,25 @@ def store(prefs):
 
 
 def test_conflict_includes_order_and_line_endings(store):
-    store.dictionary.write_bytes(b"walk\r\nrun\r\n")
+    store.files.dictionary.write_bytes(b"walk\r\nrun\r\n")
     before = store.read()
     for value in (b"walk\nrun\n", b"run\r\nwalk\r\n"):
-        store.dictionary.write_bytes(value)
+        store.files.dictionary.write_bytes(value)
         with pytest.raises(WordListChanged) as err:
             store.save(before, before.edited({"walk": M.STOPWORDS}))
         assert err.value.current == store.read()
-        assert store.stopwords.read_bytes() == b""
+        assert store.files.stopwords.read_bytes() == b""
 
 
 def test_second_failure_rolls_back_bom_and_crlf(store, monkeypatch):
     original = b"\xef\xbb\xbfwalk\r\nrun\r\n"
-    store.dictionary.write_bytes(original)
+    store.files.dictionary.write_bytes(original)
     before = store.read()
     after = before.edited({"walk": M.STOPWORDS})
 
     def fail(path, text):
-        assert store.lock_path.exists()
-        if path == store.stopwords:
+        assert store.files.lock_path.exists()
+        if path == store.files.stopwords:
             raise OSError("模拟写入失败")
         atomic_write(path, text)
 
@@ -52,16 +51,16 @@ def test_second_failure_rolls_back_bom_and_crlf(store, monkeypatch):
         patch.setattr(wordlists, "atomic_write", fail)
         with pytest.raises(OSError):
             store.save(before, after)
-    assert store.dictionary.read_bytes() == original
-    assert store.stopwords.read_bytes() == b""
+    assert store.files.dictionary.read_bytes() == original
+    assert store.files.stopwords.read_bytes() == b""
     store.save(before, after)
-    assert store.dictionary.read_bytes() == b"\xef\xbb\xbfrun\r\n"
+    assert store.files.dictionary.read_bytes() == b"\xef\xbb\xbfrun\r\n"
     assert store.read() == after
 
 
 def test_lock_shared_by_both_files_and_released_on_error(store):
-    with file_lock(store.lock_path), pytest.raises(OSError):
-        with file_lock(store.lock_path, timeout=0):
+    with file_lock(store.files.lock_path), pytest.raises(OSError):
+        with file_lock(store.files.lock_path, timeout=0):
             pytest.fail("锁被重复取得")
     assert store.read() == WordListSnapshot()
 
@@ -76,19 +75,19 @@ def test_validate_before_first_write(store, after, monkeypatch):
 
 
 def test_mixed_endings_and_unrelated_entries(store):
-    store.dictionary.write_bytes(b"\xef\xbb\xbfwalk\r\nrun\nread")
-    store.stopwords.write_bytes(b"  keep  \r\nrest\n")
+    store.files.dictionary.write_bytes(b"\xef\xbb\xbfwalk\r\nrun\nread")
+    store.files.stopwords.write_bytes(b"  keep  \r\nrest\n")
     before = store.read()
     after = before.edited({"walk": M.STOPWORDS, "keep": M.STOPWORDS})
     store.save(before, after)
-    assert store.dictionary.read_bytes() == b"\xef\xbb\xbfrun\nread"
-    assert store.stopwords.read_bytes() == b"  keep  \r\nrest\nwalk\r\n"
+    assert store.files.dictionary.read_bytes() == b"\xef\xbb\xbfrun\nread"
+    assert store.files.stopwords.read_bytes() == b"  keep  \r\nrest\nwalk\r\n"
     assert after.edited({"walk": M.STOPWORDS}) == after
 
 
 def test_bulk_undo_rebase_after_conflict_and_commit(store, prefs):
-    store.dictionary.write_bytes("回家\n朋友\n".encode())
-    store.stopwords.write_bytes("朋友\n".encode())
+    store.files.dictionary.write_bytes("回家\n朋友\n".encode())
+    store.files.stopwords.write_bytes("朋友\n".encode())
     work = open_workspace(prefs)
     work.replace_articles((pasted("", "朋友"),))
     work.accept_analysis(work.request(), AnalysisResult((), 1, 1))
@@ -98,7 +97,7 @@ def test_bulk_undo_rebase_after_conflict_and_commit(store, prefs):
     edits.remove("朋友")
     edits.undo()
     assert list(edits.pending) == ["回家", "朋友", "散步"]
-    store.stopwords.write_bytes("电影\n".encode())
+    store.files.stopwords.write_bytes("电影\n".encode())
     with pytest.raises(WordListChanged):
         save_edits(work, prefs)
     assert len(edits.pending) == 3
@@ -114,12 +113,12 @@ def test_overwrite_requires_current_snapshot_and_explicit_reload(store, prefs):
     work = open_workspace(prefs)
     editor = WordListEditor(work, prefs, M.STOPWORDS)
     editor.text = "散步\n"
-    store.stopwords.write_bytes("电影\n".encode())
+    store.files.stopwords.write_bytes("电影\n".encode())
     assert editor.save() is None and editor.review.decision == Decision.OVERWRITE
     editor.cancel()
     assert editor.dirty and editor.text == "散步\n"
     assert editor.save() is None
-    store.dictionary.write_bytes("北京\n".encode())
+    store.files.dictionary.write_bytes("北京\n".encode())
     assert editor.save(confirm=True) is None
     assert editor.review.decision == Decision.OVERWRITE
     assert store.read() == WordListSnapshot("北京\n", "电影\n")
@@ -131,8 +130,8 @@ def test_overwrite_requires_current_snapshot_and_explicit_reload(store, prefs):
 
 
 def test_confirm_again_after_move_conflict_and_clean_duplicates(store, prefs):
-    store.dictionary.write_bytes("公园\r\n朋友\n".encode())
-    store.stopwords.write_bytes("朋友\n".encode())
+    store.files.dictionary.write_bytes("公园\r\n朋友\n".encode())
+    store.files.stopwords.write_bytes("朋友\n".encode())
     work = open_workspace(prefs)
     editor = WordListEditor(work, prefs, M.STOPWORDS)
     assert not editor.text and editor.save() is None
@@ -142,7 +141,7 @@ def test_confirm_again_after_move_conflict_and_clean_duplicates(store, prefs):
     editor.text = "公园\n"
     assert editor.review is None and editor.save() is None
     assert editor.review.moves == {"公园"}
-    store.dictionary.write_bytes("公园\n书店\n".encode())
+    store.files.dictionary.write_bytes("公园\n书店\n".encode())
     assert (
         editor.save(confirm=True) is None
         and editor.review.decision == Decision.OVERWRITE
