@@ -1,9 +1,19 @@
 """根据可用字体和调色盘补齐排版偏好。"""
 
 from dataclasses import replace
+from pathlib import Path
 
 from wordkeep.domain.workspace import Workspace
+from wordkeep.engines.cloud import colormap_samples, list_colormaps
+from wordkeep.infrastructure.storage import cached_system_fonts
 from wordkeep.infrastructure.system import SystemFont
+
+type CloudResources = tuple[tuple[SystemFont, ...], dict[str, list[str]]]
+
+
+def load_resources(profile: Path) -> CloudResources:
+    """按用户目录读取字体缓存，并生成各调色盘的预览色值。"""
+    return cached_system_fonts(profile), colormap_samples(list_colormaps())
 
 
 def apply_resources(

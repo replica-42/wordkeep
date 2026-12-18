@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from wordkeep.domain.cloud import Mask, TextMaskSettings
-from wordkeep.engines.cloud import generate_text_mask
+from wordkeep.engines.cloud import TextMaskResult, generate_text_mask
 from wordkeep.infrastructure.imports import read_image
 
 
@@ -13,11 +13,11 @@ def read_mask(path: Path) -> Mask:
     return Mask(path.name, width, height, data)
 
 
-def render_mask(recipe: TextMaskSettings) -> Mask:
-    """根据已选字体和文字配方重建可供排版和按字导出的蒙版。"""
+def preview_text_mask(recipe: TextMaskSettings) -> TextMaskResult:
+    """绘制文字并返回适配后的字号和字形，供界面确认或工作区恢复。"""
     if recipe.font_path is None:
         raise ValueError("请选择蒙版字体")
-    image = generate_text_mask(
+    return generate_text_mask(
         recipe.text,
         recipe.font_path,
         recipe.width,
@@ -26,4 +26,8 @@ def render_mask(recipe: TextMaskSettings) -> Mask:
         bold=recipe.bold,
         italic=recipe.italic,
     )
-    return Mask.from_text(recipe, image)
+
+
+def render_mask(recipe: TextMaskSettings) -> Mask:
+    """根据已选字体和文字配方重建可供排版和按字导出的蒙版。"""
+    return Mask.from_text(recipe, preview_text_mask(recipe))

@@ -1,5 +1,6 @@
 """在整表编辑和两份文件的共同提交之间处理确认与冲突。"""
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -31,10 +32,16 @@ class WordListEditor:
     """维护当前整表草稿，只有明确重新加载或保存成功才替换草稿。"""
 
     def __init__(
-        self, workspace: Workspace, preferences: Preferences, kind: Membership
+        self,
+        workspace: Workspace,
+        preferences: Preferences,
+        kind: Membership,
+        *,
+        changed: Callable[[], None] | None = None,
     ) -> None:
         """读取两张表，展示去除历史冲突后的目标表。"""
         self._workspace = workspace
+        self._changed = changed
         self._preferences = preferences
         self.kind = Membership(kind)
         self.review: Review | None = None
@@ -42,7 +49,15 @@ class WordListEditor:
 
     def reload(self) -> None:
         """放弃当前草稿并载入最新磁盘内容。"""
-        self._install(sync_inputs(self._workspace, self._preferences).lists)
+        self._install(self._sync())
+
+    def _sync(self, lists: WordListSnapshot | None = None) -> WordListSnapshot:
+        before = self._workspace.revision
+        try:
+            return sync_inputs(self._workspace, self._preferences, lists).lists
+        finally:
+            if self._changed and before != self._workspace.revision:
+                self._changed()
 
     def _install(self, base: WordListSnapshot) -> None:
         self._text = base.cleaned.text(self.kind)
@@ -88,10 +103,10 @@ class WordListEditor:
         try:
             self._preferences.word_lists.save(base, after)
         except WordListChanged as conflict:
-            sync_inputs(self._workspace, self._preferences, conflict.current)
+            self._sync(conflict.current)
             raise
         self._install(after)
-        sync_inputs(self._workspace, self._preferences, after)
+        self._sync(after)
         return after
 
 

@@ -6,7 +6,13 @@ from datetime import date
 from pathlib import Path
 
 from wordkeep.application.analysis import change_period
-from wordkeep.application.settings import Preferences, save_word_lists, sync_inputs
+from wordkeep.application.cloud import apply_resources
+from wordkeep.application.settings import (
+    Preferences,
+    WordListEditor,
+    save_word_lists,
+    sync_inputs,
+)
 from wordkeep.application.sources import ImportReview
 from wordkeep.application.tasks import Dispatch, Operation, Reason
 from wordkeep.application.workbench import lifecycle, queries
@@ -21,6 +27,7 @@ from wordkeep.domain.cloud import Mask
 from wordkeep.domain.wordlists import Membership
 from wordkeep.domain.workspace import Revision, Workspace
 from wordkeep.engines.analysis import AnalysisRunner
+from wordkeep.infrastructure.system import SystemFont
 
 
 class WorkbenchAPI:
@@ -190,6 +197,12 @@ class WorkbenchAPI:
             self.changed.emit()
         return Operation()
 
+    def edit_word_list(self, kind: Membership) -> WordListEditor:
+        """打开一份整表草稿，读取、冲突或保存使分析失效时通知所有订阅方。"""
+        return WordListEditor(
+            self.workspace, self.preferences, kind, changed=self.changed.emit
+        )
+
     def refresh_inputs(self) -> Operation:
         """设置或整表保存后重新读取输入，清除失效的分析和成图。"""
         if self._work.jobs.closing:
@@ -198,6 +211,27 @@ class WorkbenchAPI:
             sync_inputs(self.workspace, self.preferences)
         except (ValueError, OSError) as exc:
             return self._work.jobs.fail(exc)
+        self.changed.emit()
+        return Operation()
+
+    def initialize_layout(
+        self, fonts: tuple[SystemFont, ...], palettes: tuple[str, ...]
+    ) -> None:
+        """在所属线程补齐启动时的默认字体与调色盘，已选选项优先。"""
+        if self._work.jobs.closing:
+            return
+        before = self.revision
+        apply_resources(self.workspace, fonts, palettes)
+        if before != self.revision:
+            self.changed.emit()
+
+    def clear_cache(self) -> Operation:
+        """设置页清理分析缓存和标注器，保留当前工作内容。"""
+        if self._work.jobs.closing:
+            return Operation.blocked(Reason.CLOSING)
+        if self._work.jobs.current:
+            return Operation.blocked(Reason.BUSY)
+        self._work.analysis.clear_cache()
         self.changed.emit()
         return Operation()
 
