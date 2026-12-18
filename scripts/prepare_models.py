@@ -12,7 +12,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from wordkeep.infrastructure.runtime.model import MODEL_DIRECTORY, REQUIRED_RESOURCES
+from wordkeep.infrastructure.models import MODEL_DIRECTORY, REQUIRED_RESOURCES
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "resources/model-manifest.json"

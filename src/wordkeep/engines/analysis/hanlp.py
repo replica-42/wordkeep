@@ -1,12 +1,14 @@
-"""用外部传入的 ELECTRA 编码器和标注器执行分词、词性标注与实体识别。"""
+"""使用 ELECTRA 编码器和标注图执行分词、词性标注与实体识别。"""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Any, Protocol
+from functools import cached_property
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
-from tokenizers import Tokenizer
+
+from wordkeep.infrastructure.models import ModelResources, load_model
 
 from .types import AnnotatedSentence, Entity, Token
 
@@ -133,36 +135,26 @@ def _restore_windows(windows: list[NDArray[np.float32]]) -> NDArray[np.float32]:
     return np.concatenate([windows[0][:margin], *center, tail])
 
 
-class ModelMethod(Protocol):
-    """定义编码和标注所需的最小模型调用接口。"""
-
-    def execute(self, inputs: list[NDArray[Any]]) -> Sequence[Any]:
-        """按推理图声明的顺序接收输入数组，返回各输出张量。"""
-        ...
-
-
-@dataclass(frozen=True, slots=True)
 class HanLPAnnotator:
-    """使用调用方提供的模型和词元表，将句子转换成带词性和实体的标注。
+    """按需加载一套 HanLP 资源，完成分词、词性标注和实体识别。
 
-    encoder 对子词编码，tagger 接收按词合并的向量。标注的批量和窗口
-    上限由已加载的推理图给出。
+    默认从工程资源目录读取模型。迁移资源或单独测试时，model_home 可指定
+    包含 executorch 子目录的绝对路径。每个实例独立持有自己的推理资源。
     """
 
-    encoder: ModelMethod
-    tagger: ModelMethod
-    tokenizer: Tokenizer
-    characters: dict[int, str]
-    labels: dict[str, list[str]]
-    unk: int
-    pad: int
-    tag_batch_size: int
-    tag_window_size: int
+    def __init__(self, model_home: Path | None = None) -> None:
+        """记下资源位置，将实际加载推迟到第一条待标注的句子。"""
+        self._home = model_home
+
+    @cached_property
+    def _model(self) -> ModelResources:
+        """在执行推理的进程内复用资源，实例释放时一并释放模型。"""
+        return load_model(self._home)
 
     def _wordpieces(self, text: str) -> tuple[list[int], list[Span]]:
         """返回带首尾特殊标记的编号序列和正文子词的字符区间。"""
-        normalized = text.translate(self.characters)
-        encoding = self.tokenizer.encode(normalized)
+        normalized = text.translate(self._model.characters)
+        encoding = self._model.tokenizer.encode(normalized)
         ids = [encoding.ids[0]]
         offsets: list[Span] = []
         end = 0
@@ -171,7 +163,7 @@ class HanLPAnnotator:
         ):
             if start > end and not normalized[end:start].isspace():
                 # 用未知词补齐分词器跳过的非空白片段，保留原句中的字符位置。
-                ids.append(self.unk)
+                ids.append(self._model.unk)
                 offsets.append((end, start))
             if stop == end and offsets and offsets[-1][0] < start:
                 offsets[-1] = (offsets[-1][0], start)
@@ -179,7 +171,7 @@ class HanLPAnnotator:
             offsets.append((start, stop))
             end = stop
         if normalized and not offsets and not normalized.isspace():
-            ids.append(self.unk)
+            ids.append(self._model.unk)
             offsets.append((0, len(normalized)))
         ids.append(encoding.ids[-1])
         return ids, offsets
@@ -188,10 +180,12 @@ class HanLPAnnotator:
         self, inputs: Sequence[list[int]]
     ) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
         """将同批子词序列补齐到等长，返回隐藏向量和分词得分。"""
-        ids = np.full((len(inputs), max(map(len, inputs))), self.pad, dtype=np.int64)
+        ids = np.full(
+            (len(inputs), max(map(len, inputs))), self._model.pad, dtype=np.int64
+        )
         for row, values in zip(ids, inputs, strict=True):
             row[: len(values)] = values
-        hidden, scores = self.encoder.execute([ids])
+        hidden, scores = self._model.encoder.execute([ids])
         return np.asarray(hidden), np.asarray(scores)
 
     def _encode_long(
@@ -222,14 +216,14 @@ class HanLPAnnotator:
         for i, features in enumerate(inputs):
             hidden[i, : len(features)] = features
             mask[i, : len(features)] = True
-        pos, ner = self.tagger.execute([hidden, mask])
+        pos, ner = self._model.tagger.execute([hidden, mask])
         return self._decode(pos, "pos", inputs), self._decode(ner, "ner", inputs)
 
     def _decode(
         self, scores: Any, task: str, inputs: Sequence[NDArray[np.float32]]
     ) -> list[list[str]]:
         """在每个有效位置选取得分最高的标签，按各句的实际词数截断。"""
-        labels = self.labels[task]
+        labels = self._model.labels[task]
         return [
             [labels[index] for index in row[: len(features)]]
             for row, features in zip(np.asarray(scores).argmax(-1), inputs, strict=True)
@@ -268,7 +262,7 @@ class HanLPAnnotator:
                 hidden, logits = features[i]
                 offsets = encoded[i][1]
                 tags = [
-                    self.labels["tok"][label]
+                    self._model.labels["tok"][label]
                     for label in logits[1 : len(offsets) + 1].argmax(-1)
                 ]
                 spans = lexicon.merge(sentences[i], offsets, _word_spans(offsets, tags))
@@ -282,14 +276,16 @@ class HanLPAnnotator:
 
             # 仅在超过标注图的窗口上限时拆句，尽量保留完整上下文。
             chunks = [
-                features[start : start + self.tag_window_size]
+                features[start : start + self._model.tag_window_size]
                 for features in word_features
-                for start in range(0, len(features), self.tag_window_size)
+                for start in range(0, len(features), self._model.tag_window_size)
             ]
             tagged_pos: list[list[str]] = []
             tagged_ner: list[list[str]] = []
-            for start in range(0, len(chunks), self.tag_batch_size):
-                pos, ner = self._tag_batch(chunks[start : start + self.tag_batch_size])
+            for start in range(0, len(chunks), self._model.tag_batch_size):
+                pos, ner = self._tag_batch(
+                    chunks[start : start + self._model.tag_batch_size]
+                )
                 tagged_pos.extend(pos)
                 tagged_ner.extend(ner)
             pos_tags = iter(tag for chunk in tagged_pos for tag in chunk)

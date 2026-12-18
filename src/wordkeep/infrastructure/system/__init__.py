@@ -1,0 +1,34 @@
+"""查询操作系统提供的用户目录、字体和内存信息。
+
+用户目录
+    profile_directory() 返回当前平台的 Wordkeep 用户目录路径。
+
+字体
+    list_system_fonts() 返回按名称和路径排序的 SystemFont 元组，每项含
+    name 和 path。covering_font(paths, characters) 返回第一个覆盖全部
+    目标字符的字体路径，找不到时返回 None。font_directory_stamps(fonts)
+    返回目录路径到修改时间的映射，时间以纳秒计，无法读取时为 None。
+
+内存
+    available_memory() 返回可用字节数，无法查询时返回 None。
+    is_allocation_error(error) 识别内存分配失败。
+
+    >>> profile_directory().name
+    'Wordkeep'
+    >>> is_allocation_error(MemoryError())
+    True
+"""
+
+from .fonts import SystemFont, covering_font, font_directory_stamps, list_system_fonts
+from .memory import available_memory, is_allocation_error
+from .paths import profile_directory
+
+__all__ = [
+    "SystemFont",
+    "available_memory",
+    "covering_font",
+    "font_directory_stamps",
+    "is_allocation_error",
+    "list_system_fonts",
+    "profile_directory",
+]

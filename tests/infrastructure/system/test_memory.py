@@ -6,17 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from wordkeep.infrastructure.runtime import memory
+from wordkeep.infrastructure.system import memory
 
 GIB = 1024**3
-
-
-@pytest.mark.parametrize(
-    ("available", "limit"),
-    [(None, 1), (0, 1), (5 * GIB - 1, 1), (5 * GIB, 2), (9 * GIB, 4), (64 * GIB, 6)],
-)
-def test_worker_budget_respects_headroom_and_cpu_limit(available, limit):
-    assert memory.worker_limit(6, available) == limit
 
 
 @pytest.mark.parametrize("physical,commit", [(5, 11), (14, 5)])
@@ -38,13 +30,13 @@ def test_windows_limits_workers_by_physical_and_commit_headroom(
     assert memory.available_memory() == 5 * GIB
 
 
-def test_query_failure_has_a_single_model_fallback(monkeypatch):
+def test_failed_query_returns_unknown(monkeypatch):
     def fail():
         raise OSError("Failed to query memory")
 
     monkeypatch.setattr(memory, "sys", SimpleNamespace(platform="darwin"))
     monkeypatch.setattr(memory, "_mac_available", fail)
-    assert memory.worker_limit(10, memory.available_memory()) == 1
+    assert memory.available_memory() is None
 
 
 def test_native_allocation_errors():

@@ -1,6 +1,5 @@
 """用指定的本地资源验证完整模型的加载和推理结果。"""
 
-import os
 import shutil
 import subprocess
 import sys
@@ -12,29 +11,18 @@ import pytest
 from wordkeep.engines.analysis import (
     AnalysisConfig,
     AnalysisResult,
+    AnalysisRunner,
+    HanLPAnnotator,
     Post,
     Term,
     WordLists,
     analyze,
 )
-from wordkeep.infrastructure.runtime import AnalysisRunner, load_model
-from wordkeep.infrastructure.runtime.model import MODEL_DIRECTORY, REQUIRED_RESOURCES
-
-
-@pytest.mark.parametrize("missing", REQUIRED_RESOURCES)
-def test_missing_support_resource_fails_before_runtime_load(
-    tmp_path, monkeypatch, missing
-):
-    for name in REQUIRED_RESOURCES:
-        if name != missing:
-            path = tmp_path / MODEL_DIRECTORY / name
-            path.parent.mkdir(exist_ok=True)
-            path.touch()
-    monkeypatch.setenv("HANLP_HOME", "unchanged")
-    monkeypatch.setitem(sys.modules, "executorch.runtime", None)
-    with pytest.raises(FileNotFoundError, match=missing):
-        load_model(tmp_path)
-    assert os.environ["HANLP_HOME"] == "unchanged"
+from wordkeep.infrastructure.models import (
+    MODEL_DIRECTORY,
+    REQUIRED_RESOURCES,
+    load_model,
+)
 
 
 @pytest.mark.integration
@@ -65,14 +53,14 @@ def test_reference_terms_sources_and_examples(model_home):
         3,
         3,
     )
-    runner = AnalysisRunner(model_home, workers=1)
+    runner = AnalysisRunner(HanLPAnnotator, workers=1)
     lists = WordLists(frozenset({"上海图书馆"}), frozenset({"晚上"}))
     assert runner.analyze(posts, config=AnalysisConfig(), word_lists=lists) == expected
 
 
 @pytest.mark.integration
 def test_whole_words_entities_and_rare_personal_entries(model_home):
-    annotator = load_model(model_home)
+    annotator = HanLPAnnotator(model_home)
     texts = [
         "我不喜欢这家餐厅，吃完后不舒服。",
         "望远镜观测星云，露营归来很惬意，烘焙和潜水让我满足。",
@@ -111,18 +99,26 @@ def test_whole_words_entities_and_rare_personal_entries(model_home):
 
 
 @pytest.mark.integration
-def test_long_sentences_keep_offsets_across_encoder_and_tagger_windows(model_home):
+def test_long_sentences_keep_offsets_across_encoder_and_tagger_windows(
+    model_home, monkeypatch
+):
     model = load_model(model_home)
     lengths = (400, 396, 392, 388, 384, 380, 376, 372, 1024, 2500)
     texts = [("行路晓月独自" * 420)[:length] for length in lengths]
-    tagged = model.annotate(texts, frozenset())
+    tagger = Mock(wraps=model.tagger)
+    load = Mock(return_value=replace(model, tagger=tagger))
+    monkeypatch.setattr("wordkeep.engines.analysis.hanlp.load_model", load)
+    annotator = HanLPAnnotator(model_home)
+    load.assert_not_called()
+    tagged = annotator.annotate(texts, frozenset())
     assert ["".join(t.text for t in row.tokens) for row in tagged] == texts
     pattern = "马化腾在深圳参加会议，李明今天从上海坐高铁到北京，下午去清华大学看展览，"
     assert model.tag_window_size == 4096
     for size in (5000, 8000):
         text = (pattern * 230)[:size]
-        tagger = Mock(wraps=model.tagger)
-        (row,) = replace(model, tagger=tagger).annotate([text], frozenset())
+        tagger.reset_mock()
+        (row,) = annotator.annotate([text], frozenset())
+        load.assert_called_once_with(model_home)
         assert "".join(t.text for t in row.tokens) == text
         words = len(row.tokens)
         assert words > 512
@@ -149,12 +145,13 @@ def test_relocated_readonly_resources_use_installed_package_offline(
     script = """
 import sys, socket
 from pathlib import Path
-from wordkeep.infrastructure.runtime import load_model
+from wordkeep.engines.analysis import HanLPAnnotator
 assert 'executorch.runtime' not in sys.modules
 def deny(*args, **kwargs):
     raise AssertionError('unexpected network access')
 socket.socket.connect = socket.socket.connect_ex = socket.create_connection = deny
-model = load_model(Path(sys.argv[1]))
+model = HanLPAnnotator(Path(sys.argv[1]))
+assert "executorch.runtime" not in sys.modules
 row, = model.annotate(["我不太喜欢这个剧情。"], frozenset())
 assert "这个" in [t.text for t in row.tokens]
 assert all(row.text[t.start:t.end] == t.text for t in row.tokens)

@@ -1,6 +1,7 @@
 """为词云和预览测试提供统一的字体文件及渲染参数。"""
 
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -26,3 +27,11 @@ def cloud_options():
         background_color="white",
         prefer_horizontal=1,
     )
+
+
+@pytest.fixture
+def model_home():
+    home = Path(__file__).resolve().parents[1] / "resources/hanlp"
+    if not (home / "executorch/encode.pte").is_file():
+        pytest.skip("Install the local inference model for integration tests")
+    return home

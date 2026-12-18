@@ -1,4 +1,4 @@
-"""在当前进程或子进程运行完整模型，按原文顺序交付标注结果。"""
+"""在当前进程或子进程调度标注器，按原文顺序交付标注结果。"""
 
 import logging
 import os
@@ -11,36 +11,55 @@ from concurrent.futures import (
     wait,
 )
 from concurrent.futures.process import BrokenProcessPool
-from functools import lru_cache
+from functools import cache
 from multiprocessing import get_context, parent_process
 from multiprocessing.process import BaseProcess
-from pathlib import Path
 from threading import Event, Lock, Thread
-from typing import TYPE_CHECKING
 
-from wordkeep.engines.analysis import (
+from wordkeep.infrastructure.system import available_memory, is_allocation_error
+
+from .pipeline import analyze
+from .types import (
     AnalysisConfig,
     AnalysisResult,
     AnnotatedSentence,
+    Annotator,
     Post,
     WordLists,
-    analyze,
 )
 
-from .memory import available_memory, is_allocation_error, worker_limit
-from .model import load_model
-
-if TYPE_CHECKING:
-    from wordkeep.engines.analysis.hanlp import HanLPAnnotator
-
 logger = logging.getLogger(__name__)
+
+# 4096 词窗口下，编码图和标注图分别规划 142 MiB 和 1293 MiB 内存。
+# 每个模型的预算还包含解释器、权重和临时张量。
+MODEL_BUDGET = 2 * 1024**3
+SYSTEM_RESERVE = 1024**3
+
 
 type Progress = Callable[[int, int], None]
 type Batch = list[AnnotatedSentence]
 
+_get_worker_annotator: Callable[[], Annotator] | None = None
 
-def _watch_parent() -> None:
-    """在每个工作进程中监听父进程退出，随父进程一同释放模型。"""
+
+def worker_limit(cpu_limit: int, available: int | None) -> int:
+    """按 CPU 上限和可用字节数估算并发数，预算不足或未知时使用单进程。
+
+    >>> worker_limit(8, SYSTEM_RESERVE + 2 * MODEL_BUDGET)
+    2
+    >>> worker_limit(8, None)
+    1
+    """
+    if available is None:
+        return 1
+    return max(1, min(cpu_limit, (available - SYSTEM_RESERVE) // MODEL_BUDGET))
+
+
+def _init_worker(load_annotator: Callable[[], Annotator]) -> None:
+    """在子进程内按需创建并复用标注器，监听父进程退出。"""
+    global _get_worker_annotator
+    # 首批任务才加载标注器，让加载异常随任务返回，交给运行器判断是否重试。
+    _get_worker_annotator = cache(load_annotator)
     parent = parent_process()
     if parent is not None:
         Thread(target=_exit_after_parent, args=(parent,), daemon=True).start()
@@ -51,45 +70,44 @@ def _exit_after_parent(parent: BaseProcess) -> None:
     os._exit(0)
 
 
-# 仅由子进程调用，每个进程在池的生命周期内复用自己的模型。
-_worker_model = lru_cache(maxsize=1)(load_model)
-
-
-def _annotate_in_worker(
-    home: Path, sentences: Sequence[str], dictionary: frozenset[str]
-) -> Batch:
-    return _worker_model(home).annotate(sentences, dictionary)
+def _annotate_in_worker(sentences: Sequence[str], dictionary: frozenset[str]) -> Batch:
+    if _get_worker_annotator is None:
+        raise RuntimeError("analysis worker is not initialized")
+    # 标注器可以逐句产出结果，跨进程传递前需要在工作进程内消费完这一批。
+    return list(_get_worker_annotator().annotate(sentences, dictionary))
 
 
 class AnalysisRunner:
-    """调度完整模型推理，同一实例串行处理分析请求。
+    """调度分词标注，同一实例串行处理分析请求。
 
-    当前进程中的模型可跨请求复用。每次分析独立管理进程池和重试次数。
+    当前进程中的标注器可跨请求复用。每次分析独立管理进程池和重试次数。
     """
 
-    def __init__(self, model_home: Path, *, workers: int | None = None) -> None:
-        """用模型资源目录的绝对路径初始化，首次推理时再加载模型。
+    def __init__(
+        self, load_annotator: Callable[[], Annotator], *, workers: int | None = None
+    ) -> None:
+        """每个进程首次推理时调用无参函数 load_annotator 加载标注器。
 
-        workers 指定并发上限。省略时按可用 CPU 数计算，实际并发数还受
-        内存预算、句子数和批量大小限制。
+        使用多进程时，加载函数需要支持 pickle 序列化。workers 指定并发上限。
+        省略时按可用 CPU 数计算，实际并发数还受内存预算、句子数和批量大小限制。
         """
-        if not isinstance(model_home, Path) or not model_home.is_absolute():
-            raise ValueError("model_home must be an absolute Path")
+        if not callable(load_annotator):
+            raise TypeError("load_annotator must be callable")
         if workers is not None and (type(workers) is not int or workers < 1):
             raise ValueError("workers must be a positive integer")
-        self._home = model_home
+        self._load_annotator = load_annotator
+        self._get_local_annotator = cache(load_annotator)
         cpus = os.process_cpu_count() or 1
         self.workers = (
             workers if workers is not None else min(16, max(1, cpus * 2 // 3))
         )
-        self._local_model: HanLPAnnotator | None = None
         self._can_spawn = True
         self._lock = Lock()
 
     def clear_cache(self) -> None:
-        """等待当前分析结束，释放本地模型引用，允许下次分析重新启动进程池。"""
+        """等待当前分析结束，释放本地标注器，允许下次分析重新启动进程池。"""
         with self._lock:
-            self._local_model = None
+            self._get_local_annotator.cache_clear()
             self._can_spawn = True
 
     def analyze(
@@ -215,12 +233,11 @@ class _Run:
         self.check_cancelled()
 
     def _local(self, batch: Sequence[str], dictionary: frozenset[str]) -> Batch:
-        """复用本地模型，首次分配失败时重新加载模型并重试当前批次。"""
+        """复用本地标注器，首次分配失败时重新创建标注器并重试当前批次。"""
 
         def infer() -> Batch:
-            if self.runner._local_model is None:
-                self.runner._local_model = load_model(self.runner._home)
-            return self.runner._local_model.annotate(batch, dictionary)
+            annotator = self.runner._get_local_annotator()
+            return list(annotator.annotate(batch, dictionary))
 
         try:
             return infer()
@@ -234,7 +251,7 @@ class _Run:
                 exc_info=True,
             )
             self.retried = True
-            self.runner._local_model = None
+            self.runner._get_local_annotator.cache_clear()
         # 离开异常处理块后再加载，让异常回溯先释放对旧模型的引用。
         self.check_cancelled()
         return infer()
@@ -250,16 +267,15 @@ class _Run:
         self.stage = "start_workers"
         try:
             if self.pool is None:
-                self.runner._local_model = None
+                self.runner._get_local_annotator.cache_clear()
                 self.pool = ProcessPoolExecutor(
                     max_workers=self.workers,
                     mp_context=get_context("spawn"),
-                    initializer=_watch_parent,
+                    initializer=_init_worker,
+                    initargs=(self.runner._load_annotator,),
                 )
             for index, batch in enumerate(batches):
-                future = self.pool.submit(
-                    _annotate_in_worker, self.runner._home, batch, dictionary
-                )
+                future = self.pool.submit(_annotate_in_worker, batch, dictionary)
                 futures[future] = index
             self.stage = "parallel_inference"
             pending = set(futures)

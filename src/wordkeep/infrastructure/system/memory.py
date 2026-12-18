@@ -1,4 +1,4 @@
-"""根据可用内存限制同时加载的完整模型数量。"""
+"""查询系统的可用内存，识别内存分配失败。"""
 
 import ctypes
 import errno
@@ -8,11 +8,6 @@ import sys
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
-
-# 4096 词窗口下，编码图和标注图分别规划 142 MiB 和 1293 MiB 内存。
-# 每个模型的预算还包含解释器、权重和临时张量。
-MODEL_BUDGET = 2 * 1024**3
-SYSTEM_RESERVE = 1024**3
 
 
 class _MemoryStatus(ctypes.Structure):
@@ -66,19 +61,6 @@ def available_memory() -> int | None:
     except OSError, ValueError, AttributeError, IndexError:
         logger.warning("Cannot query available memory", exc_info=True)
     return None
-
-
-def worker_limit(cpu_limit: int, available: int | None) -> int:
-    """按 CPU 上限和可用字节数估算并发数，预算不足或未知时使用单进程。
-
-    >>> worker_limit(8, SYSTEM_RESERVE + 2 * MODEL_BUDGET)
-    2
-    >>> worker_limit(8, None)
-    1
-    """
-    if available is None:
-        return 1
-    return max(1, min(cpu_limit, (available - SYSTEM_RESERVE) // MODEL_BUDGET))
 
 
 def is_allocation_error(error: Exception) -> bool:

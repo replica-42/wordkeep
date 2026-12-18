@@ -10,18 +10,20 @@ import pytest
 
 from wordkeep.engines.analysis import (
     AnalysisConfig,
+    AnalysisRunner,
     AnnotatedSentence,
+    HanLPAnnotator,
     Post,
     Token,
     WordLists,
 )
-from wordkeep.infrastructure.runtime import AnalysisRunner, inference
+from wordkeep.engines.analysis import runner as scheduling
 
 
 @pytest.fixture
-def run(tmp_path):
+def run(local):
     def create(workers=1):
-        runner = AnalysisRunner(tmp_path, workers=workers)
+        runner = AnalysisRunner(local, workers=workers)
         return partial(runner.analyze, config=AnalysisConfig(), word_lists=WordLists())
 
     return create
@@ -32,23 +34,21 @@ def annotations(sentences, dictionary):
 
 
 @pytest.fixture
-def local(monkeypatch):
-    load = Mock(return_value=Mock(annotate=Mock(side_effect=annotations)))
-    monkeypatch.setattr(inference, "load_model", load)
-    return load
+def local():
+    return Mock(return_value=Mock(annotate=Mock(side_effect=annotations)))
 
 
 @pytest.fixture
 def pool_factory(monkeypatch):
     factory = Mock()
-    monkeypatch.setattr(inference, "available_memory", lambda: 5 * 1024**3)
-    monkeypatch.setattr(inference, "ProcessPoolExecutor", factory)
+    monkeypatch.setattr(scheduling, "available_memory", lambda: 5 * 1024**3)
+    monkeypatch.setattr(scheduling, "ProcessPoolExecutor", factory)
     return factory
 
 
 @pytest.mark.integration
 def test_parallel_analysis_preserves_results_and_releases_workers(model_home):
-    if inference.worker_limit(2, inference.available_memory()) < 2:
+    if scheduling.worker_limit(2, scheduling.available_memory()) < 2:
         pytest.skip("Two full models require at least 5 GiB available")
     posts = tuple(
         Post(
@@ -62,8 +62,8 @@ def test_parallel_analysis_preserves_results_and_releases_workers(model_home):
     options = dict(
         config=AnalysisConfig(), word_lists=WordLists(frozenset({"上海图书馆"}))
     )
-    expected = AnalysisRunner(model_home, workers=1).analyze(posts, **options)
-    runner = AnalysisRunner(model_home, workers=2)
+    expected = AnalysisRunner(HanLPAnnotator, workers=1).analyze(posts, **options)
+    runner = AnalysisRunner(HanLPAnnotator, workers=2)
     existing = set(active_children())
     for _ in range(2):
         workers = set()
@@ -95,6 +95,18 @@ def test_cancellation_before_analysis_uses_no_model(run, local):
     local.assert_not_called()
 
 
+def test_worker_lazily_creates_one_annotator_for_multiple_batches(monkeypatch, local):
+    monkeypatch.setattr(scheduling, "_get_worker_annotator", None)
+    monkeypatch.setattr(scheduling, "parent_process", lambda: None)
+    local.return_value.annotate.side_effect = lambda *args: iter(annotations(*args))
+    scheduling._init_worker(local)
+    local.assert_not_called()
+    for batch in (["朋友。"], ["书店。", "散步。"]):
+        result = scheduling._annotate_in_worker(batch, frozenset())
+        assert result == annotations(batch, frozenset())
+    local.assert_called_once_with()
+
+
 def test_runner_uses_the_word_lists_captured_for_analysis(run, local):
     words = WordLists(frozenset({"图书馆"}), frozenset({"朋友"}))
     result = run()([Post("a", "朋友。图书馆。")], word_lists=words)
@@ -107,7 +119,7 @@ def test_runner_uses_the_word_lists_captured_for_analysis(run, local):
 def test_small_article_keeps_local_inference_with_custom_batches(
     run, local, pool_factory, monkeypatch
 ):
-    monkeypatch.setattr(inference, "available_memory", lambda: 20 * 1024**3)
+    monkeypatch.setattr(scheduling, "available_memory", lambda: 20 * 1024**3)
     result = run(8)([Post("one", "朋友。" * 32)], batch_size=8)
     assert result.frequencies == {"朋友": 32}
     assert local.return_value.annotate.call_count == 4
@@ -134,8 +146,8 @@ def test_local_retry_replaces_model_and_preserves_completed_batches(run, local, 
     assert "stage=local_inference sentences=32/66 workers=1" in caplog.text
 
 
-def test_loading_retry_reuses_local_model_until_cleared(tmp_path, local):
-    runner = AnalysisRunner(tmp_path, workers=1)
+def test_loading_retry_reuses_local_model_until_cleared(local):
+    runner = AnalysisRunner(local, workers=1)
     local.side_effect = [MemoryError(), local.return_value, local.return_value]
     for count in [2, 2, 3]:
         if count == 3:
@@ -144,6 +156,24 @@ def test_loading_retry_reuses_local_model_until_cleared(tmp_path, local):
             [Post("one", "朋友。")], config=AnalysisConfig(), word_lists=WordLists()
         )
         assert local.call_count == count
+
+
+def test_lazy_annotations_retry_the_batch_before_reporting_progress(run, local):
+    def interrupted():
+        yield AnnotatedSentence("朋友。", (Token("朋友", "NN"),))
+        raise MemoryError()
+
+    first = Mock()
+    first.annotate.return_value = interrupted()
+    local.side_effect = [first, local.return_value]
+    progress = []
+    result = run()(
+        [Post("one", "朋友。朋友。")],
+        on_progress=lambda n, total: progress.append((n, total)),
+    )
+    assert result.frequencies == {"朋友": 2}
+    assert progress == [(0, 2), (2, 2)]
+    assert local.call_count == 2
 
 
 def test_local_retry_budget_applies_to_the_entire_run(run, local):
@@ -230,10 +260,10 @@ def test_budget_rechecked_and_retry_limited_to_once_per_analysis(
     analyze = run(8)
     posts = [Post("a", "朋友。" * 64)]
     pool_factory.side_effect = RuntimeError("bad allocation")
-    monkeypatch.setattr(inference, "available_memory", lambda: 4 * 1024**3)
+    monkeypatch.setattr(scheduling, "available_memory", lambda: 4 * 1024**3)
     expected = analyze(posts)
     pool_factory.assert_not_called()
-    monkeypatch.setattr(inference, "available_memory", lambda: 15 * 1024**3)
+    monkeypatch.setattr(scheduling, "available_memory", lambda: 15 * 1024**3)
     assert analyze(posts) == expected
     assert pool_factory.call_args.kwargs["max_workers"] == 2
     local.return_value.annotate.reset_mock()
@@ -300,9 +330,9 @@ def test_cancellation_after_partial_progress_stops_remaining_batches(
 
 
 def test_worker_start_failure_disables_new_pools_until_cache_is_cleared(
-    tmp_path, local, pool_factory
+    local, pool_factory
 ):
-    runner = AnalysisRunner(tmp_path, workers=2)
+    runner = AnalysisRunner(local, workers=2)
     pool_factory.side_effect = OSError("spawn unavailable")
 
     def scan():
@@ -334,6 +364,22 @@ def test_progress_callback_error_never_retries_the_model(run, local, pool_factor
 
 
 @pytest.mark.parametrize("workers", [False, 0, -1, 1.5])
-def test_invalid_worker_count_is_rejected(tmp_path, workers):
+def test_invalid_worker_count_is_rejected(local, workers):
     with pytest.raises(ValueError, match="workers"):
-        AnalysisRunner(tmp_path, workers=workers)
+        AnalysisRunner(local, workers=workers)
+
+
+def test_runner_requires_a_callable_loader(tmp_path):
+    with pytest.raises(TypeError, match="load_annotator"):
+        AnalysisRunner(tmp_path)
+
+
+GIB = 1024**3
+
+
+@pytest.mark.parametrize(
+    ("available", "limit"),
+    [(None, 1), (0, 1), (5 * GIB - 1, 1), (5 * GIB, 2), (9 * GIB, 4), (64 * GIB, 6)],
+)
+def test_worker_budget_respects_headroom_and_cpu_limit(available, limit):
+    assert scheduling.worker_limit(6, available) == limit

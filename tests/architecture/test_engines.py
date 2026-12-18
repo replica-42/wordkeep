@@ -22,10 +22,12 @@ for module in pkgutil.walk_packages(engine.__path__, engine.__name__ + "."):
 
 forbidden = {
     "wordkeep.engines." + sys.argv[2],
-    "wordkeep.infrastructure", "wordkeep.application", "wordkeep.domain",
+    "wordkeep.application", "wordkeep.domain",
     "wordkeep.qt", "wordkeep_backend", "wordkeep_qt", "PySide6", "executorch",
     "hanlp", "torch", "transformers",
 }
+if sys.argv[1] == "cloud":
+    forbidden.add("wordkeep.infrastructure")
 assert forbidden.isdisjoint(sys.modules), forbidden.intersection(sys.modules)
 """
     subprocess.run(
