@@ -2,7 +2,7 @@
 
 拾言沿用[年度回顾](usage/images/05-annual-review.png)的宋体标题、深绿重点和浅灰绿底色。工作台以查词、读原文和成图为主，表格保持紧凑，长文留出行距，作品保留自己的字体和配色。
 
-本规约用于 Qt Quick 界面的开发、评审和回归检查。共用值由 [Theme.qml](../wordkeep-qt/src/wordkeep_qt/qml/Theme.qml) 统一定义。下表省略 `Theme.` 前缀，尺寸使用 Qt 逻辑像素，导出图片使用实际像素。
+本规约用于 Qt Quick 界面的开发、评审和回归检查。共用值由 [Theme.qml](../src/wordkeep/qt/qml/Theme.qml) 统一定义。下表省略 `Theme.` 前缀，尺寸使用 Qt 逻辑像素，导出图片使用实际像素。
 
 ## 布局与层次
 
@@ -10,11 +10,11 @@
 - 用标题、间距和 1 px 分隔线划分区域。相邻控件通常间隔 8 px，紧密关联的控件用 4 px。预览区用浅灰绿衬底和白色画布，画布按实际宽高比居中。
 - 工具栏高 44 px（`toolbarHeight`），常规控件高 32 px（`controlHeight`），圆角 4 px（`controlRadius`），按钮图标 16 px。词频行高 31 px，表头与内容按列对齐、垂直居中。批量操作区与表头之间保留间距和分隔线。
 - 右栏宽度 ≤ 620 px 时，把最多词数和导出倍率收进「更多排版」。记录列表宽度 < 420 px 时，日期移到正文上方。原文阅读始终采用上下排布。
-- 每组操作突出一个下一步。用 [ActionButton.qml](../wordkeep-qt/src/wordkeep_qt/qml/ActionButton.qml) 的 `primary` 切换主次。成图前突出「生成词云」，成图后突出「导出 PNG…」，「换个布局」降为次要操作。按钮键盘焦点用 2 px 描边，图标按钮保留可访问名称。
+- 每组操作突出一个下一步。用 [ActionButton.qml](../src/wordkeep/qt/qml/ActionButton.qml) 的 `primary` 切换主次。成图前突出「生成词云」，成图后突出「导出 PNG…」，「换个布局」降为次要操作。按钮键盘焦点用 2 px 描边，图标按钮保留可访问名称。
 
 ## 字体与字号
 
-操作控件继承 Qt 系统界面字体，便于扫读数字、表格和菜单。标题、例句、原文和年度叙述使用阅读字体。QML 绑定 `readingFamily`，Python 绘制时使用 [annual.py](../wordkeep-qt/src/wordkeep_qt/annual.py) 的 `reading_font()`。按顺序选用 Songti SC、Noto Serif CJK SC、SimSun、Georgia，最后回退到 `serif`。
+操作控件继承 Qt 系统界面字体，便于扫读数字、表格和菜单。标题、例句、原文和年度叙述使用阅读字体。QML 绑定 `readingFamily`，Python 绘制时使用 [annual.py](../src/wordkeep/qt/adapters/annual.py) 的 `reading_font()`。按顺序选用 Songti SC、Noto Serif CJK SC、SimSun、Georgia，最后回退到 `serif`。
 
 | 用途 | 字号 | 样式 |
 | --- | --- | --- |
@@ -25,7 +25,7 @@
 | 设置分组、预览与排版标题 | `sectionSize` 16、`titleSize` 20 | 阅读字体，深绿 |
 | 年度回顾 | `annualSectionSize` 23 | 章节标题加粗。年份标题随窗口宽度取 30–46 px，叙述取 18–25 px，行高 170% |
 
-首屏提问在 22–40 px 之间随栏宽调整。长文保留换行。原文命中词用浅绿底、深绿字和 600 字重标出，具体富文本样式见 [review.py](../wordkeep-qt/src/wordkeep_qt/review.py)。
+首屏提问在 22–40 px 之间随栏宽调整。长文保留换行。原文命中词用浅绿底、深绿字和 600 字重标出，具体富文本样式见 [tables.py](../src/wordkeep/qt/viewmodels/tables.py)。
 
 ## 界面配色
 
@@ -79,4 +79,4 @@
 1. 先复用主题属性和现有控件。新增共用色值、字号或尺寸时，在同一次改动中更新 `Theme.qml`、本规约和相关组件。修改阅读字体或绿色时，一并检查 Python 生成的富文本、图表与分享卡。
 2. 在 900 × 660 和 1440 × 1000 下检查表头、长文件名、分栏、键盘焦点和主操作。用中文和中英文混排的记录核对换行、日期与命中高亮。
 3. 验证分析后手动成图、改倍率再恢复、蒙版修改后重新预览、错误关闭和取消任务。检查提示、预览与导出按钮同步。使用指南涉及的界面变化同步更新[截图](usage/Usage.md)。
-4. 在 `wordkeep-qt` 目录运行 `uv run --no-sync python -m unittest discover -s tests`。状态规则见 [test_analysis.py](../wordkeep-qt/tests/test_analysis.py)，实际控件和交互见 [test_qml.py](../wordkeep-qt/tests/test_qml.py)。
+4. 在仓库根目录运行 `uv run --no-sync python -m pytest -q tests/qt tests/e2e`。状态规则见 [presentation.py](../src/wordkeep/qt/viewmodels/presentation.py)，窗口交互与截图方法见[测试指南](testing.md)。

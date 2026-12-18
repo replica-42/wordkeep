@@ -1,0 +1,113 @@
+# 开发指南
+
+所有命令都在仓库根目录运行。按[从源码运行](../README.md#从源码运行)初始化环境。开发和评审时遵循[分层与分包规范](architecture.md)与[视觉语言规约](visual-language.md)。提交前按[测试指南](testing.md)验证。
+
+## 环境与启动
+
+[根项目](../pyproject.toml)使用 `src` 布局，由 uv 以可编辑模式安装到 `.venv/`。默认依赖组 `desktop` 和 `dev` 包含 Qt、测试与检查工具，`packaging` 增加 PyInstaller。依赖版本由 `uv.lock` 锁定。日常同步使用 `uv sync --locked --inexact`。若执行了精确同步，按 README 重新安装 ExecuTorch CPU 运行库。
+
+`uv run --no-sync python -m wordkeep` 运行[桌面入口](../src/wordkeep/__main__.py)。入口先处理子进程启动，再交给 [Qt 宿主](../src/wordkeep/qt/bootstrap.py)创建应用、加载 QML、打开工作台和记录日志。macOS 关闭窗口后应用驻留，点击 Dock 图标可以重新打开窗口，⌘Q 退出。
+
+## Python 计算引擎
+
+[模型准备脚本](../scripts/prepare_models.py)按[资源清单](../resources/model-manifest.json)校验下载与解压结果。源文件在 `resources/hanlp/`，下载缓存在 `build/downloads/`。`model-export` 组的依赖单独安装到 `build/model-export-venv/`。更新导出脚本、模型清单、推理图规格或导出依赖后，重新运行以下命令。
+
+```sh
+uv run --no-sync python scripts/prepare_models.py
+```
+
+准备脚本用平台、图规格、Python 版本、导出脚本、资源清单和锁定的导出依赖计算指纹。指纹和五个推理文件的摘要一致时直接复用。GitHub Actions 的[准备步骤](../.github/actions/prepare/action.yml)使用同一指纹查找缓存。
+
+[AnalysisRunner](../src/wordkeep/engines/analysis/runner.py) 按句分批，负责并发、进度、取消和失败重试。使用 `AnalysisRunner(HanLPAnnotator)` 即可按需加载本地模型。两个入口都从 [wordkeep.engines.analysis](../src/wordkeep/engines/analysis/__init__.py) 导入。
+
+## 工作台命令
+
+每个工作台使用一个 [WorkbenchAPI](../src/wordkeep/application/__init__.py)。调用 `snapshot()` 查询当前范围、操作条件和任务状态，调用 `terms()` 分页读取有效词频。以下示例使用临时用户目录和一份本地文章。
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from wordkeep.application import Preferences, Status, WorkbenchAPI
+
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    source = root / "日记.txt"
+    source.write_text("早上去图书馆。下午又去了图书馆。", encoding="utf-8")
+    api = WorkbenchAPI(Preferences(root / "profile"))
+    try:
+        result = api.import_files([source])
+        if result.status == Status.SUCCEEDED:
+            result = api.analyze()
+        if result.status != Status.SUCCEEDED:
+            raise RuntimeError(result.error or result.reason)
+        print(api.terms())
+    finally:
+        api.shutdown()
+```
+
+默认在调用线程执行。桌面宿主可传入 `dispatch` 将进度和完成回调排回工作台所属线程，通过 `api.changed.connect(callback)` 订阅变化。导入遇到 `WAITING` 时，按 `reason` 处理文章清单或来源替换，沿用同一任务号。退出前调用 `request_close()` 取消运行中的任务并释放资源。
+
+`api.terms()` 默认按出现次数降序返回词频，次数相同的词按词语升序排列。传入 `sort_by="document_count"` 可按篇数降序查询，传入 `ascending=True` 可改为升序。每次查询先筛选、再排序、最后分页，工作台只读取本次传入的排序参数。工作台通过命中标识回查原文，跳过例句采集。
+
+从 `wordkeep.domain.wordlists` 导入 `Membership` 后，调用 `api.set_word_membership(["今天", "昨天"], Membership.STOPWORDS)` 可一次保存一批停用词。单个词可直接传字符串。目标也可以是个人词典（`DICTIONARY`）或普通词（`NORMAL`）。生效词条改变后，工作台清空词频、年度关键词和成图。调用 `api.analyze()` 按新词表分析当前范围。
+
+再次选择相同时段或请求已有结果会复用当前状态。显式重算和更换布局分别使用 `analyze(force=True)` 与 `generate_cloud(force=True)`。预览时记录 `version = api.revision`，导出时调用 `api.export_png(path, expected=version)`。版本变化时返回 `REVISION_CHANGED` 并保留原文件。完整用例见[真实模型工作台测试](../tests/application/test_analysis_flow.py)和[任务与确认测试](../tests/application/workbench/)。
+
+## 工作区与用户数据
+
+[工作区](../src/wordkeep/domain/workspace/__init__.py)统一维护原文、分析时段、回顾年份、词表快照、分析结果和成图。[导入模块](../src/wordkeep/application/sources/__init__.py)将[本地文件](../src/wordkeep/infrastructure/imports/)解析得到的字段组装成有序记录或文章清单，调用方确认后再替换或追加。传给分词引擎的每篇原文只包含标识和正文。
+
+工作台通过 [`open_workspace(preferences)`](../src/wordkeep/application/workbench/__init__.py) 恢复排版和分析设置。[Preferences](../src/wordkeep/application/settings/__init__.py) 默认使用桌面版用户目录。开发和测试时可传入临时目录，隔离 `config.json`、`wordlists/` 和 `workspace/`。
+
+普通文章从文件导入。用 `api.import_files(paths, append=True)` 追加新文件。导入清单会标明已有文件及正文相同的副本，只允许选择新增文章。用 `api.remove_article(key)` 移除文章，原文件保持不变。需要使用修改后的文件时，先移除该篇再重新导入。
+
+工作区独享最近八组分析结果，蒙版预览的布局缓存由应用层单独管理。跨会话恢复普通排版和已应用的文字蒙版。预览比例、分栏比例、表头排序与未应用的蒙版文字由界面临时维护。
+
+| 系统 | 用户目录 | 应用标识 |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/Wordkeep` | `com.replica42.wordkeep` |
+| Windows | `%APPDATA%\Wordkeep` | `wordkeep-app.exe` |
+
+分析与日志设置保存在 `config.json`，个人词典和停用词分别位于 `wordlists/dict.txt` 和 `wordlists/stopwords.txt`。工作区恢复文件在 `workspace/`。
+
+## 基础设施
+
+[基础设施](../src/wordkeep/infrastructure/__init__.py)按对外能力分包。调用方从子包的公开入口导入，例如 `from wordkeep.infrastructure.imports import read_image`。各包的 `__init__.py` 说明输入、输出和使用方式。
+
+| 子包 | 职责 |
+| --- | --- |
+| [imports](../src/wordkeep/infrastructure/imports/__init__.py) | 解析用户选择的带日期记录、普通文章、压缩包和图片 |
+| [storage](../src/wordkeep/infrastructure/storage/__init__.py) | 读写配置、词表、工作区分区和字体目录缓存，提供文件锁和原子写入 |
+| [system](../src/wordkeep/infrastructure/system/__init__.py) | 定位用户目录、发现和匹配系统字体、查询可用内存 |
+| [models](../src/wordkeep/infrastructure/models/__init__.py) | 定位模型文件、校验资源清单、加载推理图和分词器 |
+
+例如，`system` 扫描字体并查询目录修改时间，`storage` 据此判断字体缓存是否需要刷新。
+
+## 代码说明与测试
+
+[Python 分层与分包规范](architecture.md)说明桌面端和四个核心层的职责、子包划分和公开入口。[架构测试](../tests/architecture/test_dependencies.py)检查目录结构、公开名称、依赖方向和包间循环。
+
+使用中文编写文档字符串和注释。文档字符串遵循 PEP 257，首句概括用途，按需补充参数约束、返回值、异常及调用示例。注释重点解释实现原因，例如区间的计量单位、重试时如何保留已完成的批次。Ruff 按 Google 风格检查文档字符串，保留中文句末标点。
+
+适合用少量输入展示的行为，直接在文档字符串中写 `>>>` 示例。根目录的 pytest 默认运行 `tests/` 下的测试和 `src/wordkeep/` 下的 doctest。单独验证示例时运行 `uv run --no-sync python -m pytest -q src/wordkeep`，无需准备分词模型。
+
+## 构建桌面应用
+
+在 macOS 26 及以上的 Apple Silicon Mac 或 Windows x64 上分别构建。Windows 需要将 NSIS 的 `makensis.exe` 加入 `PATH`。完成开发环境初始化后执行以下命令。
+
+```sh
+uv sync --locked --inexact --group packaging
+uv run --no-sync python -m scripts.bundle dist
+```
+
+将 `dist` 换成 `freeze` 可以只生成应用。默认版本来自 `pyproject.toml`，可用 `--version 1.2.3-rc.1` 指定。应用和安装包共用该版本。
+
+| 平台 | 应用 | 安装包 |
+| --- | --- | --- |
+| macOS | `dist/wordkeep-app.app` | `dist/installer/wordkeep-qt-<版本>-mac-arm64.dmg` |
+| Windows | `dist/wordkeep-app/wordkeep-app.exe` | `dist/installer/wordkeep-qt-<版本>-win-x64.exe` |
+
+[构建脚本](../scripts/bundle/)调用 [PyInstaller 配置](../packaging/wordkeep.spec)，从与开发环境相同的入口收集运行库、QML、图标、整理指令和版本文件。推理图、分词器、字符映射和标签按[模型清单接口](../src/wordkeep/infrastructure/models/__init__.py)打包。许可目录里的 `packages.json` 列出实际随包依赖及对应的许可文本。
+
+[构建工作流](../.github/workflows/build.yml)在 Windows 上调用 [NSIS](../packaging/installer.nsi)，沿用原安装目录、注册表标识和卸载入口。在 macOS 上，未指定证书时使用本地临时签名。发行环境使用 Developer ID 签名并在公证通过后装订票据。手动补发已有版本的 DMG 前，工作流会对照标签检查源码、资源、打包脚本、锁文件、项目许可和整理指令。
