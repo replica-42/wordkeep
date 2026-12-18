@@ -18,6 +18,7 @@ def request_close(work: Workbench, confirmation: Reason | None) -> Operation:
     closing = Operation(Status.RUNNING, kind="close")
 
     def stopped() -> None:
+        """等待当前操作结束，解除订阅并在资源释放后完成关闭操作。"""
         if current.done:
             disconnect()
             shutdown(work)

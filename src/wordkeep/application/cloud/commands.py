@@ -22,6 +22,7 @@ from wordkeep.infrastructure.storage import atomic_write
 def _updated(
     settings: CloudSettings, key: str, value: str | int | float
 ) -> CloudSettings:
+    """将单个排版选项转换为配置值，校验字体文件或调色盘后返回新设置。"""
     if not isinstance(value, bool):
         if key == "width":
             return replace(settings, width=int(value))
@@ -39,6 +40,7 @@ def _updated(
 
 
 def _destination(path: Path, suffix: str) -> Path:
+    """忽略扩展名大小写，缺少目标后缀时保留原文件名并追加后缀。"""
     return path if path.suffix.lower() == suffix else path.with_name(path.name + suffix)
 
 
@@ -101,6 +103,7 @@ class CloudCommands:
             return self._jobs.fail(exc)
 
         def accept(result: WordCloudResult) -> Reason | None:
+            """核对提交渲染时的版本，丢弃排版或词频更新前生成的图片。"""
             if revision != w.revision:
                 return Reason.REVISION_CHANGED
             w.accept_output(revision, result)
@@ -133,6 +136,7 @@ class CloudCommands:
             boxes = mask.glyphs
 
             def save(data: bytes) -> Reason | None:
+                """在写入 ZIP 前再次核对版本，避免用过期图片覆盖目标文件。"""
                 if revision != w.revision:
                     return Reason.REVISION_CHANGED
                 atomic_write(_destination(path, ".zip"), data)

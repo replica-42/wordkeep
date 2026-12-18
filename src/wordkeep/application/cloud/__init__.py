@@ -2,14 +2,26 @@
 
 CloudCommands 从当前工作区读取词频和排版，生成与导出返回 Operation。
 SavedLayout.capture(workspace) 提取普通排版与已应用的文字蒙版配方。
-WorkspaceStore 按分区读取和保存。
-load_resources 从用户目录读取字体目录并生成配色样本。
+WorkspaceStore(profile).read() 返回 SavedLayout。save(state, *sections)
+可指定 "cloud" 或 "mask" 分区，省略分区名时保存两者。
+load_resources(profile) 返回 CloudResources，包含字体元组和按调色盘名称
+索引的预览色值。
 apply_resources 用已发现的字体和配色补齐工作区默认选项。
 
 read_mask(path) 读取图片，render_mask(recipe) 绘制文字，两者均返回 Mask。
 preview_text_mask 返回文字试排结果，包含实际字号和最大字号。
 preview_mask 接收蒙版字节、首选字体、候选字体和调色盘，返回 PNG 字节，
 无法排版时返回 None。传入同一个 MaskLayoutCache 可在换色时复用预览布局。
+
+>>> from pathlib import Path
+>>> from tempfile import TemporaryDirectory
+>>> from wordkeep.domain.cloud import CloudSettings
+>>> with TemporaryDirectory() as folder:
+...     store = WorkspaceStore(Path(folder))
+...     store.save(SavedLayout(CloudSettings(width=720, height=360)), "cloud")
+...     saved = store.read()
+...     saved.cloud.width, saved.cloud.height, saved.mask
+(720, 360, None)
 """
 
 from wordkeep.application.cloud.commands import CloudCommands

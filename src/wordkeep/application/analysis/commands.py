@@ -41,6 +41,7 @@ class AnalysisCommands:
                 return Operation()
 
         def accept(result: AnalysisResult) -> Reason | None:
+            """重新读取分析条件，只有请求仍然有效时才接收推理结果。"""
             # 分析期间用户可能在外部改写词表，另一次请求也可能切换了来源。
             sync_inputs(w, self._preferences)
             if not w.matches(request):

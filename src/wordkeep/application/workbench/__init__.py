@@ -13,8 +13,10 @@ open_workspace(preferences) 从用户配置、词表和排版偏好恢复 Worksp
     >>> from wordkeep.application.settings import Preferences
     >>> with TemporaryDirectory() as folder:
     ...     api = WorkbenchAPI(Preferences(Path(folder)))
+    ...     api.unavailable(Action.ANALYZE).value
     ...     api.terms(sort_by="document_count")
     ...     api.shutdown()
+    'no_source'
     ()
 
     在临时目录中打开工作区，读取文件并按默认选择导入。

@@ -6,7 +6,9 @@ sync_inputs(workspace, preferences) 将分析条件应用到工作区，输入�
 使旧结果过期。
 
 WordListEditor 管理整表草稿。save() 返回已保存的词表快照，需要确认时返回
-None 并设置 review。只有移动词语和清理重复词需要确认。文件变化时抛出
+None 并设置 review。Review.decision 用 Decision.MOVE 表示跨表移动，用
+Decision.CLEAN 表示清理已有的重复词。moves 和 duplicates 分别列出两类
+词语。核对后用 save(confirm=True) 提交。文件变化时抛出
 WordListChanged，草稿保留到调用 reload() 重新加载。save_word_lists 提交
 词频表中的批量修改。WordListStore 在原文和 WordListSnapshot 之间转换。
 

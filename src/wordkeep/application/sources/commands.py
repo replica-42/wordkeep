@@ -34,6 +34,7 @@ class SourceCommands:
         if kind == "records":
 
             def install(records: tuple[Record, ...]) -> Reason | None:
+                """当前已有文章时先请求替换确认，确认后再载入记录。"""
                 return self.confirmation.prepare_replacement(
                     lambda: w.load_records(first, records), ask=bool(w.articles)
                 )
@@ -50,6 +51,7 @@ class SourceCommands:
         )
 
         def loaded(batch: Batch) -> Reason | None:
+            """核验来源版本，直接导入单篇有效文件或交由用户选择文章。"""
             if not self.confirmation.valid():
                 return Reason.REVISION_CHANGED
             if not batch.rows and not batch.skipped:

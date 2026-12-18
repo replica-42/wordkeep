@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 def _message(error: Exception) -> str:
+    """将内存分配失败转成可操作的提示，为无消息的异常提供日志指引。"""
     if is_allocation_error(error):
         return "可用内存不足。请关闭一些占用内存较多的应用后重试。"
     return str(error) or "操作失败，请查看日志。"
@@ -103,7 +104,19 @@ class TaskRunner:
     def start[T](
         self, kind: str, work: Work[T], apply: Callable[[T], Reason | None]
     ) -> Operation:
-        """以独立的取消信号执行 work，回到所属线程后由 apply 校验并提交结果。"""
+        """以独立的取消信号执行 work，回到所属线程后由 apply 校验并提交结果。
+
+        kind 标识任务类型。work 接收取消事件和进度回调，返回值交给 apply。
+        apply 返回 None 表示提交成功，返回 REVISION_CHANGED 表示版本已过期，
+        返回其他 Reason 时等待确认。调用方可通过返回的 Operation 订阅状态。
+
+        >>> jobs = TaskRunner()
+        >>> results = []
+        >>> op = jobs.start("analyze", lambda stop, report: 3, results.append)
+        >>> op.status is Status.SUCCEEDED, results, jobs.current
+        (True, [3], None)
+        >>> jobs.shutdown()
+        """
         if self.closing:
             return Operation.blocked(Reason.CLOSING)
         if self.current:
@@ -115,7 +128,10 @@ class TaskRunner:
         stop = self._stop = Event()
 
         def report(completed: int, total: int) -> None:
+            """将工作线程上报的进度交给工作台所属线程处理。"""
+
             def deliver() -> None:
+                """仅更新仍在运行的同一任务，忽略取消后到达的进度。"""
                 if self.current is op and op.status == Status.RUNNING:
                     self._counts = completed, total
                     self.changed.emit()
@@ -123,11 +139,13 @@ class TaskRunner:
             self._dispatch(deliver)
 
         def execute() -> T:
+            """排队期间若已收到取消信号，跳过实际计算。"""
             if stop.is_set():
                 raise CancelledError
             return work(stop, report)
 
         def finish(future: Future[T]) -> None:
+            """在所属线程核对任务身份和取消状态，再提交结果或等待用户确认。"""
             # 用户可能已经关窗，或在工作完成和回调执行之间请求取消。
             if self.current is not op:
                 return

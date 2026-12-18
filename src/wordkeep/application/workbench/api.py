@@ -84,7 +84,15 @@ class WorkbenchAPI:
         sort_by: queries.TermField = "occurrences",
         ascending: bool = False,
     ) -> tuple[TermCount, ...]:
-        """默认按出现次数降序分页。排序参数只影响本次查询。"""
+        """返回当前有效分析中匹配 query 的 TermCount 元组。
+
+        query 按子串匹配，忽略首尾空白和大小写。sort_by 可选 word、
+        occurrences 或 document_count，默认按出现次数降序。先筛选和排序，
+        再跳过 offset 条，最多返回 limit 条。排序只影响本次查询。
+
+        Raises:
+            ValueError: 偏移量或条数为负数、排序字段无效或排序方向类型错误。
+        """
         return queries.terms(self.workspace, query, offset, limit, sort_by, ascending)
 
     def unavailable(self, action: Action) -> Reason | None:
@@ -104,7 +112,29 @@ class WorkbenchAPI:
             self.changed.emit()
 
     def import_files(self, paths: Sequence[Path], *, append: bool = False) -> Operation:
-        """读取一份记录文件，或扫描多份文档、目录与 ZIP。"""
+        """读取一份记录文件，或扫描多份文档、目录与 ZIP。
+
+        append=True 时向已有文章追加新文章。多篇导入返回等待选择的操作，
+        查看 import_review 后用同一任务号提交行号。下面使用默认同步执行方式。
+
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as folder:
+        ...     root = Path(folder)
+        ...     api = WorkbenchAPI(Preferences(root / "profile"))
+        ...     paths = [root / "a.txt", root / "b.txt"]
+        ...     for path in paths:
+        ...         _ = path.write_text(path.stem, encoding="utf-8")
+        ...     op = api.import_files(paths)
+        ...     op.status.value, op.reason.value
+        ...     sorted(api.import_review.batch.selected)
+        ...     api.accept_import([1], task_id=op.task_id).status.value
+        ...     api.snapshot().filename
+        ...     api.shutdown()
+        ('waiting', 'import_review')
+        [0, 1]
+        'succeeded'
+        'b.txt'
+        """
         if reason := self.unavailable(Action.IMPORT):
             return Operation.blocked(reason)
         return self._work.sources.load(tuple(paths), append)
@@ -118,7 +148,11 @@ class WorkbenchAPI:
     def accept_import(
         self, selected: Iterable[int] | None = None, *, task_id: int | None = None
     ) -> Operation:
-        """按零起始行号选择新文章，省略时导入全部可用项。"""
+        """按导入清单中从 0 开始的行号选择新文章，省略 selected 时导入全部可用项。
+
+        传入 task_id 可限定要确认的导入任务。选中至少一行可用文章后，按
+        清单的 append 标志追加或替换文章，返回原导入操作的结果。
+        """
         return self._work.sources.confirmation.accept(selected, task_id)
 
     def confirm_replace(
@@ -134,12 +168,18 @@ class WorkbenchAPI:
     def _period(
         self, change: Callable[[], None], action: Action = Action.PERIOD
     ) -> Operation:
+        """按当前交互状态判断能否切换范围，再交给时段命令执行。"""
         if reason := self.unavailable(action):
             return Operation.blocked(reason)
         return change_period(self.workspace, self._work.jobs, change)
 
     def set_period(self, kind: str, key: str) -> Operation:
-        """选择回顾年份内的月、日或小时，重复选择保持当前时段。"""
+        """选择回顾年份内的时段，重复选择保持当前时段。
+
+        kind 为 "month" 时，key 是月份字符串，如 "3"。选日用 "day" 和
+        "2025-03-01" 这样的日期，选小时用 "hour" 和 "0" 到 "23"。
+        返回的 Operation 区分无效时段与时段内没有记录两种情况。
+        """
         return self._period(lambda: self.workspace.set_period(kind, key))
 
     def clear_period(self) -> Operation:
@@ -242,7 +282,10 @@ class WorkbenchAPI:
         return self._work.cloud.update(key, value)
 
     def set_mask(self, value: Mask | Path | None) -> Operation:
-        """应用蒙版。生成期间收到的蒙版选择会使旧成图请求过期。"""
+        """传入图片路径或已确认的 Mask 应用蒙版，传入 None 恢复普通画布。
+
+        生成期间切换蒙版会使旧成图请求过期。
+        """
         if reason := self.unavailable(Action.MASK):
             return Operation.blocked(reason)
         return self._work.cloud.mask(value)
@@ -257,6 +300,7 @@ class WorkbenchAPI:
         return self._work.cloud.render()
 
     def _export(self, path: Path, expected: Revision | None, glyphs: bool) -> Operation:
+        """依次校验预览版本与导出条件，再保存 PNG 或按字裁切的 ZIP。"""
         state = self.snapshot()
         if expected is not None and expected != state.revision:
             return Operation.blocked(Reason.REVISION_CHANGED)

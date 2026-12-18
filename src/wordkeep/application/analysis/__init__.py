@@ -1,9 +1,26 @@
 """切换分析时段，调度主词频与年度关键词计算。
 
-change_period 接收工作区、任务执行器和时段变更函数，返回 Operation。
+change_period 接收工作区、任务执行器和无参时段变更函数，返回 Operation。
+时段有效且没有原文时返回阻止原因 EMPTY_SCOPE，参数无效时返回 INVALID_PERIOD。
+时间轴发生变化时通知宿主刷新。
 AnalysisCommands.analyze(annual=..., force=...) 同步输入，按范围复用已有
 结果或启动分析。annual 指定年度回顾，force 跳过缓存。
 工作台退出时调用 clear_cache 释放运行器资源。
+
+>>> from datetime import date
+>>> from pathlib import Path
+>>> from wordkeep.application.tasks import Reason, TaskRunner
+>>> from wordkeep.domain.sources import Record
+>>> from wordkeep.domain.workspace import Workspace
+>>> from wordkeep.engines.analysis import Post
+>>> work, jobs = Workspace(), TaskRunner()
+>>> record = Record(Post("1", "夜读"), "2025-03-01", date(2025, 3, 1))
+>>> work.load_records(Path("记录.jsonl"), (record,))
+>>> previous = work.timeline
+>>> result = change_period(work, jobs, lambda: work.set_period("month", "4"))
+>>> result.reason is Reason.EMPTY_SCOPE and work.timeline == previous
+True
+>>> jobs.shutdown()
 """
 
 from wordkeep.application.analysis.commands import AnalysisCommands

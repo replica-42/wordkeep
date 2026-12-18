@@ -7,23 +7,29 @@
     注入的 executor 由调用方管理。交互式退出用 request_close() 取消运行中的任务，
     宿主最终清理时用 shutdown() 结束任务并释放模型。
 
-    snapshot() 返回只读 Snapshot。terms(query="", offset=0, limit=50) 默认按
-    出现次数降序返回 TermCount 元组，同次数按词语升序排列。sort_by 可选
+    snapshot() 返回只读 Snapshot。terms(query="", *, offset=0, limit=50)
+    默认按出现次数降序返回 TermCount 元组，同次数按词语升序排列。sort_by 可选
     word、occurrences、document_count，ascending=True 指定升序。先过滤、
     再排序、最后分页，排序只对本次查询生效。
-    unavailable(action) 与快照共用同一组操作条件。
+    unavailable(action) 接收 Action，返回阻止操作的 Reason 或 None。
+    快照的 revision 是当前 Revision，task 是前台任务的 Task 快照或 None。
     set_interaction(Interaction(...)) 用于报告设置页和对话框状态。
 
-    命令返回 Operation。status 为 RUNNING、CANCELLING 或 WAITING 时仍未完成。
+    命令返回 Operation。status 使用 Status 枚举，RUNNING、CANCELLING 和
+    WAITING 表示操作尚未完成。
     reason 表示等待或阻止原因，error 保存失败说明。通过 changed.connect(fn)
     订阅工作台或单次操作的变化，fn 为无参回调，返回值用于取消订阅。
 
-    import_files(paths, append=False) 读取记录或文章。等待时按 reason 调用
-    accept_import 或 confirm_replace，也可 cancel_import。
+    import_files(paths, *, append=False) 读取记录或文章。操作进入 WAITING 后，
+    reason 为 IMPORT_REVIEW 时，从 import_review 取得 ImportReview 清单，
+    用 accept_import(selected) 提交从 0 开始的行号。reason 为 CONFIRM_REPLACE
+    时用 confirm_replace(accepted) 确认或放弃替换。两者均可用 cancel_import 取消。
     每一步可传入原 task_id。cancel(task_id) 请求中断正在执行的可取消任务。
     append=True 时追加新文件，已在列表中的来源会跳过。remove_article(key)
     仅从本次分析移除文章，移除最后一篇前需要确认。
 
+    set_year(year) 选择分析年份，None 表示全部记录。set_dates(start, end)
+    包含首尾两天。set_review_year(year) 单独切换回顾年份，保留主分析范围。
     set_period(kind, key) 指定回顾年份内的月、日或小时，clear_period() 恢复全年。
     analyze() 分析当前范围，analyze_year() 计算年度关键词。
     edit_word_list(kind) 返回整表编辑器，保存和冲突处理共用当前工作区。

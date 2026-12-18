@@ -14,18 +14,21 @@ SECTIONS = ("cloud", "mask")
 
 
 def _object(value: object) -> dict[str, Any]:
+    """校验单个工作区配置分区的 JSON 顶层结构。"""
     if not isinstance(value, dict):
         raise ValueError("工作区设置必须是对象")
     return value
 
 
 def _font(value: object) -> Path | None:
+    """将空字符串还原为未选字体，已选字体须使用绝对路径。"""
     if not isinstance(value, str) or (value and not Path(value).is_absolute()):
         raise ValueError("字体必须使用绝对路径")
     return Path(value) if value else None
 
 
 def _cloud(value: object) -> CloudSettings:
+    """从普通排版分区恢复画布、字体、词数、配色与倍率。"""
     fields = _object(value)
     return CloudSettings(
         _font(fields.get("font_path")),
@@ -38,6 +41,7 @@ def _cloud(value: object) -> CloudSettings:
 
 
 def _recipe(value: object) -> TextMaskSettings:
+    """还原文字蒙版配方，缺少粗体或斜体字段时使用常规字形。"""
     fields = _object(value)
     return TextMaskSettings(
         fields["text"],
@@ -51,6 +55,7 @@ def _recipe(value: object) -> TextMaskSettings:
 
 
 def _active(value: object) -> TextMaskSettings | None:
+    """只恢复已应用的文字蒙版，忽略旧版保存的图片路径。"""
     if value is None:
         return None
     fields = _object(value)
@@ -63,6 +68,7 @@ def _active(value: object) -> TextMaskSettings | None:
 
 
 def _encode(settings: CloudSettings | TextMaskSettings) -> dict[str, object]:
+    """将排版或蒙版配方序列化为字典，未选字体用空字符串保存。"""
     return {**asdict(settings), "font_path": str(settings.font_path or "")}
 
 

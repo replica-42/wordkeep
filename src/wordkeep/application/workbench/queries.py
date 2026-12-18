@@ -84,6 +84,7 @@ class Snapshot:
         return self.unavailable(Action.EXPORT) is None
 
     def _analysis_reason(self) -> Reason | None:
+        """区分尚未导入、日期无效和有效范围内没有记录三种情况。"""
         if self.source == "empty":
             return Reason.NO_SOURCE
         if self.source == "records" and self.period is None:

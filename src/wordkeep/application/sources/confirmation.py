@@ -62,6 +62,7 @@ class ImportConfirmation:
         return None
 
     def _waiting(self, task_id: int | None, reason: Reason | None = None) -> bool:
+        """核对等待中的操作，按提供的任务号和原因过滤迟到的确认。"""
         op = self._jobs.current
         return bool(
             op
@@ -76,6 +77,7 @@ class ImportConfirmation:
         self._commit = None
 
     def _finish(self, status: Status, reason: Reason | None = None) -> Operation:
+        """清空导入草稿和待执行动作，再通知订阅者本次操作的终态。"""
         self.clear()
         return self._jobs.settle(status, reason)
 

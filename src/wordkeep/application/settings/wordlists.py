@@ -52,6 +52,7 @@ class WordListEditor:
         self._install(self._sync())
 
     def _sync(self, lists: WordListSnapshot | None = None) -> WordListSnapshot:
+        """同步分析条件，工作区版本变化时通知宿主刷新结果。"""
         before = self._workspace.revision
         try:
             return sync_inputs(self._workspace, self._preferences, lists).lists
@@ -60,6 +61,7 @@ class WordListEditor:
                 self._changed()
 
     def _install(self, base: WordListSnapshot) -> None:
+        """保留原始快照供保存时检测冲突，用清理后的词表重置草稿与确认。"""
         self._text = base.cleaned.text(self.kind)
         self._base = base
         self.review = None
@@ -71,6 +73,7 @@ class WordListEditor:
 
     @text.setter
     def text(self, value: str) -> None:
+        """正文有变动时撤销针对上一份草稿的确认请求。"""
         if self._text != value:
             self.cancel()
             self._text = value
@@ -89,6 +92,23 @@ class WordListEditor:
 
         确认只允许移动词语或清理重复词。文件已改变时抛出 WordListChanged，
         保留本地编辑内容，调用 reload() 后按新的文件内容重新编辑。
+
+        >>> from pathlib import Path
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as folder:
+        ...     prefs, work = Preferences(Path(folder)), Workspace()
+        ...     words = WordListEditor(work, prefs, Membership.DICTIONARY)
+        ...     words.text = "拾言"
+        ...     _ = words.save()
+        ...     stop = WordListEditor(work, prefs, Membership.STOPWORDS)
+        ...     stop.text = "拾言"
+        ...     stop.save() is None
+        ...     stop.review.decision is Decision.MOVE
+        ...     result = stop.save(confirm=True)
+        ...     result.dictionary, result.stopwords
+        True
+        True
+        ('', '拾言')
         """
         if confirm and self.review is None:
             raise ValueError("没有待确认的修改")
