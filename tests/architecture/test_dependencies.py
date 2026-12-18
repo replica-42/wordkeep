@@ -2,89 +2,121 @@
 
 import ast
 from collections.abc import Iterator
+from graphlib import TopologicalSorter
 from importlib import import_module
-from importlib.util import resolve_name
 from pathlib import Path
-
-import pytest
 
 PACKAGE = Path(__file__).resolve().parents[2] / "src/wordkeep"
 
 
+# 整层可以使用的下层接口。引擎按各自所需资源单独授权。
+LAYERS = {
+    "application": {"domain", "engines", "infrastructure"},
+    "domain": {"engines"},
+    "engines": set(),
+    "infrastructure": set(),
+}
+
+# 同层协作和引擎的资源依赖。其余子包各自独立。
+PACKAGES = {
+    "application.workbench": {
+        "application.analysis",
+        "application.cloud",
+        "application.settings",
+        "application.sources",
+        "application.tasks",
+    },
+    "application.analysis": {"application.settings", "application.tasks"},
+    "application.cloud": {"application.tasks"},
+    "application.sources": {"application.tasks"},
+    "domain.workspace": {
+        "domain.analysis",
+        "domain.cloud",
+        "domain.sources",
+        "domain.wordlists",
+    },
+    "domain.analysis": {"domain.sources", "domain.wordlists"},
+    "engines.analysis": {"infrastructure.models", "infrastructure.system"},
+    "infrastructure.storage": {"infrastructure.system"},
+}
+
+
 def _project_imports(path: Path) -> Iterator[tuple[int, str]]:
-    """把绝对、相对导入统一为带包名的路径，保留源文件行号。"""
-    package = ".".join(path.parent.relative_to(PACKAGE.parent).parts)
+    """检查绝对导入，按行号返回项目内的依赖。"""
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
             names = [item.name for item in node.names]
         elif isinstance(node, ast.ImportFrom):
-            base = resolve_name("." * node.level + (node.module or ""), package)
-            names = [f"{base}.{item.name}" for item in node.names]
+            assert not node.level, (
+                f"{path.relative_to(PACKAGE)}:{node.lineno} 请使用绝对导入"
+            )
+            names = [f"{node.module}.{item.name}" for item in node.names]
         else:
             continue
         for name in names:
             if name == "wordkeep" or name.startswith("wordkeep."):
-                yield node.lineno, name
+                yield node.lineno, name.removeprefix("wordkeep.")
 
 
-@pytest.mark.parametrize(
-    ("directory", "allowed"),
-    [
-        ("infrastructure", ("wordkeep.infrastructure.",)),
-        (
-            "engines/analysis",
-            (
-                "wordkeep.engines.analysis.",
-                "wordkeep.infrastructure.models.",
-                "wordkeep.infrastructure.system.",
-            ),
-        ),
-        ("engines/cloud", ("wordkeep.engines.cloud.",)),
-        ("domain", ("wordkeep.domain.", "wordkeep.engines.")),
-        (
-            "application",
-            (
-                "wordkeep.application.",
-                "wordkeep.domain.",
-                "wordkeep.engines.",
-                "wordkeep.infrastructure.",
-            ),
-        ),
-    ],
-)
-def test_project_dependencies_follow_layer_boundaries(directory, allowed):
-    violations = [
-        f"{path.relative_to(PACKAGE)}:{line} -> {name}"
-        for path in sorted((PACKAGE / directory).rglob("*.py"))
-        for line, name in _project_imports(path)
-        if not name.startswith(allowed)
-    ]
-    assert not violations, violations
+def _capabilities() -> Iterator[str]:
+    """从各层目录发现能力包，新增包自动接受相同检查。"""
+    for layer in LAYERS:
+        for init in sorted((PACKAGE / layer).glob("*/__init__.py")):
+            yield f"{layer}.{init.parent.name}"
 
 
-def test_infrastructure_cross_package_imports_use_public_names():
-    """跨包调用只走公开入口，基础设施内部仅字体缓存需要查询系统资源。"""
-    infra = PACKAGE / "infrastructure"
-    assert set(infra.glob("*.py")) == {infra / "__init__.py"}
-    public = set()
-    for init in infra.glob("*/__init__.py"):
-        package = f"wordkeep.infrastructure.{init.parent.name}"
-        module = import_module(package)
-        public.add(package)
-        public.update(f"{package}.{name}" for name in module.__all__)
+def test_packages_define_public_interfaces():
+    """层入口只做导航和导出，每个能力包明确说明并导出自己的公开接口。"""
+    for layer in LAYERS:
+        root = PACKAGE / layer
+        assert set(root.glob("*.py")) == {root / "__init__.py"}
+        for path in root.glob("*/**/*.py"):
+            package = root / path.relative_to(root).parts[0]
+            assert (package / "__init__.py").is_file(), path
+    for name in [*_capabilities(), "application"]:
+        module = import_module(f"wordkeep.{name}")
+        assert module.__doc__ and module.__all__, name
+        for symbol in module.__all__:
+            assert hasattr(module, symbol), f"{name}.{symbol}"
 
+
+def _allowed(source: str, target: str) -> bool:
+    """层入口可以汇总下属能力。其余依赖按层和具体能力检查。"""
+    layer = source.split(".")[0]
+    target_layer = target.split(".")[0]
+    return (
+        source == target_layer
+        or target_layer in LAYERS[layer]
+        or target in PACKAGES.get(source, set())
+    )
+
+
+def test_dependencies_use_public_interfaces_and_follow_boundaries():
+    """跨能力调用仅可引用目标包或它导出的名称，包内实现可以直接协作。"""
+    public = {}
+    for name in _capabilities():
+        public[name] = name
+        for symbol in import_module(f"wordkeep.{name}").__all__:
+            public[f"{name}.{symbol}"] = name
+
+    dependencies = TopologicalSorter()
     violations = []
-    for path in sorted(PACKAGE.rglob("*.py")):
-        source = (
-            path.relative_to(infra).parts[0] if path.is_relative_to(infra) else None
-        )
-        for line, name in _project_imports(path):
-            if not name.startswith("wordkeep.infrastructure."):
-                continue
-            target = name.split(".")[2]
-            if source == target:
-                continue
-            allowed = source is None or (source, target) == ("storage", "system")
-            if not allowed or name not in public:
-                violations.append(f"{path.relative_to(PACKAGE)}:{line} -> {name}")
-    assert not violations, violations
+    for layer in LAYERS:
+        for path in sorted((PACKAGE / layer).rglob("*.py")):
+            relative = path.relative_to(PACKAGE)
+            source = ".".join(relative.parent.parts[:2])
+            for line, name in _project_imports(path):
+                if source != layer and name.startswith(source + "."):
+                    continue
+                target = public.get(name)
+                if not target:
+                    violations.append(f"{relative}:{line} 未公开的入口 {name}")
+                elif not _allowed(source, target):
+                    violations.append(
+                        f"{relative}:{line} 越层或反向依赖 {source} -> {target}"
+                    )
+                else:
+                    dependencies.add(source, target)
+    assert not violations, "\n".join(violations)
+    # 即使扩展了允许的依赖方向，实际引用关系仍须保持无环。
+    dependencies.prepare()

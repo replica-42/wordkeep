@@ -1,0 +1,79 @@
+# Python 分层与分包规范
+
+适用范围为 [src/wordkeep](../src/wordkeep/) 下的四个核心层。先按职责确定层，再按调用方需要的能力确定子包。每个工作台用一份 `Workspace` 保存业务状态，通过 `WorkbenchAPI` 接收命令、提供查询和变更通知。
+
+## 代码放在哪里
+
+| 层 | 负责的工作 | 子包 |
+| --- | --- | --- |
+| [application](../src/wordkeep/application/__init__.py) | 组织一次用户操作，协调文件、计算、确认和结果提交 | `workbench`、`sources`、`analysis`、`cloud`、`settings`、`tasks` |
+| [domain](../src/wordkeep/domain/__init__.py) | 定义业务规则，维护当前状态、版本和结果有效性 | `workspace`、`sources`、`analysis`、`cloud`、`wordlists` |
+| [engines](../src/wordkeep/engines/__init__.py) | 根据给定输入计算词频、布局和图像，管理计算所需的运行器 | `analysis`、`cloud` |
+| [infrastructure](../src/wordkeep/infrastructure/__init__.py) | 解析外部格式，读写本地文件，提供系统资源和模型加载能力 | `imports`、`storage`、`system`、`models` |
+
+### 同一功能的职责划分
+
+| 功能 | 领域层 | 应用层 |
+| --- | --- | --- |
+| 工作台 | `workspace` 统一更新来源、时段、分析和成图版本 | `workbench` 组装命令、派生快照、检查操作条件、协调退出 |
+| 文章和记录 | `sources` 按来源和正文跳过重复文章、筛选时段、计算年度统计 | `sources` 调用文件解析，组织导入清单、文件追加、移除与替换确认 |
+| 分析 | `analysis` 定义请求、缓存匹配和分析条件的变更规则 | `analysis` 切换时段、调度推理，核对输入后提交结果 |
+| 词云 | `cloud` 推导画布与排版参数 | `cloud` 恢复排版、预览蒙版、生成、换色和导出图片 |
+| 设置与词表 | `wordlists` 维护归属与词表快照，`analysis` 固定本次分析条件 | `settings` 读写偏好、处理词表保存冲突、同步分析条件 |
+
+`application.tasks` 管理任务号、进度、取消和结果投递。以导入为例，`sources` 保存待确认的清单，`tasks` 保留原任务号。用户确认后，`sources` 核对来源版本并将选中的内容提交给 `Workspace`。
+
+词频表的改词操作一次提交一批词。存储层在同一把锁内核对两张表并写入，工作区同步保存后的词表。整表编辑的草稿只属于设置页的 `WordListEditor`。文件已更改时保留编辑内容，提示重新加载后再编辑。保存和分析是两个独立命令。
+
+`Workspace` 只展示当前范围的分析和成图。原文、分析参数或生效词条变更时，同时清除主词频、年度关键词、分析缓存和成图。切换分析时段保留年度结果和缓存。仅调整排版时保留词频，单独换色时将原布局交给本次换色任务。
+
+词频查询默认使用引擎按出现次数降序给出的结果。界面把临时排序作为查询参数传入，搜索、排序和分页均为只读操作。预览比例、分栏宽度和蒙版编辑草稿由界面在当前窗口内维护。工作区只恢复普通排版和已应用的文字蒙版。
+
+## 分包和公开入口
+
+1. 层根目录只放 `__init__.py`，说明本层职责和子包导航。`wordkeep.application` 同时导出宿主使用的工作台接口。
+2. 一组可以独立描述输入、输出和调用方式的能力放在同一个子包。子包内按职责拆文件。随同一对象一起变化的小类型就近放置，例如 `Revision` 与 `Workspace` 同在 [state.py](../src/wordkeep/domain/workspace/state.py)，预览缓存与预览函数同在 [preview.py](../src/wordkeep/application/cloud/preview.py)。
+3. 子包在 `__init__.py` 中用中文说明用途、主要入参、返回值和关键约束，用 `__all__` 列出公开名称。
+4. 统一使用绝对导入。项目内的模块路径从 `wordkeep` 开始，包括 `__init__.py` 中的导出、函数内的延迟导入和类型检查分支。跨包从公开入口导入，包内可以直接引用实现模块。
+5. 新增功能先查现有子包。需要独立入口和依赖边界时再建子包，补齐入口文档、导出和测试。
+
+跨包调用通过子包入口获取公开名称。
+
+```python
+from wordkeep.application import Preferences, WorkbenchAPI
+from wordkeep.domain.sources import Article, Record
+from wordkeep.engines.analysis import AnalysisRunner
+from wordkeep.infrastructure.imports import read_image
+```
+
+同一子包内，[timeline.py](../src/wordkeep/domain/sources/timeline.py) 直接从实现模块导入记录类型。
+
+```python
+from wordkeep.domain.sources.records import Record
+```
+
+## 依赖方向
+
+`application` 可调用 `domain`、`engines` 和 `infrastructure`。`domain` 的跨层引用限于 `engines`。两个引擎各自独立，只有 `engines.analysis` 使用 `infrastructure.models` 与 `infrastructure.system`。`infrastructure` 的项目内依赖限于本层。
+
+同层协作按下表单向进行。其余子包独立完成本包职责。跨功能流程由工作台协调。
+
+| 发起调用的子包 | 可引用的同层子包 |
+| --- | --- |
+| `application.workbench` | `sources`、`analysis`、`cloud`、`settings`、`tasks` |
+| `application.analysis` | `settings`、`tasks` |
+| `application.sources`、`application.cloud` | `tasks` |
+| `domain.workspace` | `sources`、`analysis`、`cloud`、`wordlists` |
+| `domain.analysis` | `sources`、`wordlists` |
+| `infrastructure.storage` | `system` |
+
+## 变更验证
+
+修改依赖边界时同步更新上表与[架构测试](../tests/architecture/test_dependencies.py)。Ruff 的 `TID252` 规则要求使用绝对导入。架构测试检查导入路径、目录、公开名称、依赖方向与包间循环。
+
+小型调用示例写成 doctest。模块行为放在对应层的测试中，跨功能的确认、取消和过期结果通过 [WorkbenchAPI 测试](../tests/application/workbench/) 验证。
+
+```sh
+uv run --no-sync python -m pytest -q tests/architecture src/wordkeep
+uv run --no-sync python -m pytest -q
+```

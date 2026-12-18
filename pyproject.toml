@@ -54,9 +54,12 @@ include = ["*.py", "*.pyi"]
 extend-exclude = ["archive", "wordkeep-backend", "wordkeep-qt"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "D"]
+select = ["E", "F", "I", "B", "UP", "D", "TID252"]
 # D415 只识别英文句末标点。中文说明使用全角句号。
 ignore = ["D415"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
