@@ -1,24 +1,35 @@
-"""从本地文件读取带日期的记录或普通文章。"""
+"""从用户选择的文件中提取记录字段、文档正文和图片数据。
 
-from collections.abc import Sequence
-from pathlib import Path
-from typing import Literal
+带日期的记录
+    iter_records(path) 逐行读取 UTF-8 JSONL 或 NDJSON，产出 RecordFields。
+    每行需要 created_at 或 create_at，以及 text 或 content。原始 id 可缺省，
+    未提供时钟时 local_time 为 None。标识分配和排序由调用方完成。
 
-from .articles import FORMATS, read_articles
-from .records import read_records
+普通文档
+    scan_files(paths, cancel, max_files=...) 递归扫描目录与 ZIP，返回
+    DocumentFile 列表和跳过原因计数。DocumentReader.read(entry) 提取正文，
+    bytes_read 记录累计字节数。使用 contextlib.closing 管理批次内的 ZIP。
+    已有文件字节时可直接使用 extract(suffix, data)。
 
-__all__ = ["import_kind", "read_articles", "read_records"]
+    >>> extract(".txt", "拾言".encode("utf-8-sig"))
+    '拾言'
 
+图片
+    read_image(path) 校验 PNG、JPEG、BMP 或 WebP 图片并完整解码，
+    按顺序返回像素宽度、像素高度和原始文件字节。
+"""
 
-def import_kind(paths: Sequence[Path]) -> Literal["records", "articles"]:
-    """按扩展名区分单份记录文件和可混合选择的文章、目录、压缩包。"""
-    if not paths:
-        raise ValueError("请选择本地文件或文件夹。")
-    extensions = {p.suffix.lower() for p in paths if not p.is_dir()}
-    if extensions & {".jsonl", ".ndjson"}:
-        if len(paths) == 1:
-            return "records"
-        raise ValueError("每次打开一份 JSONL 或 NDJSON，普通文章请单独导入。")
-    if not extensions <= FORMATS | {".zip"}:
-        raise ValueError("不支持的文章格式。")
-    return "articles"
+from .articles import FORMATS, DocumentFile, DocumentReader, extract, scan_files
+from .images import read_image
+from .records import RecordFields, iter_records
+
+__all__ = [
+    "FORMATS",
+    "DocumentFile",
+    "DocumentReader",
+    "RecordFields",
+    "extract",
+    "iter_records",
+    "read_image",
+    "scan_files",
+]

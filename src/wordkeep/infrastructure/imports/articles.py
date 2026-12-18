@@ -3,32 +3,17 @@
 import re
 import stat
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import CancelledError
-from contextlib import ExitStack
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 from threading import Event
-from uuid import uuid4
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile, ZipInfo
 
-from wordkeep.domain.articles import (
-    MAX_FILES,
-    MAX_TEXT,
-    Article,
-    ArticleIndex,
-    Batch,
-    Candidate,
-    ImportKind,
-    normalize,
-)
-from wordkeep.engines.analysis import Post
-
 FORMATS = {".txt", ".md", ".doc", ".docx"}
 MAX_BYTES = 16 * 1024 * 1024
-MAX_BATCH = 128 * 1024 * 1024
 
 
 def _markdown(text: str) -> str:
@@ -108,7 +93,7 @@ def _docx(data: bytes) -> str:
 
 
 def extract(suffix: str, data: bytes) -> str:
-    """根据后缀提取单篇可见正文，统一换行并校验单篇容量。"""
+    """根据后缀提取可见正文，限制文件字节数。"""
     if len(data) > MAX_BYTES:
         raise ValueError("文件超过 16 MiB")
     if suffix in (".md", ".txt"):
@@ -131,18 +116,26 @@ def extract(suffix: str, data: bytes) -> str:
             raise ValueError("无法读取，请使用 Word 97–2003 文档") from exc
     else:
         raise ValueError("格式不支持")
-    return normalize(text)
+    return text
 
 
 @dataclass(frozen=True, slots=True)
-class _File:
+class DocumentFile:
+    """待提取的普通文件或 ZIP 成员，目录扫描错误保留在 error 字段。"""
+
     path: Path
     location: str
     info: ZipInfo | None = None
     error: str = ""
 
     @property
+    def source(self) -> tuple[Path, str]:
+        """返回文件路径和压缩包内的完整成员名，普通文件的成员名为空。"""
+        return self.path, self.info.filename if self.info else ""
+
+    @property
     def name(self) -> str:
+        """返回展示用的文件名。"""
         return PurePosixPath(self.info.filename).name if self.info else self.path.name
 
 
@@ -154,7 +147,7 @@ def _reason(path: PurePosixPath) -> str:
     return "" if path.suffix.lower() in FORMATS else "其他格式"
 
 
-def _scan(path: Path, skipped: Counter[str], cancel: Event) -> Iterator[_File]:
+def _scan(path: Path, skipped: Counter[str], cancel: Event) -> Iterator[DocumentFile]:
     if path.is_symlink():
         skipped["符号链接"] += 1
     elif path.is_dir():
@@ -176,9 +169,11 @@ def _scan(path: Path, skipped: Counter[str], cancel: Event) -> Iterator[_File]:
                 elif reason := _reason(PurePosixPath(name)):
                     skipped[reason] += 1
                 else:
-                    yield _File(item, folder.relative_to(path.parent).as_posix())
+                    yield DocumentFile(item, folder.relative_to(path.parent).as_posix())
         for error in errors:
-            yield _File(Path(error.filename or path), str(path), error="无法读取目录")
+            yield DocumentFile(
+                Path(error.filename or path), str(path), error="无法读取目录"
+            )
     elif path.suffix.lower() == ".zip":
         try:
             with ZipFile(path) as archive:
@@ -193,96 +188,64 @@ def _scan(path: Path, skipped: Counter[str], cancel: Event) -> Iterator[_File]:
                     elif reason := _reason(member):
                         skipped[reason] += 1
                     else:
-                        yield _File(
+                        yield DocumentFile(
                             path, str(PurePosixPath(path.name) / member.parent), info
                         )
         except OSError, BadZipFile, ValueError:
-            yield _File(path, str(path.parent), error="无法读取 ZIP")
+            yield DocumentFile(path, str(path.parent), error="无法读取 ZIP")
     else:
-        yield _File(path, str(path.parent))
+        yield DocumentFile(path, str(path.parent))
 
 
-def read_articles(
-    paths: Sequence[Path],
-    current: tuple[Article, ...],
-    cancel: Event,
-    progress: Callable[[int, int], None],
-) -> Batch:
-    """递归扫描文件，返回供确认的清单，取消或超限时放弃整次扫描。"""
+def scan_files(
+    paths: Sequence[Path], cancel: Event, *, max_files: int
+) -> tuple[list[DocumentFile], dict[str, int]]:
+    """按路径顺序扫描文件，返回待提取项及非零的跳过原因统计。"""
     skipped: Counter[str] = Counter()
-    files: list[_File] = []
+    files: list[DocumentFile] = []
     for path in paths:
         if cancel.is_set():
             raise CancelledError
         for entry in _scan(path, skipped, cancel):
-            if len(files) >= MAX_FILES:
-                raise ValueError("每次最多读取 2,000 个文件，请分批导入。")
+            if len(files) >= max_files:
+                raise ValueError(f"每次最多读取 {max_files:,} 个文件，请分批导入。")
             files.append(entry)
-    index = ArticleIndex(current)
-    seen = set()
-    rows = []
-    size = chars = 0
-    with ExitStack() as opened:
-        archive = None
-        for i, entry in enumerate(files, 1):
-            if cancel.is_set():
-                raise CancelledError
-            if i == 1 or i == len(files) or i % max(1, len(files) // 100) == 0:
-                progress(i, len(files))
-                if cancel.is_set():
-                    raise CancelledError
-            path, info = entry.path, entry.info
-            key = (path, info.filename if info else "")
-            try:
-                if entry.error:
-                    raise ValueError(entry.error)
-                if key in seen:
-                    raise ValueError("本批次已包含")
-                if info:
-                    if not archive or archive.filename != str(path):
-                        opened.close()
-                        archive = opened.enter_context(ZipFile(path))
-                    data = _read_member(archive, info)
-                else:
-                    with path.open("rb") as stream:
-                        data = stream.read(MAX_BYTES + 1)
-                size += len(data)
-                body = extract(Path(entry.name).suffix.lower(), data)
-                chars += len(body)
-                article = Article(
-                    Post(uuid4().hex, body), entry.name, entry.location, key
-                )
-                rows.append(index.classify(article))
-                seen.add(key)
-            except ValueError as error:
-                rows.append(
-                    Candidate(
-                        entry.name, entry.location, None, ImportKind.ERROR, str(error)
-                    )
-                )
-            except OSError:
-                rows.append(
-                    Candidate(
-                        entry.name,
-                        entry.location,
-                        None,
-                        ImportKind.ERROR,
-                        "文件无法读取",
-                    )
-                )
-            except Exception:
-                # 单份文档损坏时保留清单中的其他可用文章。
-                rows.append(
-                    Candidate(
-                        entry.name,
-                        entry.location,
-                        None,
-                        ImportKind.ERROR,
-                        "文档损坏或格式不符",
-                    )
-                )
-            if size > MAX_BATCH or chars > MAX_TEXT:
-                raise ValueError("本次读取超过 128 MiB 或 800 万字，请分批导入。")
-    if cancel.is_set():
-        raise CancelledError
-    return Batch(tuple(rows), {k: v for k, v in skipped.items() if v})
+    return files, {k: v for k, v in skipped.items() if v}
+
+
+class DocumentReader:
+    """在一次扫描中复用当前 ZIP 句柄，累计已读取的字节数。"""
+
+    def __init__(self) -> None:
+        """从第一个 ZIP 成员开始打开压缩包。"""
+        self._archive: ZipFile | None = None
+        self.bytes_read = 0
+
+    def close(self) -> None:
+        """释放当前压缩包，可用 contextlib.closing 在离开批次时调用。"""
+        if self._archive is not None:
+            self._archive.close()
+            self._archive = None
+
+    def read(self, entry: DocumentFile) -> str:
+        """提取单篇正文，将单文件的读写或格式异常转为可展示的 ValueError。"""
+        if entry.error:
+            raise ValueError(entry.error)
+        try:
+            if entry.info is None:
+                with entry.path.open("rb") as stream:
+                    data = stream.read(MAX_BYTES + 1)
+            else:
+                if self._archive is None or self._archive.filename != str(entry.path):
+                    self.close()
+                    self._archive = ZipFile(entry.path)
+                data = _read_member(self._archive, entry.info)
+            self.bytes_read += len(data)
+            return extract(Path(entry.name).suffix.lower(), data)
+        except ValueError:
+            raise
+        except OSError as error:
+            raise ValueError("文件无法读取") from error
+        except Exception as error:
+            # 文档解析库可能针对损坏的文件抛出不同类型的异常。
+            raise ValueError("文档损坏或格式不符") from error

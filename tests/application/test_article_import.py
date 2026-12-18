@@ -12,8 +12,9 @@ from unittest import TestCase, skipUnless
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
+from wordkeep.application.imports import read_articles
 from wordkeep.domain.articles import ImportKind, pasted
-from wordkeep.infrastructure.imports.articles import extract, read_articles
+from wordkeep.infrastructure.imports import extract
 
 
 def docx():
@@ -186,10 +187,15 @@ print('旧稿')
         path.write_bytes(b"12345")
         with patch("wordkeep.infrastructure.imports.articles.MAX_BYTES", 4):
             self.assertIn("超过", self.load([path]).rows[0].detail)
-        with patch("wordkeep.infrastructure.imports.articles.MAX_FILES", 1):
+        with patch("wordkeep.application.imports.MAX_FILES", 1):
             with self.assertRaisesRegex(ValueError, "文件"):
                 self.load([path, path])
-        with patch("wordkeep.infrastructure.imports.articles.MAX_BATCH", 4):
+        with patch("wordkeep.application.imports.MAX_BATCH", 4):
+            with self.assertRaisesRegex(ValueError, "分批"):
+                self.load([path])
+        with patch("wordkeep.domain.articles.MAX_ARTICLE", 4):
+            self.assertIn("单篇正文", self.load([path]).rows[0].detail)
+        with patch("wordkeep.application.imports.MAX_TEXT", 4):
             with self.assertRaisesRegex(ValueError, "分批"):
                 self.load([path])
         with patch("wordkeep.domain.articles.MAX_TEXT", 6):

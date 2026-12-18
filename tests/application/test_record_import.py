@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from wordkeep.infrastructure.imports import import_kind, read_records
+from wordkeep.application.imports import import_kind, read_records
 
 
 def test_time_body_and_unique_fallback_ids(tmp_path):

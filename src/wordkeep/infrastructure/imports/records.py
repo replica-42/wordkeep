@@ -2,11 +2,10 @@
 
 import json
 import re
-from datetime import datetime
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import date, datetime, time
 from pathlib import Path
-
-from wordkeep.domain.records import Record, ordered_records, record_id
-from wordkeep.engines.analysis import Post
 
 _TIMESTAMP = re.compile(
     r"\d{4}-\d{2}-\d{2}(?:[ T](?:[01]\d|2[0-3]):[0-5]\d"
@@ -15,27 +14,33 @@ _TIMESTAMP = re.compile(
 )
 
 
-def read_records(path: Path) -> tuple[Record, ...]:
-    """读取 UTF-8 记录，逐行校验时间和正文，其他字段仅用于保留可用标识。"""
-    posts = []
-    ids: set[str] = set()
-    try:
-        with path.open(encoding="utf-8-sig") as stream:
+@dataclass(frozen=True, slots=True)
+class RecordFields:
+    """单行记录的原始标识、正文、日期与可选时钟，保留原始行号。"""
+
+    line: int
+    identifier: object
+    text: str
+    created_at: str
+    day: date
+    local_time: time | None
+
+
+def iter_records(path: Path) -> Iterator[RecordFields]:
+    """按文件顺序逐行解析 UTF-8 记录，错误信息标明原始行号。"""
+    with path.open(encoding="utf-8-sig") as stream:
+        try:
             for line_number, line in enumerate(stream, 1):
                 try:
-                    entry = _parse_record(line, line_number, ids)
+                    fields = _parse_record(line, line_number)
                 except ValueError as error:
                     raise ValueError(f"第 {line_number} 行：{error}") from error
-                ids.add(entry.post.id)
-                posts.append(entry)
-    except UnicodeError as error:
-        raise ValueError("文件不是有效的 UTF-8 文本。") from error
-    if not posts:
-        raise ValueError("文件中没有记录。")
-    return ordered_records(tuple(posts))
+                yield fields
+        except UnicodeError as error:
+            raise ValueError("文件不是有效的 UTF-8 文本。") from error
 
 
-def _parse_record(line: str, line_number: int, used: set[str]) -> Record:
+def _parse_record(line: str, line_number: int) -> RecordFields:
     if not line.strip():
         raise ValueError("请删除空行，每行保留一条记录。")
     try:
@@ -57,8 +62,9 @@ def _parse_record(line: str, line_number: int, used: set[str]) -> Record:
         except ValueError:
             continue
         clock = local.time() if len(created_at) > 10 else None
-        post_id = record_id(row.get("id"), line_number, used)
-        return Record(Post(post_id, text), created_at, local.date(), clock)
+        return RecordFields(
+            line_number, row.get("id"), text, created_at, local.date(), clock
+        )
     raise ValueError(
         "日期 created_at / create_at 无效，请使用 YYYY-MM-DD 或 ISO 日期时间。"
     )
