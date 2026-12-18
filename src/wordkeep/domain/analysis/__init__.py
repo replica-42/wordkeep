@@ -1,6 +1,6 @@
 """描述分析请求、结果有效性与工作区内的结果复用。
 
-AnalysisInputs 冻结筛选配置、两张词表和每批句数。AnalysisRequest 绑定输入
+AnalysisInputs 冻结筛选配置和两张词表。AnalysisRequest 绑定输入
 代次、范围、有序正文与年度标记。AnalysisScope 可以是日期范围或文章集合版本。
 
 AnalysisInputs.change_reason 以实际生效的词表和配置判断是否需要重算，

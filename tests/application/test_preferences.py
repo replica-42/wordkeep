@@ -21,9 +21,7 @@ from wordkeep.engines.analysis import AnalysisResult
 def test_defaults_and_legacy_paths_are_ignored(tmp_path):
     prefs = Preferences(tmp_path)
     assert not prefs.config_path.exists()
-    assert (
-        prefs.inputs().batch_size == 32 and prefs.inputs().config.min_occurrences == 2
-    )
+    assert prefs.inputs().config.min_occurrences == 2
     assert prefs.inputs().config.max_examples == 0
     assert prefs.log_level() == "WARNING"
     external = tmp_path / "旧词表.txt"
@@ -43,20 +41,18 @@ def test_defaults_and_legacy_paths_are_ignored(tmp_path):
     prefs.config_path.write_text(json.dumps(config), encoding="utf-8-sig")
     assert prefs.inputs().lists.words.dictionary == {"图书馆"}
     assert prefs.inputs().lists.words.stopwords == set()
-    assert prefs.inputs().batch_size == 64
+    assert prefs.inputs().config.min_occurrences == 2
     prefs.set_log_level("DEBUG")
-    prefs.set_analysis(80, 3)
+    prefs.set_analysis(3)
     reopened = Preferences(tmp_path)
     assert (
-        reopened.inputs().batch_size == 80
-        and reopened.inputs().config.min_occurrences == 3
+        reopened.inputs().config.min_occurrences == 3
         and reopened.inputs().config.max_examples == 0
     )
     assert reopened.log_level() == "DEBUG"
     saved = json.loads(prefs.config_path.read_bytes())
     assert saved["custom"] == config["custom"]
     assert saved["analysis"] == {
-        "batch_size": 80,
         "min_occurrences": 3,
         "hanlp_home": "old",
     }
@@ -64,10 +60,23 @@ def test_defaults_and_legacy_paths_are_ignored(tmp_path):
     assert saved["layout"] == config["layout"]
 
 
+def test_legacy_batch_setting_does_not_invalidate_results(make_article, tmp_path):
+    prefs = Preferences(tmp_path)
+    work = open_workspace(prefs)
+    work.replace_articles((make_article("散步"),))
+    result = AnalysisResult((), 1, 1)
+    work.accept_analysis(work.request(), result)
+    revision = work.revision
+    prefs.config_path.write_bytes(b'{"analysis":{"batch_size":0}}')
+    sync_inputs(work, prefs)
+    assert work.revision == revision
+    assert work.current_analysis is result and work.lookup(work.request()) is result
+
+
 def test_legacy_pane_settings_do_not_affect_analysis(tmp_path):
     prefs = Preferences(tmp_path)
     prefs.config_path.write_bytes(b'{"layout":"legacy"}')
-    prefs.set_analysis(64, 3)
+    prefs.set_analysis(3)
     assert open_workspace(prefs).inputs.config.min_occurrences == 3
     assert json.loads(prefs.config_path.read_bytes())["layout"] == "legacy"
 
@@ -75,12 +84,10 @@ def test_legacy_pane_settings_do_not_affect_analysis(tmp_path):
 @pytest.mark.parametrize("value", [0, True, -1, 1.5, 2**53, "32"])
 def test_invalid_settings_preserve_config(tmp_path, value):
     prefs = Preferences(tmp_path)
-    prefs.set_analysis(32, 2)
+    prefs.set_analysis(2)
     saved = prefs.config_path.read_bytes()
     with pytest.raises(ValueError):
-        prefs.set_analysis(value, 2)
-    with pytest.raises(ValueError):
-        prefs.set_analysis(32, value)
+        prefs.set_analysis(value)
     assert saved == prefs.config_path.read_bytes()
 
 
@@ -94,7 +101,7 @@ def test_unreadable_inputs_disable_previous_results(make_article, tmp_path):
         sync_inputs(work, prefs)
     assert work.stale_reason == StaleReason.UNREADABLE
     with pytest.raises(ValueError):
-        prefs.set_analysis(32, 3)
+        prefs.set_analysis(3)
     assert prefs.config_path.read_bytes() == b'{"analysis":[]}'
 
 

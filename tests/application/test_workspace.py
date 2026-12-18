@@ -86,7 +86,7 @@ def test_configuration_changed_before_batch_save(make_article, tmp_path):
     work.accept_analysis(work.request(), AnalysisResult((), 1, 1))
     before = work.inputs
     after = before.lists.with_membership("散步", Membership.DICTIONARY)
-    preferences.set_analysis(64, 3)
+    preferences.set_analysis(3)
     with pytest.raises(ValueError, match="分析设置已更新"):
         save_word_lists(work, preferences, before, after)
     assert work.stale_reason == StaleReason.SETTINGS

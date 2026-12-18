@@ -22,16 +22,13 @@ class StaleReason(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class AnalysisInputs:
-    """冻结一次推理的筛选条件、原始词表与每批句数。"""
+    """冻结影响分析结果的筛选条件与原始词表。"""
 
     config: AnalysisConfig = AnalysisConfig()
     lists: WordListSnapshot = WordListSnapshot()
-    batch_size: int = 32
 
     def __post_init__(self) -> None:
-        """在使用缓存或调度推理前校验批量和词表。"""
-        if type(self.batch_size) is not int or not 1 <= self.batch_size <= 2**53 - 1:
-            raise ValueError("每批处理句数必须是正整数")
+        """在使用缓存或调度推理前校验筛选条件和词表。"""
         if self.config.min_occurrences > 2**53 - 1:
             raise ValueError("最少出现次数超出可保存的范围")
         _ = self.lists.words
@@ -42,7 +39,7 @@ class AnalysisInputs:
             return StaleReason.UNREADABLE
         if self.lists.words != updated.lists.words:
             return StaleReason.WORD_LISTS
-        if self.config != updated.config or self.batch_size != updated.batch_size:
+        if self.config != updated.config:
             return StaleReason.SETTINGS
         return None
 

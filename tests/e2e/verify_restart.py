@@ -16,7 +16,6 @@ if __name__ == "__main__":
             raise AssertionError("重启后词表与升级前不一致")
         if preferences.log_level() != "INFO":
             raise AssertionError("保存分析设置影响了日志级别")
-        for name, expected in (("minimumOccurrences", 5), ("analysisBatch", 15)):
-            actual = ui.item(name).property("value")
-            if actual != expected:
-                raise AssertionError(f"{name}: {actual} != {expected}")
+        actual = ui.item("minimumOccurrences").property("value")
+        if actual != 5:
+            raise AssertionError(f"重启后的最少出现次数为 {actual}，预期为 5")

@@ -122,32 +122,6 @@ ColumnLayout {
                                 font.pixelSize: Theme.metaSize
                             }
                         }
-                        FieldLabel {
-                            Layout.topMargin: 12
-                            text: "每批处理句数"
-                        }
-                        RowLayout {
-                            NumberField {
-                                objectName: "analysisBatch"
-                                Layout.preferredWidth: 120
-                                to: Number.MAX_SAFE_INTEGER
-                                value: pane.settings.draft.batch ?? 32
-                                Accessible.name: "每批处理句数"
-                                onValueModified: pane.session.edit("batch", Math.round(value))
-                            }
-                            Label {
-                                text: "句"
-                                color: Theme.muted
-                                font.pixelSize: Theme.metaSize
-                            }
-                        }
-                        Label {
-                            text: "默认每批 32 句。拾言会根据可用内存自动调整并行任务数。"
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
-                            color: Theme.muted
-                            font.pixelSize: Theme.metaSize
-                        }
                     }
                 }
 

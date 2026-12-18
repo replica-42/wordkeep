@@ -16,10 +16,9 @@ WordListChanged，草稿保留到调用 reload() 重新加载。save_word_lists 
 >>> from tempfile import TemporaryDirectory
 >>> with TemporaryDirectory() as folder:
 ...     preferences = Preferences(Path(folder))
-...     preferences.set_analysis(batch_size=16, min_occurrences=3)
-...     inputs = preferences.inputs()
-...     inputs.batch_size, inputs.config.min_occurrences
-(16, 3)
+...     preferences.set_analysis(min_occurrences=3)
+...     preferences.inputs().config.min_occurrences
+3
 """
 
 from wordkeep.application.settings.inputs import sync_inputs

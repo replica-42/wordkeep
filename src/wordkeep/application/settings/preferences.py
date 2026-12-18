@@ -27,24 +27,18 @@ class Preferences:
         self.word_lists = WordListStore(self.profile / "wordlists")
 
     def inputs(self, lists: WordListSnapshot | None = None) -> AnalysisInputs:
-        """读取筛选参数和词表快照，默认每批 32 句、最少出现两次。"""
+        """读取筛选条件和词表快照，默认最少出现两次。"""
         values = read_config(self.config_path).get("analysis", {})
         return AnalysisInputs(
             config=_analysis_config(values.get("min_occurrences", 2)),
             lists=lists if lists is not None else self.word_lists.read(),
-            batch_size=values.get("batch_size", 32),
         )
 
-    def set_analysis(self, batch_size: int, min_occurrences: int) -> None:
-        """校验并写入界面可调整的两个参数。"""
-        AnalysisInputs(
-            config=_analysis_config(min_occurrences),
-            batch_size=batch_size,
-        )
+    def set_analysis(self, min_occurrences: int) -> None:
+        """校验并保存一个词进入统计所需的最少出现次数。"""
+        AnalysisInputs(config=_analysis_config(min_occurrences))
         update_config(
-            self.config_path,
-            "analysis",
-            {"batch_size": batch_size, "min_occurrences": min_occurrences},
+            self.config_path, "analysis", {"min_occurrences": min_occurrences}
         )
 
     def log_level(self) -> str:

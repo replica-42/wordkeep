@@ -27,7 +27,7 @@ def update_config(path: Path, section: str, changes: dict[str, object]) -> None:
     >>> with TemporaryDirectory() as folder:
     ...     path = Path(folder) / "config.json"
     ...     update_config(path, "analysis", {"min_occurrences": 3})
-    ...     update_config(path, "runtime", {"batch_size": 16})
+    ...     update_config(path, "runtime", {"log_level": "INFO"})
     ...     read_config(path)["analysis"]
     {'min_occurrences': 3}
     """
@@ -36,6 +36,7 @@ def update_config(path: Path, section: str, changes: dict[str, object]) -> None:
         target = config.setdefault(section, {})
         target.update(changes)
         if section == "analysis":
+            target.pop("batch_size", None)
             target.pop("dictionary_path", None)
             target.pop("stopwords_path", None)
         atomic_write(

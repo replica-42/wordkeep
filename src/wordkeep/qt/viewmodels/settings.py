@@ -87,9 +87,7 @@ class SettingsSession(QObject):
         try:
             if section == 0:
                 inputs = self.preferences.inputs()
-                self.saved = dict(
-                    batch=inputs.batch_size, minimum=inputs.config.min_occurrences
-                )
+                self.saved = dict(minimum=inputs.config.min_occurrences)
             elif section == 3:
                 self.saved = dict(level=self.preferences.log_level())
             elif section in (1, 2):
@@ -111,7 +109,7 @@ class SettingsSession(QObject):
         """记录单项输入，保存操作由用户单独发起。"""
         if self.prompt:
             return
-        if key in ("batch", "minimum"):
+        if key == "minimum":
             value = int(value)
         if key == "text" and self.editor:
             self.editor.text = str(value)
@@ -214,9 +212,7 @@ class SettingsSession(QObject):
                     return
                 self.cleanup = ""
             elif self.section == 0:
-                self.preferences.set_analysis(
-                    self.draft["batch"], self.draft["minimum"]
-                )
+                self.preferences.set_analysis(self.draft["minimum"])
                 self.api.refresh_inputs()
             elif self.section == 3:
                 level = self.draft["level"]

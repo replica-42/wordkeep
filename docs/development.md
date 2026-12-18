@@ -69,7 +69,7 @@ with TemporaryDirectory() as directory:
 | macOS | `~/Library/Application Support/Wordkeep` | `com.replica42.wordkeep` |
 | Windows | `%APPDATA%\Wordkeep` | `wordkeep-app.exe` |
 
-分析与日志设置保存在 `config.json`，个人词典和停用词分别位于 `wordlists/dict.txt` 和 `wordlists/stopwords.txt`。工作区恢复文件在 `workspace/`。
+最少出现次数与日志级别保存在 `config.json`。分词运行器负责分批，旧配置里的 `analysis.batch_size` 在下次保存分析设置时清除。个人词典和停用词分别位于 `wordlists/dict.txt` 和 `wordlists/stopwords.txt`。工作区恢复文件在 `workspace/`。
 
 ## 基础设施
 

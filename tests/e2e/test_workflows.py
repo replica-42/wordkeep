@@ -711,11 +711,9 @@ class Workflows(TestCase):
         with self.window() as ui:
             ui.click("openSettings")
             self.assertEqual(ui.item("minimumOccurrences").property("value"), 4)
-            self.assertEqual(ui.item("analysisBatch").property("value"), 16)
+            self.assertEqual(ui.work.settings.state["draft"], {"minimum": 4})
             ui.click("minimumOccurrences")
             ui.key("minimumOccurrences", Qt.Key_Up)
-            ui.click("analysisBatch")
-            ui.key("analysisBatch", Qt.Key_Down)
             ui.click("saveSettings")
             self.assertFalse(ui.item("saveSettings").isEnabled())
             ui.checkpoint("saved")

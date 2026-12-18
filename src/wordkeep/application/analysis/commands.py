@@ -55,7 +55,6 @@ class AnalysisCommands:
                 request.posts,
                 config=inputs.config,
                 word_lists=inputs.lists.words,
-                batch_size=inputs.batch_size,
                 cancelled=stop,
                 on_progress=report,
             ),

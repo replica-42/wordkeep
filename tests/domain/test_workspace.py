@@ -78,7 +78,6 @@ def test_reimport_resets_results_range_and_cache(work, records, tmp_path, result
     ("new", "reason"),
     [
         (None, StaleReason.UNREADABLE),
-        (AnalysisInputs(batch_size=64), StaleReason.SETTINGS),
         (
             AnalysisInputs(config=AnalysisConfig(min_occurrences=3)),
             StaleReason.SETTINGS,
