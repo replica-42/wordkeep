@@ -9,12 +9,13 @@ import numpy as np
 from numpy.typing import NDArray
 
 from wordkeep.engines.analysis.types import AnnotatedSentence, Entity, Token
-from wordkeep.infrastructure.models import ModelResources, load_model
+from wordkeep.infrastructure.models import (
+    MODEL_BATCH_SIZE,
+    WINDOW_SIZE,
+    ModelResources,
+    load_model,
+)
 
-# 编码窗口按子词计数，包含首尾两个特殊标记。标注窗口按合并后的词计数。
-WINDOW_SIZE = 512
-MODEL_BATCH_SIZE = 8
-TAG_WINDOW_SIZE = 4096
 Span = tuple[int, int]
 
 

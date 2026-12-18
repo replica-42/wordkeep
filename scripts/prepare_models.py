@@ -12,7 +12,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from wordkeep.infrastructure.models import MODEL_DIRECTORY, REQUIRED_RESOURCES
+from wordkeep.infrastructure.models import (
+    MODEL_BATCH_SIZE,
+    MODEL_DIRECTORY,
+    REQUIRED_RESOURCES,
+    TAG_WINDOW_SIZE,
+    WINDOW_SIZE,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "resources/model-manifest.json"
@@ -91,12 +97,6 @@ def prepare_sources(manifest: Path, home: Path, downloads: Path) -> None:
 
 def fingerprint() -> str:
     """根据平台、图尺寸、导出脚本、资源清单和锁定的导出环境生成缓存指纹。"""
-    from wordkeep.engines.analysis.hanlp import (
-        MODEL_BATCH_SIZE,
-        TAG_WINDOW_SIZE,
-        WINDOW_SIZE,
-    )
-
     options = (
         sys.platform,
         platform.machine(),

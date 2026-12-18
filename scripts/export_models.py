@@ -10,7 +10,7 @@ from pathlib import Path
 import torch
 from torch import Tensor, nn
 
-from wordkeep.engines.analysis.hanlp import (
+from wordkeep.infrastructure.models import (
     MODEL_BATCH_SIZE,
     TAG_WINDOW_SIZE,
     WINDOW_SIZE,
