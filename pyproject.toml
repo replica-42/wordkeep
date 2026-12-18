@@ -1,0 +1,91 @@
+[project]
+name = "wordkeep"
+version = "0.5.1"
+description = "Wordkeep desktop application for text analysis and word clouds"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "replica42", email = "replica42@outlook.com" }]
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "legacy-doc>=0.2.1",
+    "markdown-it-py>=4.4.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+    "tokenizers>=0.23.3",
+    "wordcloud>=1.9.6",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+desktop = ["PySide6-Essentials>=6.12.1"]
+dev = [
+    "mypy>=2.5.0",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
+packaging = [
+    "pyinstaller>=6.22.3",
+    "pyinstaller-hooks-contrib>=2026.11",
+]
+model-export = [
+    "executorch==1.6.0",
+    "hanlp==2.1.8",
+    "torch==2.15.0",
+    "transformers==5.27.1",
+]
+
+[tool.pytest.ini_options]
+addopts = ["--import-mode=importlib", "--doctest-modules"]
+testpaths = ["tests", "src/wordkeep"]
+norecursedirs = ["archive", "build", "dist", ".*", "wordkeep-backend", "wordkeep-qt"]
+markers = ["integration: 需要本地推理模型的集成测试"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 88
+include = ["*.py", "*.pyi"]
+extend-exclude = ["archive", "wordkeep-backend", "wordkeep-qt"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "D"]
+# D415 只识别英文句末标点。中文说明使用全角句号。
+ignore = ["D415"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D103"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["src"]
+exclude = ["^archive/"]
+
+[tool.uv]
+prerelease = "disallow"
+python-preference = "only-managed"
+default-groups = ["desktop", "dev"]
+
+[[tool.uv.index]]
+name = "tuna"
+url = "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple"
+default = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+executorch = { index = "pytorch-cpu" }

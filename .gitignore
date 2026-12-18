@@ -13,6 +13,8 @@ htmlcov/
 .env
 .env.*
 /wordkeep-backend/data/hanlp/
+/resources/hanlp/
+/archive/
 /doc/
 
 /release/
