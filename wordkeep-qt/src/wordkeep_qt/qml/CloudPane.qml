@@ -50,7 +50,7 @@ PaneSplit {
     }
 
     function exportCloud() {
-        if (cloud.exportable && !work.busy) {
+        if (work.canExport) {
             saveFile.selectedFile = api.pngDestination(false);
             saveFile.open();
         }
@@ -267,7 +267,7 @@ PaneSplit {
                 columns: pane.narrow ? 2 : 3
                 columnSpacing: columns === 3 ? 12 : 8
                 rowSpacing: 8
-                enabled: !pane.work.busy
+                enabled: pane.work.canLayout
 
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -508,7 +508,7 @@ PaneSplit {
             ActionButton {
                 objectName: "generateCloud"
                 primary: !pane.cloud.exportable
-                enabled: !pane.work.busy && pane.cloud.ready
+                enabled: pane.work.canGenerate
                 text: pane.generating ? "正在生成…" : pane.cloud.exportable ? "换个布局"
                     : pane.hasWords && pane.cloud.mask ? (pane.width > 510 ? "用我的 " + pane.work.numTerms + " 个词生成" : "用我的词生成")
                     : pane.cloud.hasOutput ? "重新生成" : "生成词云"
@@ -517,14 +517,14 @@ PaneSplit {
             ActionButton {
                 objectName: "exportCloud"
                 primary: pane.cloud.exportable
-                enabled: !pane.work.busy && pane.cloud.exportable
+                enabled: pane.work.canExport
                 text: "导出 PNG…"
                 onClicked: pane.exportCloud()
             }
             ActionButton {
                 objectName: "exportGlyphZip"
                 visible: pane.cloud.hasMaskGlyphs
-                enabled: !pane.work.busy && pane.cloud.exportable
+                enabled: pane.work.canExport
                 text: pane.width < 420 ? "按字 ZIP…" : "按字导出 ZIP…"
                 onClicked: {
                     zipFile.selectedFile = pane.studio.glyphZipDestination();

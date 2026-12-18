@@ -2,6 +2,7 @@
 
 from collections import OrderedDict
 from dataclasses import dataclass
+from enum import StrEnum
 
 from wordkeep_backend import AnalysisConfig, AnalysisResult, Post
 
@@ -26,18 +27,28 @@ class AnalysisInputs:
         return self.lists.words[1]
 
 
+class StaleReason(StrEnum):
+    UNREADABLE = "unreadable"
+    SOURCE = "source_changed"
+    PERIOD = "period_changed"
+    SETTINGS = "settings_changed"
+    WORD_LISTS = "word_lists_changed"
+
+
 class AnalysisSession:
     """Share immutable results, leaving the two views' selection and paging separate."""
 
     CACHE_SIZE = 8
 
     def __init__(self) -> None:
+        self.revision = 0
         self.inputs: AnalysisInputs | None = None
         self.display_inputs: AnalysisInputs | None = None
         self.period: AnalysisScope | None = None
         self._results: OrderedDict[tuple[Post, ...], AnalysisResult] = OrderedDict()
 
     def reset(self, inputs: AnalysisInputs | None = None) -> None:
+        self.revision += 1
         self.inputs = inputs
         self.period = None
         self.clear_cache()
@@ -56,14 +67,28 @@ class AnalysisSession:
     ) -> bool:
         return period is not None and result is not None and self.period == period
 
-    def stale_reason(self) -> str:
+    def stale_reason(self) -> StaleReason:
         before, after = self.display_inputs, self.inputs
         if not after:
-            return "分析设置或词表读取失败"
-        if not before or before == after:
-            if isinstance(self.period, int):
-                return "文章已变更"
-            return "分析时段已改变" if self.period else "分析设置已更新"
+            return StaleReason.UNREADABLE
+        if before and before.lists.words != after.lists.words:
+            return StaleReason.WORD_LISTS
+        if isinstance(self.period, int):
+            return StaleReason.SOURCE
+        return StaleReason.PERIOD if self.period else StaleReason.SETTINGS
+
+    def stale_message(self, reason: StaleReason | None) -> str:
+        if reason is None:
+            return ""
+        if reason != StaleReason.WORD_LISTS:
+            return {
+                StaleReason.UNREADABLE: "分析设置或词表读取失败",
+                StaleReason.SOURCE: "文章已变更",
+                StaleReason.PERIOD: "分析时段已改变",
+                StaleReason.SETTINGS: "分析设置已更新",
+            }[reason]
+        before, after = self.display_inputs, self.inputs
+        assert before and after
         changes = []
         for name, old, new in (
             ("停用词", before.stopwords, after.stopwords),
@@ -82,6 +107,7 @@ class AnalysisSession:
         result: AnalysisResult,
     ) -> str:
         """Record the displayed inputs and return feedback for this analysis only."""
+        self.revision += 1
         self.period = period
         self.display_inputs = self.inputs
         if previous is None:

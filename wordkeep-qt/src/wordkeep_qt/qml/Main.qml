@@ -10,8 +10,10 @@ ApplicationWindow {
     readonly property var articles: controller.articles
     readonly property var articleState: articles.state
     readonly property bool sheet: articleState.importing || articleState.editing
-    readonly property bool modalOpen: shareCard.opened || textMask.opened || wordPrompt.visible
-        || articlePrompt.visible || sheet || settingsPane.licenseOpen || promptPreview.visible
+    readonly property bool previewOpen: shareCard.opened || textMask.opened || promptPreview.visible
+    onPreviewOpenChanged: controller.setDialogOpen(previewOpen)
+    readonly property bool modalOpen: previewOpen || wordPrompt.visible
+        || articlePrompt.visible || sheet || settingsPane.licenseOpen
     property bool appendFiles: false
 
     function chooseFiles(append, folder) {
@@ -256,7 +258,7 @@ ApplicationWindow {
             id: settingsPane
             session: root.controller.settings
             readingFamily: root.controller.readingFamily
-            canAnalyze: root.work.canAnalyze && !root.controller.edits.state.pending.length
+            canAnalyze: root.work.canReanalyze
             onSaveAndAnalyze: root.controller.saveAndAnalyze()
         }
     }
@@ -291,7 +293,7 @@ ApplicationWindow {
     DropArea {
         id: fileDrop
         anchors.fill: parent
-        enabled: !root.work.settings && !root.work.busy && !root.modalOpen
+        enabled: root.work.canImport && !root.modalOpen
         property string actionText: ""
         onEntered: drag => {
             drag.accepted = drag.hasUrls;
@@ -352,7 +354,7 @@ ApplicationWindow {
 
     Shortcut {
         sequences: [StandardKey.Open]
-        enabled: !root.work.settings && !root.work.busy && !root.modalOpen
+        enabled: root.work.canImport && !root.modalOpen
         onActivated: root.chooseFiles(false, false)
     }
     Shortcut {
@@ -367,17 +369,17 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+Return"
-        enabled: root.work.canAnalyze && !root.work.settings && !root.modalOpen
+        enabled: root.work.canAnalyze && !root.modalOpen
         onActivated: root.controller.analyze()
     }
     Shortcut {
         sequence: "Ctrl+Shift+Return"
-        enabled: !root.work.busy && !root.work.settings && !root.modalOpen && root.controller.studio.cloud.ready
+        enabled: root.work.canGenerate && !root.modalOpen
         onActivated: root.controller.studio.generate()
     }
     Shortcut {
         sequence: "Ctrl+Shift+S"
-        enabled: !root.work.settings && !root.modalOpen && root.controller.studio.cloud.exportable
+        enabled: root.work.canExport && !root.modalOpen
         onActivated: cloud.exportCloud()
     }
     Shortcut {

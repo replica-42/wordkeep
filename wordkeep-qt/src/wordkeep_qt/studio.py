@@ -3,9 +3,10 @@
 import logging
 from collections.abc import Callable
 from dataclasses import replace
+from math import isfinite
 from pathlib import Path
 from threading import Event
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QImage
@@ -29,7 +30,11 @@ from wordkeep_backend.core.mask_preview import MaskCloudPreview
 
 from .cloud import CloudOptions, MaskImage
 from .exports import Images, destination, export_path, save_export
+from .operations import Operation, Reason
 from .tasks import Job, TaskRunner
+
+if TYPE_CHECKING:
+    from .api import WorkbenchAPI
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +57,12 @@ class CloudStudio(QObject):
         workspace: dict,
         remember: Callable,
         current_analysis: Callable[[], AnalysisResult | None],
+        api: WorkbenchAPI,
     ) -> None:
         super().__init__(jobs)
         self.jobs = jobs
+        self.api = api
+        self.layout_revision = 0
         self.images = images
         self.profile = profile
         self._workspace = workspace
@@ -127,9 +135,12 @@ class CloudStudio(QObject):
                 )
         return OutputStatus(False, "排版已更改，请重新生成词云。")
 
-    def _layout_changed(self) -> None:
+    def _layout_changed(self, *, recolor: bool = False) -> Operation | None:
+        self.layout_revision += 1
+        operation = self._recolor() if recolor else None
         self.jobs.clear_notice()
         self.cloudChanged.emit()
+        return operation
 
     @Property(dict, notify=cloudChanged)
     def cloud(self) -> dict:
@@ -281,11 +292,15 @@ class CloudStudio(QObject):
             return
         if result is not None:
             fonts, colormaps, mask_version, mask = result
+            old = self.options.remembered()
             self.options.load_resources(fonts, colormaps)
             self._sample_request = None
-            if mask is not None and mask_version == self._mask_version:
+            restoring = mask is not None and mask_version == self._mask_version
+            if restoring:
                 self.options.mask = mask
                 self.images.frames["mask"] = QImage.fromData(mask.data)
+            if restoring or self.options.remembered() != old:
+                self.layout_revision += 1
         else:
             self.jobs.report_error(f"无法读取系统字体，可选择字体文件。{error}")
         self.cloudChanged.emit()
@@ -306,23 +321,41 @@ class CloudStudio(QObject):
 
     @Slot(str, "QVariant")
     def setCloud(self, key: str, value: str | int | float) -> None:
-        if (
-            key in ("font", "colormap", "width", "height", "words", "scale")
-            and self.jobs.job is None
-        ):
+        self.api.set_layout(key, value)
+
+    def update_option(self, key: str, value: str | int | float) -> Operation:
+        try:
             if key in ("width", "height", "words"):
                 value = int(value)
+                if value <= 0:
+                    raise ValueError
             elif key == "scale":
                 value = float(value)
-            if getattr(self.options, key) == value:
-                return
-            setattr(self.options, key, value)
-            self._remember(cloud=self.options.remembered())
-            if key == "colormap":
-                self._recolor()
-            self._layout_changed()
+                if not isfinite(value) or value < 1:
+                    raise ValueError
+            elif key == "font":
+                if not isinstance(value, str) or not Path(value).is_file():
+                    raise ValueError
+                path = Path(value).absolute()
+                self.options.add_font(path.stem, path)
+                value = str(path)
+            elif key == "colormap":
+                if (
+                    value not in self.options.colormaps
+                    and value not in list_colormaps()
+                ):
+                    raise ValueError
+            else:
+                raise ValueError
+        except TypeError, ValueError, OverflowError:
+            return Operation.blocked(Reason.INVALID_ARGUMENT)
+        if getattr(self.options, key) == value:
+            return Operation()
+        setattr(self.options, key, value)
+        self._remember(cloud=self.options.remembered())
+        return self._layout_changed(recolor=key == "colormap") or Operation()
 
-    def _recolor(self) -> None:
+    def _recolor(self) -> Operation | None:
         output, spec = self.output, self.output_spec
         if not output or not output.layout or not spec or not self._current_analysis():
             return
@@ -336,12 +369,16 @@ class CloudStudio(QObject):
         ):
             return
 
-        def done(result: WordCloudResult) -> None:
+        revision = self.api.revision
+
+        def done(result: WordCloudResult) -> Reason | None:
+            if self.api.revision != revision:
+                return Reason.REVISION_CHANGED
             self.output_spec = (config, mask)
             self.set_output(result)
             self.jobs.notify("已换色 · 保留原布局")
 
-        self.jobs.start(
+        return self.jobs.start(
             "recolor",
             "正在保持布局换色…",
             lambda *_: recolor_wordcloud(
@@ -360,11 +397,7 @@ class CloudStudio(QObject):
     @Slot(QUrl)
     def chooseFont(self, url: QUrl) -> None:
         if url.isLocalFile():
-            path = Path(url.toLocalFile())
-            self.options.add_font(path.stem, path)
-            self.options.font = str(path)
-            self._remember(cloud=self.options.remembered())
-            self._layout_changed()
+            self.api.set_layout("font", url.toLocalFile())
 
     @Slot(QUrl)
     def chooseMask(self, url: QUrl) -> None:
@@ -530,29 +563,35 @@ class CloudStudio(QObject):
 
     @Slot()
     def generate(self) -> None:
+        # The same button becomes 换个布局 when the current cloud is ready.
+        self.api.generate_cloud(force=True)
+
+    def render(self) -> Operation:
         result = self._current_analysis()
-        if self.jobs.job or not result or not result.terms:
-            return
+        assert result and result.terms
         try:
             config = self.options.config()
         except ValueError as error:
             self.jobs.report_error(str(error))
-            return
+            return Operation.failed(str(error))
         mask = self.options.mask
         frequencies = result.frequencies
+        revision = self.api.revision
 
         def render(_: Event, _on_progress: AnalysisProgressCallback) -> WordCloudResult:
             return generate_wordcloud(
                 frequencies, config, mask=mask.data if mask else None
             )
 
-        def done(output: WordCloudResult) -> None:
+        def done(output: WordCloudResult) -> Reason | None:
+            if self.api.revision != revision:
+                return Reason.REVISION_CHANGED
             self.output_spec = (config, mask)
             self.source_count = result.post_count
             self.set_output(output)
             self.jobs.notify("词云已生成")
 
-        self.jobs.start("generate", "正在生成词云…", render, done)
+        return self.jobs.start("generate", "正在生成词云…", render, done)
 
     def set_output(
         self, output: WordCloudResult | None, *, keep_previous: bool = False
@@ -590,7 +629,7 @@ class CloudStudio(QObject):
         config, mask = spec
         if not mask or not mask.glyphs:
             return
-        path = export_path(url, ".zip")
+        path = export_path(Path(url.toLocalFile()), ".zip")
 
         def pack(_: Event, _progress: AnalysisProgressCallback) -> bytes:
             return export_glyph_zip(output.png, mask.glyphs, config.scale)

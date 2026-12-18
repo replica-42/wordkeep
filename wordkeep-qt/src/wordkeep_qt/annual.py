@@ -70,10 +70,12 @@ class Summary:
         index = int(key) if key.isdecimal() else -1
         if kind == "day":
             day = date.fromisoformat(key)
+            key = str(day)
             posts = self.days.get(day)
             period = AnalysisRange(day, day)
-            label = str(day)
+            label = key
         elif kind == "month" and 1 <= index <= 12:
+            key = str(index)
             posts = self.months[index - 1]
             last = monthrange(year, index)[1]
             period = AnalysisRange(date(year, index, 1), date(year, index, last))

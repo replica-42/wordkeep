@@ -27,8 +27,7 @@ def destination(filename: str) -> QUrl:
     return QUrl.fromLocalFile(str(Path(directory) / filename))
 
 
-def export_path(url: QUrl, suffix: str) -> Path:
-    path = Path(url.toLocalFile())
+def export_path(path: Path, suffix: str) -> Path:
     return path if path.suffix.lower() == suffix else path.with_name(path.name + suffix)
 
 

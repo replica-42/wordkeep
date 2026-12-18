@@ -7,6 +7,7 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from wordkeep_backend import Term
 
 from .article_files import Article, Batch, merge_articles, pasted, read_articles
+from .operations import Operation, Reason
 from .review import highlight
 from .tables import Page
 from .tasks import TaskRunner
@@ -21,6 +22,7 @@ class Articles(QObject):
     # The workbench invalidates results only after a complete change.
     committed = Signal(bool, bool)
     renamed = Signal()
+    importDecision = Signal(bool)
 
     def __init__(self, jobs: TaskRunner, confirm_edits: Callable) -> None:
         super().__init__(jobs)
@@ -81,18 +83,18 @@ class Articles(QObject):
         self.prompt = {}
         if accepted and proceed:
             proceed()
+        self.importDecision.emit(accepted)
         self.changed.emit()
 
-    def load(self, paths: list[Path], append: bool) -> None:
+    def load(self, paths: list[Path], append: bool) -> Operation:
         if self.blocked or self.busy:
-            return
+            return Operation.blocked(Reason.BUSY)
         self.append = append and bool(self.items)
         current = self.items if self.append else ()
 
-        def loaded(batch: Batch) -> None:
+        def loaded(batch: Batch) -> Reason | None:
             if not batch.rows and not batch.skipped:
-                self.jobs.report_error("没有找到 TXT、MD、DOC 或 DOCX 文章。")
-                return
+                raise ValueError("没有找到 TXT、MD、DOC 或 DOCX 文章。")
             self.batch = batch
             self.selected = {
                 i for i, row in enumerate(batch.rows) if row.article and not row.note
@@ -108,8 +110,9 @@ class Articles(QObject):
                 self.candidatesChanged.emit()
                 self.importChanged.emit()
                 self.changed.emit()
+            return Reason.IMPORT_REVIEW if self.batch else None
 
-        self.jobs.start(
+        return self.jobs.start(
             "articles",
             "正在扫描文件…",
             lambda cancel, progress: read_articles(paths, current, cancel, progress),
@@ -192,6 +195,10 @@ class Articles(QObject):
 
     @Slot()
     def cancel(self) -> None:
+        self._clear_form()
+        self.importDecision.emit(False)
+
+    def _clear_form(self) -> None:
         self.batch = self.original = None
         self.editing = False
         self.selected.clear()
@@ -216,6 +223,7 @@ class Articles(QObject):
         self._install(
             result, "，".join(changes) if self.append else "", reset=not self.append
         )
+        self.importDecision.emit(True)
 
     @Slot(bool, result="QVariantMap")
     def beginEdit(self, update: bool) -> dict:
@@ -250,7 +258,7 @@ class Articles(QObject):
                 self.opened = article
             self._filter()
             self.documentChanged.emit()
-            self.cancel()
+            self._clear_form()
             self.renamed.emit()
             self.jobs.report_error("")
             return
@@ -312,7 +320,7 @@ class Articles(QObject):
         self.close_reader()
         self._filter()
         self.documentChanged.emit()
-        self.cancel()
+        self._clear_form()
 
     def switch_to_blog(self, count: int) -> None:
         self.clear_undo()

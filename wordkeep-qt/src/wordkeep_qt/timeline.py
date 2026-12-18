@@ -20,13 +20,12 @@ class Timeline:
     def load(self, posts: tuple[BlogPost, ...]) -> None:
         self.posts = posts
         self.years = sorted({f"{p.day.year:04d}" for p in posts}, reverse=True)
-        self.show_all()
+        self.set_dates(*self.year_dates(None))
 
-    def show_all(self) -> None:
-        self.set_dates(str(self.posts[-1].day), str(self.posts[0].day))
-
-    def set_year(self, year: str) -> None:
-        self.set_dates(f"{year}-01-01", f"{year}-12-31")
+    def year_dates(self, year: int | None) -> tuple[str, str]:
+        if year is None:
+            return str(self.posts[-1].day), str(self.posts[0].day)
+        return f"{year:04d}-01-01", f"{year:04d}-12-31"
 
     def set_dates(self, start: str, end: str) -> None:
         self.start, self.end = start.strip(), end.strip()
@@ -41,10 +40,7 @@ class Timeline:
             self.period = AnalysisRange(first, last)
             self.visible = tuple(p for p in self.posts if first <= p.day <= last)
 
-    def toggle(self, selection: Selection) -> None:
-        if self.selection and selection.period == self.period:
-            self.set_year(f"{selection.period.start.year:04d}")
-            return
+    def select(self, selection: Selection) -> None:
         self.selection = selection
         self.period = selection.period
         self.start, self.end = str(self.period.start), str(self.period.end)

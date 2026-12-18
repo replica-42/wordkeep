@@ -87,7 +87,7 @@ ScrollView {
                 primary: panel.welcome
                 controlHeight: panel.welcome ? 38 : Theme.controlHeight
                 leftPadding: panel.welcome ? 16 : 10
-                enabled: !panel.work.busy
+                enabled: panel.work.canImport
                 onClicked: panel.work.articles ? appendMenu.open() : panel.chooseFiles(false, false)
                 ActionMenu {
                     id: appendMenu
@@ -105,7 +105,7 @@ ScrollView {
                 primary: panel.welcome
                 flat: !panel.welcome
                 text: panel.work.articles ? "替换全部…" : ""
-                enabled: !panel.work.busy
+                enabled: panel.work.canImport
                 Accessible.name: panel.work.articles ? "替换全部" : "更多输入方式"
                 icon.source: panel.work.articles ? "" : "../assets/arrow-down.svg"
                 onClicked: {
@@ -141,7 +141,7 @@ ScrollView {
                 objectName: "pasteArticle"
                 visible: panel.welcome
                 flat: true
-                enabled: !panel.work.busy
+                enabled: panel.work.canImport
                 text: "粘贴文字…"
                 onClicked: panel.pasteText()
             }
@@ -176,7 +176,7 @@ ScrollView {
             Layout.topMargin: 8
             compact: panel.compact
             readingFamily: panel.api.readingFamily
-            enabled: !panel.work.busy
+            enabled: panel.work.canImport
             onPreviewPrompt: panel.previewPrompt()
         }
     }

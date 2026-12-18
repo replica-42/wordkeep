@@ -100,9 +100,8 @@ class DetailModels:
         self.selected = result.terms[0].text if result and result.terms else ""
         self.filter()
 
-    def sort(self, column: int) -> None:
-        self.ascending = not self.ascending if self.column == column else column == 0
-        self.column = column
+    def set_sort(self, column: int, ascending: bool) -> None:
+        self.column, self.ascending = column, ascending
         self.filter()
 
     def filter(self) -> None:

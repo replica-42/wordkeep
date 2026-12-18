@@ -14,9 +14,10 @@ from wordkeep_backend.core.workspace import WorkspaceStore
 from .about import import_prompt
 from .analysis import AnalysisInputs, AnalysisScope, AnalysisSession
 from .annual import excerpt_choices, reading_family, render_card
-from .article_files import FORMATS
+from .api import Action, WorkbenchAPI
 from .articles import Articles
 from .exports import Images, destination, export_path, save_export
+from .operations import Operation, Reason, Status
 from .posts import BlogPost, read_posts
 from .review import Documents
 from .settings import Preferences, SettingsSession
@@ -69,16 +70,20 @@ class Workbench(QObject):
         self.jobs.finished.connect(self._maybe_annual)
         self.jobs.stopped.connect(self._complete_close)
 
+        self.api = WorkbenchAPI(self)
+        self.dialog_open = False
         self.in_settings = False
         self.filename = self.file_hint = self.document_path = ""
         self.timeline = Timeline()
         self.review = AnnualReview()
         self.analysis = AnalysisSession()
         self._edits = WordEdits(self)
+        self._edits.changed.connect(self.changed)
         self._articles = Articles(self.jobs, self._confirm_edits)
         self._articles.changed.connect(self.changed)
         self._articles.committed.connect(self._articles_committed)
         self._articles.renamed.connect(self._articles_renamed)
+        self._articles.importDecision.connect(self._import_decided)
         self._after_edits: Callable[[], None] | None = None
         self._edits_prompt: dict = {}
         self.detail_index, self.result_index = 1, 0
@@ -93,7 +98,8 @@ class Workbench(QObject):
             preferences.profile,
             self._workspace,
             self._remember,
-            self._current_analysis,
+            self.current_analysis,
+            self.api,
         )
         self._studio.stopped.connect(self._complete_close)
         self._studio.cloudChanged.connect(self.changed)
@@ -112,7 +118,7 @@ class Workbench(QObject):
     def _scope(self) -> AnalysisScope | None:
         return self.articles.version if self.articles.items else self.timeline.period
 
-    def _current_analysis(self) -> AnalysisResult | None:
+    def current_analysis(self) -> AnalysisResult | None:
         result = self.details.analysis
         return result if self.analysis.is_current(self._scope, result) else None
 
@@ -151,7 +157,7 @@ class Workbench(QObject):
             self.job
             or not inputs
             or not self._edits.pending
-            or not self._current_analysis()
+            or not self.current_analysis()
         ):
             return False
         try:
@@ -185,6 +191,19 @@ class Workbench(QObject):
         )
         self.changed.emit()
 
+    @property
+    def awaiting_word_edits(self) -> bool:
+        return self._after_edits is not None
+
+    def _import_decided(self, accepted: bool) -> None:
+        self.jobs.resolve_waiting(self.api.confirmation, cancelled=not accepted)
+
+    @Slot(bool)
+    def setDialogOpen(self, opened: bool) -> None:
+        if opened != self.dialog_open:
+            self.dialog_open = opened
+            self.changed.emit()
+
     @Slot(str)
     def resolveWordEdits(self, action: str) -> None:
         proceed = self._after_edits
@@ -208,6 +227,7 @@ class Workbench(QObject):
         else:
             self.closeCancelled.emit()
             self._maybe_annual()
+        self._import_decided(action in ("save", "discard"))
 
     @Property(str, constant=True)
     def readingFamily(self) -> str:
@@ -230,30 +250,32 @@ class Workbench(QObject):
 
     @Property(dict, notify=changed)
     def state(self) -> dict:
-        result = self.details.analysis
-        fresh = self._current_analysis() is not None
+        snapshot = self.api.snapshot()
         scope = self.timeline.state(self.review.year)
-        articles = self.articles.items
+        articles = snapshot.source == "articles"
         if articles:
-            scope.update(scopeCount=f"{len(articles):,}", scopeLabel="全部文章")
+            scope.update(scopeCount=f"{snapshot.scope_count:,}", scopeLabel="全部文章")
+        count = snapshot.term_count
         return dict(
             **self._task_state(),
             **scope,
-            articles=bool(articles),
-            single=len(articles) == 1,
-            analyzed=result is not None,
-            numTerms=f"{len(result.terms):,}" if result else "—",
-            hasTerms=bool(result and result.terms),
-            stale=result is not None and not fresh,
-            staleReason=self.analysis.stale_reason() if result and not fresh else "",
-            settings=self.in_settings,
+            articles=articles,
+            single=articles and snapshot.total_count == 1,
+            analyzed=count is not None,
+            numTerms=f"{count:,}" if count is not None else "—",
+            hasTerms=bool(count),
+            stale=snapshot.stale_reason is not None,
+            staleReason=self.analysis.stale_message(snapshot.stale_reason),
+            settings=snapshot.in_settings,
             editsPrompt=self._edits_prompt,
-            filename=self.filename,
+            filename=snapshot.filename,
             fileHint=self.file_hint,
-            canAnalyze=not self.job
-            and not self.jobs.closing
-            and not self.articles.blocked
-            and bool(articles or self.timeline.visible),
+            canAnalyze=snapshot.unavailable(Action.ANALYZE) is None,
+            canImport=snapshot.unavailable(Action.IMPORT) is None,
+            canGenerate=snapshot.unavailable(Action.GENERATE) is None,
+            canLayout=snapshot.unavailable(Action.LAYOUT) is None,
+            canExport=snapshot.exportable,
+            canReanalyze=snapshot.can_reanalyze_from_settings,
             detailIndex=self.detail_index,
             resultIndex=self.result_index,
         )
@@ -321,7 +343,7 @@ class Workbench(QObject):
 
     @Slot()
     def cancel(self) -> None:
-        self.jobs.cancel()
+        self.api.cancel()
 
     @Slot("QVariantList", result=bool)
     def dropPosts(self, urls: list[QUrl]) -> bool:
@@ -329,34 +351,12 @@ class Workbench(QObject):
 
     @Slot("QVariantList", bool, result=bool)
     def openFiles(self, urls: list[QUrl], append: bool) -> bool:
-        if (
-            self.job
-            or self.in_settings
-            or self.jobs.closing
-            or self._after_edits
-            or self.articles.blocked
-        ):
-            return False
-        if not urls or not all(url.isLocalFile() for url in urls):
+        if not all(url.isLocalFile() for url in urls):
             self.jobs.report_error("请选择本地文件或文件夹。")
             return False
         paths = [Path(url.toLocalFile()) for url in urls]
-        extensions = [p.suffix.lower() for p in paths if not p.is_dir()]
-        if any(ext in {".jsonl", ".ndjson"} for ext in extensions):
-            if len(paths) != 1:
-                self.jobs.report_error(
-                    "每次打开一份 JSONL 或 NDJSON，普通文章请单独导入。"
-                )
-                return False
-            self.openPosts(urls[0])
-        elif all(ext in FORMATS or ext == ".zip" for ext in extensions):
-            self.articles.load(paths, append)
-        else:
-            self.jobs.report_error(
-                "请选择带日期的记录（JSONL、NDJSON）或普通文章（TXT、MD、DOC、DOCX、ZIP）。"
-            )
-            return False
-        return True
+        result = self.api.import_files(paths, append=append)
+        return result.status not in (Status.BLOCKED, Status.FAILED)
 
     def _reset_document(self) -> None:
         self.closeReader()
@@ -397,7 +397,7 @@ class Workbench(QObject):
             self.review = AnnualReview()
             self.calendarChanged.emit()
             self.annualChanged.emit()
-            self._period_changed()
+            self.period_changed()
         else:
             self.analysis.clear_cache()
             self._edits.clear_selection()
@@ -415,18 +415,10 @@ class Workbench(QObject):
 
     @Slot(QUrl)
     def openPosts(self, url: QUrl) -> None:
-        if (
-            not url.isLocalFile()
-            or self.articles.blocked
-            or self.job
-            or self.in_settings
-            or self.jobs.closing
-            or self._after_edits
-        ):
-            return
-        path = Path(url.toLocalFile())
+        self.openFiles([url], False)
 
-        def loaded(data: tuple[tuple[BlogPost, ...], int]) -> None:
+    def load_records(self, path: Path) -> Operation:
+        def loaded(data: tuple[tuple[BlogPost, ...], int]) -> Reason | None:
             # Ask only after a successful read. Cancelling keeps the original document.
             def accept() -> None:
                 self._confirm_edits(
@@ -443,6 +435,7 @@ class Workbench(QObject):
                 )
             else:
                 accept()
+            return self.api.confirmation
 
         def install(posts: tuple[BlogPost, ...], size: int) -> None:
             self.document_path = str(path)
@@ -453,13 +446,13 @@ class Workbench(QObject):
             self.details.set_result(None, ())
             self._load_review_year(int(self.timeline.years[0]))
             self.detail_index = 1
-            self._period_changed()
+            self.period_changed()
             self.termPageChanged.emit()
             self.termChanged.emit()
             self.jobs.notify("文件已读取")
             self._maybe_annual()
 
-        self.jobs.start(
+        return self.jobs.start(
             "import",
             "正在读取记录…",
             lambda *_: (read_posts(path), path.stat().st_size),
@@ -468,27 +461,29 @@ class Workbench(QObject):
 
     @Slot(str, str)
     def setDates(self, start: str, end: str) -> None:
-        if (
-            not self.articles.items
-            and not self.job
-            and (start, end) != (self.timeline.start, self.timeline.end)
+        # DateField also sends incomplete dates while a user is typing.
+        if not self.job and not self.articles.items:
+            self.update_dates(start, end, keep_selection=True)
+
+    def update_dates(
+        self, start: str, end: str, *, keep_selection: bool = False
+    ) -> None:
+        timeline = self.timeline
+        if (start, end) == (timeline.start, timeline.end) and (
+            keep_selection or not timeline.selection
         ):
-            self.timeline.set_dates(start, end)
-            self._period_changed()
+            return
+        timeline.set_dates(start, end)
+        self.period_changed()
 
     @Slot(str)
     def setAnalysisYear(self, year: str) -> None:
-        if (
-            not self.job or self.jobs.job_kind == "annual"
-        ) and year in self.timeline.years:
-            self.timeline.set_year(year)
-            self._period_changed()
+        if year in self.timeline.years:
+            self.api.set_year(int(year))
 
     @Slot()
     def showAllYears(self) -> None:
-        if self.timeline.posts and not self.job:
-            self.timeline.show_all()
-            self._period_changed()
+        self.api.set_year(None)
 
     @Slot(str)
     def setReviewYear(self, year: str) -> None:
@@ -507,7 +502,7 @@ class Workbench(QObject):
         self.calendarChanged.emit()
         self.annualChanged.emit()
 
-    def _period_changed(self) -> None:
+    def period_changed(self) -> None:
         self.closeReader()
         self.details.posts.replace(self.timeline.visible)
         self.jobs.clear_notice()
@@ -516,18 +511,22 @@ class Workbench(QObject):
 
     @Slot()
     def clearSelection(self) -> None:
-        if self.timeline.selection:
-            self.setAnalysisYear(f"{self.timeline.selection.period.start.year:04d}")
+        self.api.clear_period()
 
     @Slot(str, str)
     def selectPeriod(self, kind: str, key: str) -> None:
-        if self.job and self.jobs.job_kind != "annual":
-            return
-        selection = self.review.summary.select_period(self.review.year, kind, key)
-        if selection:
-            self.detail_index = 1
-            self.timeline.toggle(selection)
-            self._period_changed()
+        selected = self.timeline.selection
+        target = f"hour:{key}" if kind == "hour" else key
+        if (
+            selected
+            and selected.period.start.year == self.review.year
+            and selected.key == target
+        ):
+            if self.api.unavailable(Action.PERIOD) is None:
+                self.detail_index = 1
+                self.api.clear_period()
+        else:
+            self.api.set_period(kind, key)
 
     @Slot(int)
     def setDetailTab(self, index: int) -> None:
@@ -567,9 +566,10 @@ class Workbench(QObject):
 
     @Slot(int)
     def sortTerms(self, column: int) -> None:
-        self.details.sort(column)
-        self.termPageChanged.emit()
-        self.termChanged.emit()
+        ascending = (
+            not self.details.ascending if self.details.column == column else column == 0
+        )
+        self.api.set_sort(column, ascending)
 
     @Slot(str)
     def selectTerm(self, text: str) -> None:
@@ -578,7 +578,7 @@ class Workbench(QObject):
 
     @Slot(str)
     def readTerm(self, word: str) -> None:
-        result = self._current_analysis()
+        result = self.current_analysis()
         if not result:
             return
         term = next((t for t in result.terms if t.text == word), None)
@@ -625,15 +625,8 @@ class Workbench(QObject):
 
     @Slot()
     def analyze(self) -> None:
-        entries = self.articles.items or self.timeline.visible
-        if (
-            entries
-            and not self.job
-            and not self.jobs.closing
-            and not self.articles.blocked
-        ):
-            self.closeReader()
-            self._analyze(entries, annual=False)
+        # A click on 重新分析 explicitly refreshes the displayed result.
+        self.api.analyze(force=self.current_analysis() is not None)
 
     def _maybe_annual(self) -> None:
         if (
@@ -649,7 +642,7 @@ class Workbench(QObject):
     @Slot()
     def analyzeYear(self) -> None:
         if self.review.posts and not self.job and not self.jobs.closing:
-            self._analyze(self.review.posts, annual=True)
+            self.run_analysis(self.review.posts, annual=True)
 
     def _read_inputs(
         self, lists: WordListSnapshot | None = None
@@ -668,12 +661,18 @@ class Workbench(QObject):
             self._reset_analysis_views()
         return inputs
 
-    def _analyze(self, posts: Documents, *, annual: bool) -> None:
+    def run_analysis(
+        self, posts: Documents, *, annual: bool, force: bool = False
+    ) -> Operation:
         inputs = self._read_inputs()
         if annual:
             self.review.attempted = True
         if inputs is None:
-            return
+            return Operation.failed(self.jobs.error)
+        if not annual:
+            if not force and self.current_analysis() is not None:
+                return Operation()
+            self.closeReader()
 
         entries = tuple(p.post for p in posts)
         period = self._scope
@@ -702,20 +701,17 @@ class Workbench(QObject):
                 else:
                     self.jobs.notify(f"分析完成 · {len(result.terms):,} 个词")
 
-        # The explicit 重新分析 action must still run the model.
-        if annual or self._current_analysis() is None:
+        if not force:
             cached = self.analysis.lookup(entries)
             if cached is not None:
                 self.jobs.error = ""
                 present(cached)
                 self.changed.emit()
-                return
+                return Operation()
 
-        def done(result: AnalysisResult) -> None:
-            if self.articles.items and (
-                period != self._scope or inputs != self.analysis.inputs
-            ):
-                return
+        def done(result: AnalysisResult) -> Reason | None:
+            if not annual and (period != self._scope or inputs != self.analysis.inputs):
+                return Reason.REVISION_CHANGED
             self.analysis.remember(entries, result)
             if (
                 not annual
@@ -725,7 +721,7 @@ class Workbench(QObject):
                 self._set_annual(result)
             present(result)
 
-        self.jobs.start(
+        return self.jobs.start(
             "annual" if annual else "analyze",
             "正在整理年度关键词…" if annual else "正在准备分词…",
             lambda cancelled, on_progress: self.backend.analyze(
@@ -808,10 +804,15 @@ class Workbench(QObject):
     def exportPng(self, url: QUrl, share: bool) -> bool:
         if not url.isLocalFile():
             return False
+        path = Path(url.toLocalFile())
+        result = self.save_png(path, share=True) if share else self.api.export_png(path)
+        return result.status == Status.SUCCEEDED
+
+    def save_png(self, path: Path, *, share: bool) -> Operation:
         data = self.images.frames.get("share") if share else self._studio.export_png
         if data is None:
-            return False
-        path = export_path(url, ".png")
+            return Operation.blocked(Reason.NO_OUTPUT)
+        path = export_path(path, ".png")
         try:
             save_export(path, data)
         except OSError as error:
@@ -821,9 +822,9 @@ class Workbench(QObject):
                 self.shareChanged.emit()
             else:
                 self.jobs.report_error(message)
-            return False
+            return Operation.failed(message)
         self.jobs.notify(f"已保存 · {path.name}")
-        return True
+        return Operation()
 
     @Slot(bool, result=QUrl)
     def pngDestination(self, share: bool) -> QUrl:
@@ -926,12 +927,7 @@ class Workbench(QObject):
 
     @property
     def awaiting_confirmation(self) -> bool:
-        return bool(
-            self._after_edits
-            or self.articles.prompt
-            or self.settings_session.prompt
-            or self.settings_session.pending is not None
-        )
+        return self.api.confirmation not in (None, Reason.IMPORT_REVIEW)
 
     @Slot(result=bool)
     def requestClose(self) -> bool:
@@ -949,7 +945,7 @@ class Workbench(QObject):
             return False
         self.jobs.closing = True
         if self.job is not None:
-            self.cancel()
+            self.jobs.cancel()
         self._studio.stop()
         return self.job is None and self._studio.idle
 
