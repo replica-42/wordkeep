@@ -1,0 +1,25 @@
+name: Prepare Wordkeep
+description: Install the locked desktop environment and verify the local inference model
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      with:
+        version: '0.13.8'
+    - name: Install desktop, tests and packaging tools
+      shell: bash
+      run: |
+        uv sync --locked --group packaging
+        uv pip install --no-deps --index-url https://download.pytorch.org/whl/cpu executorch==1.6.0
+    - name: Identify the model export
+      id: model
+      shell: bash
+      run: |
+        uv run --no-sync python -c 'from scripts.prepare_models import fingerprint; print("key=" + fingerprint())' >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v5
+      with:
+        path: resources/hanlp/executorch
+        key: hanlp-${{ runner.os }}-${{ runner.arch }}-${{ steps.model.outputs.key }}
+    - name: Verify or export the inference model
+      shell: bash
+      run: uv run --no-sync python scripts/prepare_models.py

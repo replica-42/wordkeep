@@ -697,9 +697,21 @@ class Workflows(TestCase):
             self.assertFalse(ui.work.state["settings"])
 
     def test_settings_survive_restart(self):
-        """新进程打开窗口后沿用已保存的分析设置。"""
+        """读取旧版配置与词表，修改分析设置后在新进程打开窗口。"""
+        profile = self.root / "profile"
+        (profile / "config.json").write_text(
+            '{"analysis":{"min_occurrences":4,"batch_size":16},'
+            '"runtime":{"log_level":"INFO"}}',
+            encoding="utf-8",
+        )
+        lists = profile / "wordlists"
+        lists.mkdir(exist_ok=True)
+        (lists / "dict.txt").write_text("拾言\n", encoding="utf-8")
+        (lists / "stopwords.txt").write_text("今天\n", encoding="utf-8")
         with self.window() as ui:
             ui.click("openSettings")
+            self.assertEqual(ui.item("minimumOccurrences").property("value"), 4)
+            self.assertEqual(ui.item("analysisBatch").property("value"), 16)
             ui.click("minimumOccurrences")
             ui.key("minimumOccurrences", Qt.Key_Up)
             ui.click("analysisBatch")

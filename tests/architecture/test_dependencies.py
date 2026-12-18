@@ -6,7 +6,8 @@ from graphlib import TopologicalSorter
 from importlib import import_module
 from pathlib import Path
 
-PACKAGE = Path(__file__).resolve().parents[2] / "src/wordkeep"
+ROOT = Path(__file__).resolve().parents[2]
+PACKAGE = ROOT / "src/wordkeep"
 
 
 # 整层可以使用的下层接口。引擎按各自所需资源单独授权。
@@ -47,17 +48,32 @@ PACKAGES = {
 
 def _project_imports(path: Path) -> Iterator[tuple[int, str]]:
     """检查绝对导入，按行号返回项目内的依赖。"""
+    relative = path.relative_to(ROOT)
+    desktop = path.is_relative_to(PACKAGE / "qt")
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            parts = node.value.replace("\\", "/").split("/")
+            assert {"archive", "wordkeep-backend", "wordkeep-qt"}.isdisjoint(parts), (
+                f"{relative}:{node.lineno} 依赖已退出的源码目录"
+            )
         if isinstance(node, ast.Import):
             names = [item.name for item in node.names]
         elif isinstance(node, ast.ImportFrom):
-            assert not node.level, (
-                f"{path.relative_to(PACKAGE)}:{node.lineno} 请使用绝对导入"
-            )
+            assert not node.level, f"{relative}:{node.lineno} 请使用绝对导入"
             names = [f"{node.module}.{item.name}" for item in node.names]
         else:
             continue
         for name in names:
+            module = name.partition(".")[0]
+            assert module not in {"archive", "wordkeep_backend", "wordkeep_qt"}, (
+                f"{relative}:{node.lineno} 引用旧包 {name}"
+            )
+            if not desktop:
+                assert module not in {"PySide6", "shiboken6"}, (
+                    f"{relative}:{node.lineno} Qt 依赖应放在桌面层"
+                )
+            if path.is_relative_to(PACKAGE):
+                assert module != "scripts", f"{relative}:{node.lineno} 引用开发脚本"
             if name == "wordkeep" or name.startswith("wordkeep."):
                 yield node.lineno, name.removeprefix("wordkeep.")
 
@@ -129,3 +145,30 @@ def test_dependencies_use_public_interfaces_and_follow_boundaries():
     assert not violations, "\n".join(violations)
     # 即使扩展了允许的依赖方向，实际引用关系仍须保持无环。
     dependencies.prepare()
+
+
+def test_entrypoint_and_packaging_only_use_public_runtime_interfaces():
+    """桌面入口只调用启动函数，导出与打包脚本通过公开接口获取资源。"""
+    assert not list(_project_imports(PACKAGE / "__init__.py"))
+    assert [name for _, name in _project_imports(PACKAGE / "__main__.py")] == [
+        "qt.bootstrap.main"
+    ]
+    scripts = ROOT / "scripts"
+    public = import_module("wordkeep.infrastructure.models").__all__
+    allowed = {f"infrastructure.models.{name}" for name in public}
+    for path in (
+        scripts / "prepare_models.py",
+        scripts / "export_models.py",
+        *sorted((scripts / "bundle").glob("*.py")),
+        ROOT / "packaging/wordkeep.spec",
+    ):
+        for line, name in _project_imports(path):
+            assert name in allowed, f"{path}:{line} 引用未开放的实现 {name}"
+
+
+def test_workflows_use_the_root_project():
+    """检查部署配置中的目录，发行物文件名沿用原有前缀。"""
+    for path in [ROOT / ".pre-commit-config.yaml", *(ROOT / ".github").rglob("*.yml")]:
+        content = path.read_text(encoding="utf-8")
+        for legacy in ("wordkeep-backend", "wordkeep-qt/", "archive/"):
+            assert legacy not in content, path
