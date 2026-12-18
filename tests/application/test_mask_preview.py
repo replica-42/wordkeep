@@ -7,9 +7,18 @@ import numpy as np
 from PIL import Image
 
 from wordkeep.application import mask_preview
+from wordkeep.application.layout_cache import MaskLayoutCache
 from wordkeep.engines.cloud import generate_text_mask
 from wordkeep.engines.cloud.images import decode_mask
-from wordkeep.infrastructure.layout_cache import MaskLayoutCache
+
+
+def test_preview_cache_is_local_to_the_workbench():
+    first, second = MaskLayoutCache(), MaskLayoutCache()
+    build = Mock(side_effect=[None, object()])
+    assert first.get_or_create(b"mask", None, (), build) is None
+    assert first.get_or_create(b"mask", None, (), build) is None
+    assert second.get_or_create(b"mask", None, (), build) is not None
+    assert build.call_count == 2
 
 
 def test_mask_sample_recolors_one_bounded_layout(font_path, monkeypatch):

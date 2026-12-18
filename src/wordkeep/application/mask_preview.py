@@ -5,8 +5,9 @@ from pathlib import Path
 from types import MappingProxyType
 
 from wordkeep.engines.cloud import WordCloudLayout, layout_mask, recolor_wordcloud
-from wordkeep.infrastructure.fonts import SystemFont, covering_font
-from wordkeep.infrastructure.layout_cache import MaskLayoutCache
+from wordkeep.infrastructure.system import SystemFont, covering_font
+
+from .layout_cache import MaskLayoutCache
 
 PREVIEW_MAX_SIDE = 768
 PREVIEW_MAX_WORDS = 864

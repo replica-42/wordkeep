@@ -5,8 +5,7 @@ from pathlib import Path
 from threading import Lock
 
 from wordkeep.engines.cloud import WordCloudLayout
-
-from .fonts import SystemFont
+from wordkeep.infrastructure.system import SystemFont
 
 
 class MaskLayoutCache:
