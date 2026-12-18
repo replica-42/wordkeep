@@ -31,15 +31,34 @@ uv run --no-sync python scripts/prepare_models.py
 uv run --no-sync python -m pytest -q
 ```
 
+[AnalysisRunner](src/wordkeep/engines/analysis/runner.py) 按句分批，负责并发、进度、取消和失败重试。使用 `AnalysisRunner(HanLPAnnotator)` 即可按需加载本地模型。两个入口都从 [wordkeep.engines.analysis](src/wordkeep/engines/analysis/__init__.py) 导入。
+
 仅运行无需真实模型的测试可用 `uv run --no-sync python -m pytest -m "not integration"`。
 
 ### 工作区与用户数据
 
-[工作区](src/wordkeep/domain/workspace.py)统一维护原文、分析时段、回顾年份、词表草稿、分析结果和成图。[本地导入](src/wordkeep/infrastructure/imports/)先解析文件，调用方确认后再替换或追加。传给分词引擎的每篇原文只包含标识和正文。
+[工作区](src/wordkeep/domain/workspace.py)统一维护原文、分析时段、回顾年份、词表草稿、分析结果和成图。[应用层](src/wordkeep/application/imports.py)将[本地文件](src/wordkeep/infrastructure/imports/)解析得到的字段组装成有序记录或文章清单，调用方确认后再替换或追加。传给分词引擎的每篇原文只包含标识和正文。
 
-通过 [`open_workspace(preferences)`](src/wordkeep/application/workspace.py) 恢复排版和分析设置。[Preferences](src/wordkeep/infrastructure/preferences.py) 默认使用桌面版用户目录。开发和测试时可传入临时目录，隔离 `config.json`、`wordlists/` 和 `workspace/`。完整调用示例见[跨年记录与词表重算测试](tests/infrastructure/runtime/test_workspace.py)。
+通过 [`open_workspace(preferences)`](src/wordkeep/application/workspace.py) 恢复排版和分析设置。[Preferences](src/wordkeep/application/preferences.py) 默认使用桌面版用户目录。开发和测试时可传入临时目录，隔离 `config.json`、`wordlists/` 和 `workspace/`。完整调用示例见[跨年记录与词表重算测试](tests/application/test_analysis_flow.py)。
+
+工作区独享最近八组分析结果，蒙版预览的布局缓存由应用层单独管理。
+
+### 基础设施
+
+[基础设施](src/wordkeep/infrastructure/__init__.py)按对外能力分包。调用方从子包的公开入口导入，例如 `from wordkeep.infrastructure.imports import read_image`。各包的 `__init__.py` 说明输入、输出和使用方式。
+
+| 子包 | 职责 |
+| --- | --- |
+| [imports](src/wordkeep/infrastructure/imports/__init__.py) | 解析用户选择的带日期记录、普通文章、压缩包和图片 |
+| [storage](src/wordkeep/infrastructure/storage/__init__.py) | 读写配置、词表、工作区分区和字体目录缓存，提供文件锁和原子写入 |
+| [system](src/wordkeep/infrastructure/system/__init__.py) | 定位用户目录、发现和匹配系统字体、查询可用内存 |
+| [models](src/wordkeep/infrastructure/models/__init__.py) | 定位模型文件、校验资源清单、加载推理图和分词器 |
+
+例如，`system` 扫描字体并查询目录修改时间，`storage` 据此判断字体缓存是否需要刷新。
 
 ### 代码说明与测试
+
+[分层检查](tests/architecture/test_dependencies.py)覆盖直接导入、相对导入和延迟导入，检查跨包调用是否使用公开入口。基础设施只引用本层模块、标准库和第三方库。
 
 使用中文编写文档字符串和注释。文档字符串遵循 PEP 257，首句概括用途，按需补充参数约束、返回值、异常及调用示例。注释重点解释实现原因，例如区间的计量单位、重试时如何保留已完成的批次。Ruff 按 Google 风格检查文档字符串，保留中文句末标点。
 
