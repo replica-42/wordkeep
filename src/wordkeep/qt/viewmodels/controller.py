@@ -1,0 +1,432 @@
+"""连接工作台命令、窗口状态、各视图与退出流程。"""
+
+from datetime import date
+from pathlib import Path
+from sys import platform
+from typing import Any
+
+from PySide6.QtCore import Property, QObject, QSettings, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QGuiApplication
+
+from wordkeep.application import (
+    Action,
+    Interaction,
+    Preferences,
+    Reason,
+    Status,
+    WorkbenchAPI,
+)
+from wordkeep.domain.sources import select_period
+from wordkeep.engines.analysis import AnalysisRunner
+from wordkeep.qt.adapters import (
+    Dispatcher,
+    Images,
+    import_prompt,
+    reading_family,
+)
+from wordkeep.qt.viewmodels.presentation import STALE, scope_state, task_state
+from wordkeep.qt.viewmodels.reading import Reading
+from wordkeep.qt.viewmodels.settings import SettingsSession
+from wordkeep.qt.viewmodels.share import ShareCard
+from wordkeep.qt.viewmodels.studio import CloudStudio
+
+
+class Workbench(Reading):
+    """连接单个工作台和主窗口，持有各功能区视图。"""
+
+    changed = Signal()
+    resetSplits = Signal()
+    closeReady = Signal()
+    closeCancelled = Signal()
+
+    def __init__(
+        self,
+        preferences: Preferences,
+        *,
+        can_uninstall: bool = False,
+        runner: AnalysisRunner | None = None,
+    ) -> None:
+        """使用指定用户目录创建工作台，任务回调统一投递到当前线程。"""
+        dispatcher = Dispatcher()
+        super().__init__(
+            WorkbenchAPI(preferences, dispatch=dispatcher.post, runner=runner)
+        )
+        dispatcher.setParent(self)
+        self._geometry = QSettings(
+            str(preferences.profile / "settings.ini"), QSettings.Format.IniFormat
+        )
+        self._reading_family = reading_family()
+        self._last = self.api.snapshot()
+        self._review = self.api.workspace.review_result
+        self._dates: tuple[str, str] | None = None
+        self.detail_index = 1
+        self.result_index = 0
+        self._error = self._notice = ""
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._clear_notice)
+        self._in_settings = False
+        self._dialog = False
+        self._closing = False
+        self.images = Images()
+        self._studio = CloudStudio(self.api, self.images, dispatcher)
+        self._studio.failed.connect(self._report)
+        self._studio.applying.connect(self._applying)
+        self.settings_session = SettingsSession(
+            self.api, self, can_uninstall=can_uninstall
+        )
+        session = self.settings_session
+        session.changed.connect(self._sync_interaction)
+        session.closed.connect(self._leave_settings)
+        session.layoutReset.connect(self.resetSplits)
+        session.cacheCleared.connect(self._studio.clear_cache)
+        session.quitRequested.connect(self._quit_after_settings)
+        session.closeCancelled.connect(self.closeCancelled)
+        self._card = ShareCard(self.api, self.images)
+        self._card.saved.connect(self._notify)
+        self._studio.saved.connect(self._notify)
+        self._unsubscribe = self.api.changed.connect(self._refresh)
+
+    def _refresh(self) -> None:
+        """按版本刷新相关视图。进度通知不翻页、不发起新的业务操作。"""
+        before = self._last
+        after = self.api.snapshot()
+        self._last = after
+        source = before.revision.source != after.revision.source
+        period = source or before.period != after.period
+        analysis = period or before.revision.analysis != after.revision.analysis
+        year = source or before.review_year != after.review_year
+        w = self.api.workspace
+        if source:
+            self.result_index = 0
+        if period:
+            self._dates = None
+            self.details.posts.replace(w.timeline.visible if w.timeline else ())
+            self.postPageChanged.emit()
+        if analysis:
+            self.closeReader()
+            self.details.reset()
+            self.detail_index = 0 if after.term_count is not None else 1
+            self.termPageChanged.emit()
+            self.termChanged.emit()
+        if year or self._review is not w.review_result:
+            self._review = w.review_result
+            self.refresh_annual(year)
+            self._card.clear()
+        self._articles.refresh(source)
+        self._studio.refresh()
+        if after.task or analysis or after.error:
+            self._notice = ""
+        self.changed.emit()
+
+    def _report(self, message: str) -> None:
+        self._error = message
+        self.changed.emit()
+
+    def _notify(self, message: str) -> None:
+        self._notice = message
+        self._timer.start(3000)
+        self.changed.emit()
+
+    def _clear_notice(self) -> None:
+        self._notice = ""
+        self.changed.emit()
+
+    @Property(QObject, constant=True)
+    def settings(self) -> SettingsSession:
+        """返回本窗口共用的设置会话。"""
+        return self.settings_session
+
+    @Property(QObject, constant=True)
+    def studio(self) -> CloudStudio:
+        """返回词云预览与排版控件的绑定对象。"""
+        return self._studio
+
+    @Slot()
+    def load_resources(self) -> None:
+        """在主窗口就绪后异步加载字体和调色盘。"""
+        self._studio.load_resources()
+
+    @Property(str, constant=True)
+    def readingFamily(self) -> str:
+        """返回当前系统可用的阅读字体。"""
+        return self._reading_family
+
+    @Property(bool, constant=True)
+    def macDesktop(self) -> bool:
+        """是否使用 macOS 的窗口行为。"""
+        return platform == "darwin"
+
+    @Property(str, notify=changed)
+    def windowTitle(self) -> str:
+        """根据当前文档和设置页生成窗口标题。"""
+        if platform != "darwin":
+            return "拾言 · Wordkeep"
+        context = "设置" if self._in_settings else self.api.snapshot().filename
+        return f"{context} — 拾言 Wordkeep" if context else "拾言 Wordkeep"
+
+    @property
+    def represented_file(self) -> str:
+        """返回 macOS 标题栏关联的来源文件路径。"""
+        w = self.api.workspace
+        if self._in_settings:
+            return ""
+        if w.records_path:
+            return str(w.records_path)
+        if len(w.articles) == 1:
+            return str(w.articles[0].source[0])
+        return ""
+
+    @Property(dict, notify=changed)
+    def state(self) -> dict[str, Any]:
+        """合并业务快照与当前页签、输入草稿和提示。"""
+        snapshot = self.api.snapshot()
+        scope = scope_state(self.api.workspace.timeline, self._dates)
+        articles = snapshot.source == "articles"
+        if articles:
+            scope.update(scopeCount=f"{snapshot.scope_count:,}", scopeLabel="全部文章")
+        count = snapshot.term_count
+        return dict(
+            **task_state(snapshot, self._notice, self._error),
+            **scope,
+            articles=articles,
+            single=articles and snapshot.total_count == 1,
+            analyzed=count is not None,
+            numTerms=f"{count:,}" if count is not None else "—",
+            hasTerms=bool(count),
+            stale=snapshot.stale_reason is not None,
+            staleReason=STALE[snapshot.stale_reason] if snapshot.stale_reason else "",
+            settings=snapshot.in_settings,
+            filename=snapshot.filename,
+            fileHint=self.represented_file or snapshot.filename,
+            canAnalyze=not self._dates and snapshot.unavailable(Action.ANALYZE) is None,
+            canImport=snapshot.unavailable(Action.IMPORT) is None,
+            canGenerate=not self._dates
+            and snapshot.unavailable(Action.GENERATE) is None,
+            canLayout=snapshot.unavailable(Action.LAYOUT) is None,
+            canExport=not self._dates and snapshot.exportable,
+            detailIndex=self.detail_index,
+            resultIndex=self.result_index,
+        )
+
+    @Slot()
+    def dismissError(self) -> None:
+        """关闭当前界面或工作台错误。"""
+        self._error = ""
+        self.api.dismiss_error()
+        self.changed.emit()
+
+    @Slot()
+    def cancel(self) -> None:
+        """请求取消当前可中断的任务。"""
+        self.api.cancel()
+
+    @Slot("QVariantList", result=bool)
+    def dropPosts(self, urls: list[QUrl]) -> bool:
+        """导入拖入的文件，文章模式下默认追加。"""
+        return self.openFiles(urls, bool(self._articles.items))
+
+    @Slot("QVariantList", bool, result=bool)
+    def openFiles(self, urls: list[QUrl], append: bool) -> bool:
+        """将本地文件和文件夹交给工作台，返回导入请求是否已受理。"""
+        if not all(url.isLocalFile() for url in urls):
+            self._report("请选择本地文件或文件夹。")
+            return False
+        paths = [Path(url.toLocalFile()) for url in urls]
+        result = self.api.import_files(paths, append=append)
+        return result.status not in (Status.BLOCKED, Status.FAILED)
+
+    @Slot(str, str)
+    def setDates(self, start: str, end: str) -> None:
+        """保留尚未填完的日期，合法的日期范围才提交工作台。"""
+        try:
+            left, right = date.fromisoformat(start), date.fromisoformat(end)
+            if left > right:
+                raise ValueError
+        except ValueError:
+            self._dates = (start, end)
+            self.changed.emit()
+            return
+        self.api.set_dates(left, right)
+        self._finish_dates()
+
+    def _finish_dates(self) -> None:
+        # 重新选回原来的时段时工作区版本保持不变，仍需结束界面的日期草稿。
+        if self._dates is not None:
+            self._dates = None
+            self.changed.emit()
+
+    @Slot(str)
+    def setAnalysisYear(self, year: str) -> None:
+        """选择左侧分析年份。"""
+        self.api.set_year(int(year))
+        self._finish_dates()
+
+    @Slot()
+    def showAllYears(self) -> None:
+        """恢复整份记录的日期范围。"""
+        self.api.set_year(None)
+        self._finish_dates()
+
+    @Slot(str)
+    def setReviewYear(self, year: str) -> None:
+        """切换年度回顾并请求该年关键词。"""
+        if self.api.set_review_year(int(year)).status == Status.SUCCEEDED:
+            self.analyzeYear()
+
+    @Slot()
+    def clearSelection(self) -> None:
+        """清除图表选择并回到回顾年份的全年。"""
+        self.api.clear_period()
+        self._finish_dates()
+
+    @Slot(str, str)
+    def selectPeriod(self, kind: str, key: str) -> None:
+        """选中图表时段，再次点击同一时段回到全年。"""
+        timeline = self.api.workspace.timeline
+        if not timeline:
+            return
+        if timeline.selection == select_period(timeline.review.year, kind, key):
+            self.clearSelection()
+        else:
+            self.api.set_period(kind, key)
+            self._finish_dates()
+
+    @Slot(int)
+    def setDetailTab(self, index: int) -> None:
+        """切换词频与原文页签。"""
+        self.detail_index = index
+        self.changed.emit()
+
+    @Slot(int)
+    def setResultTab(self, index: int) -> None:
+        """切换右侧视图，首次进入回顾时请求关键词。"""
+        if self.result_index == index or (index and not self.api.workspace.timeline):
+            return
+        self.closeReader()
+        self.result_index = index
+        self.changed.emit()
+        if index == 1:
+            self.analyzeYear()
+
+    @Slot()
+    def analyze(self) -> None:
+        """分析当前范围，已有结果时主动重算。"""
+        if not self._dates:
+            self.api.analyze(force=self.api.workspace.current_analysis is not None)
+
+    @Slot()
+    def analyzeYear(self) -> None:
+        """请求当前回顾年份的关键词。"""
+        self.api.analyze_year()
+
+    @Slot(result="QVariantMap")
+    def importPrompt(self) -> dict[str, str]:
+        """返回同一份整理指令的纯文本与预览内容。"""
+        try:
+            return import_prompt()
+        except OSError, ValueError:
+            self._report(
+                "无法读取整理指令，请从使用指南打开「用 AI 整理拾言词云素材」。"
+            )
+            return {}
+
+    @Slot(str)
+    def copy(self, text: str) -> None:
+        """将用户选择的内容复制到系统剪贴板。"""
+        QGuiApplication.clipboard().setText(text)
+
+    @Property(QObject, constant=True)
+    def card(self) -> ShareCard:
+        """返回与当前年度回顾关联的分享卡。"""
+        return self._card
+
+    @Slot()
+    def openShare(self) -> None:
+        """按当前阅读中的关键词准备分享卡。"""
+        self._card.prepare(self.keyword)
+
+    @Slot(bool)
+    def setDialogOpen(self, opened: bool) -> None:
+        """通知工作台当前是否有模态预览。"""
+        self._dialog = opened
+        self._sync_interaction()
+
+    def _applying(self, applying: bool) -> None:
+        self._sync_interaction(applying)
+
+    def _sync_interaction(self, applying: bool = False) -> None:
+        self.api.set_interaction(
+            Interaction(
+                self._in_settings,
+                self._dialog and not applying,
+                self.settings_session.confirming,
+            )
+        )
+
+    @Slot(int)
+    def openSettings(self, section: int) -> None:
+        """打开指定的设置分区。"""
+        if self.api.unavailable(Action.IMPORT):
+            return
+        self._in_settings = True
+        self._sync_interaction()
+        self.settings_session.open(section)
+
+    def _leave_settings(self) -> None:
+        self._in_settings = False
+        self._sync_interaction()
+
+    @Slot(result="QVariantMap")
+    def loadGeometry(self) -> dict[str, object]:
+        """从用户目录读取窗口尺寸。"""
+        return dict(
+            width=self._geometry.value("quick/width", 1440, int),
+            height=self._geometry.value("quick/height", 1000, int),
+        )
+
+    @Slot(int, int)
+    def saveGeometry(self, width: int, height: int) -> None:
+        """退出时保存窗口宽高。"""
+        self._geometry.setValue("quick/width", width)
+        self._geometry.setValue("quick/height", height)
+        self._geometry.sync()
+
+    @property
+    def awaiting_confirmation(self) -> bool:
+        """是否有需要先处理的关闭或替换确认。"""
+        return self.api.confirmation not in (None, Reason.IMPORT_REVIEW)
+
+    @Slot(result=bool)
+    def requestClose(self) -> bool:
+        """处理待保存设置与任务取消，返回窗口能否立即关闭。"""
+        if self._closing:
+            return self.api.snapshot().task is None
+        if self.awaiting_confirmation:
+            return False
+        if self._in_settings and self.settings_session.dirty:
+            self.settings_session.navigate(-2)
+            return False
+        if self.api.confirmation == Reason.IMPORT_REVIEW:
+            self.api.cancel_import()
+        op = self.api.request_close()
+        self._closing = op.status != Status.BLOCKED
+        if op.status == Status.RUNNING:
+
+            def done() -> None:
+                if op.done:
+                    QTimer.singleShot(0, self, self.closeReady.emit)
+
+            op.changed.connect(done)
+        return op.status == Status.SUCCEEDED
+
+    def _quit_after_settings(self) -> None:
+        if self.requestClose():
+            self.closeReady.emit()
+
+    def shutdown(self) -> None:
+        """断开订阅并释放后台预览与工作台。"""
+        self._unsubscribe()
+        self._timer.stop()
+        self._studio.previews.shutdown()
+        self.api.shutdown()

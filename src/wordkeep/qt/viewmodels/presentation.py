@@ -1,0 +1,118 @@
+"""将工作台时段、状态和进度转换为界面文案。"""
+
+from typing import Any
+
+from wordkeep.application import Snapshot, Status
+from wordkeep.domain.analysis import StaleReason
+from wordkeep.domain.sources import Selection, Timeline
+
+STALE = {
+    StaleReason.WORD_LISTS: "词表已更新",
+    StaleReason.PERIOD: "分析范围已更改",
+    StaleReason.SETTINGS: "分析设置已更改",
+    StaleReason.UNREADABLE: "无法读取分析设置或词表",
+}
+TASKS = {
+    "analyze": "正在准备分词…",
+    "annual": "正在整理年度关键词…",
+    "import": "正在读取记录…",
+    "articles": "正在读取文章…",
+    "recolor": "正在保持布局换色…",
+    "generate": "正在生成词云…",
+    "export": "正在按字导出…",
+}
+
+
+def task_state(snapshot: Snapshot, notice: str, error: str) -> dict[str, Any]:
+    """为运行、取消、失败及空闲状态生成状态栏内容。"""
+    task = snapshot.task
+    running = task if task and task.status != Status.WAITING else None
+    kind = running.kind if running else ""
+    error = error or snapshot.error
+    mode, text = "idle", ""
+    if snapshot.closing or (running and running.status == Status.CANCELLING):
+        mode, text = "cancelling", "正在取消…"
+    elif running:
+        mode, text = "running", TASKS.get(kind, "正在处理…")
+        if running.total:
+            title = "正在读取文件" if kind == "articles" else "正在分词"
+            text = f"{title} {running.completed:,} / {running.total:,}…"
+    elif error:
+        mode = "error"
+    elif notice:
+        mode, text = "notice", notice
+    elif snapshot.stale_reason:
+        mode, text = "stale", "请重新分析"
+    return dict(
+        busy=bool(running or snapshot.closing),
+        job=kind,
+        analysisProgress=running.progress
+        if running and running.progress is not None
+        else -1.0,
+        status=text,
+        statusKind=mode,
+        error=error,
+        cancellable=bool(running and running.cancellable),
+    )
+
+
+def selection_label(selection: Selection) -> tuple[str, str]:
+    """返回图表高亮键和时段标题。
+
+    >>> from wordkeep.domain.sources import select_period
+    >>> selection_label(select_period(2026, "hour", "0"))
+    ('hour:0', '2026 年 00:00–01:00')
+    """
+    period = selection.period
+    day = period.start
+    if selection.kind == "month":
+        return str(day.month), f"{day.year} 年 {day.month} 月"
+    if period.hour is not None:
+        hour = period.hour
+        return f"hour:{hour}", f"{day.year} 年 {hour:02d}:00–{hour + 1:02d}:00"
+    return str(day), str(day)
+
+
+def scope_state(
+    timeline: Timeline | None, draft: tuple[str, str] | None
+) -> dict[str, Any]:
+    """根据时间线和未提交的日期输入生成范围与图表标签。"""
+    posts = timeline.records if timeline else ()
+    years = [str(y) for y in timeline.years] if timeline else []
+    count = len(timeline.visible) if timeline and not draft else 0
+    review_year = timeline.review.year if timeline else 0
+    start, end = draft or (
+        (str(timeline.period.start), str(timeline.period.end)) if timeline else ("", "")
+    )
+    selection = timeline.selection if timeline and not draft else None
+    year = start[:4]
+    whole_year = year in years and start == f"{year}-01-01" and end == f"{year}-12-31"
+    key = ""
+    if selection:
+        key, scope = selection_label(selection)
+        if selection.period.start.year != review_year:
+            key = ""
+    elif whole_year:
+        scope = f"{year} 年"
+    elif start == end:
+        scope = start
+    else:
+        scope = f"{start}  –  {end}"
+    return dict(
+        totalPosts=f"{len(posts):,}",
+        scopeCount=f"{count:,}",
+        fullFile=bool(posts)
+        and not selection
+        and start == str(posts[-1].day)
+        and end == str(posts[0].day),
+        scopeLabel=scope,
+        start=start,
+        end=end,
+        years=years,
+        analysisYear=year if whole_year else "",
+        reviewYear=str(review_year),
+        invalid=bool(draft),
+        selectionKey=key,
+        selectionLabel=f"{scope} · {count:,} 条记录" if selection else "",
+        selectionCalendar=bool(key and selection and selection.period.hour is None),
+    )
