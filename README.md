@@ -6,8 +6,8 @@
 
 [用 AI 整理词云素材](docs/usage/LLM_USAGE.md)。复制指令给 AI 助手，它会根据原文是否带日期，选择 JSONL 或普通文章格式。
 
-- [wordkeep-qt](wordkeep-qt/README.md) 提供 PySide6 Qt Quick 桌面客户端和 macOS、Windows 安装包构建入口。
-- [wordkeep-backend](wordkeep-backend/README.md) 提供分词、词频统计和词云生成的 Python API，由 Qt 客户端直接调用。
+- [桌面界面](src/wordkeep/qt/) 使用 PySide6 和 Qt Quick，通过[工作台](src/wordkeep/application/)完成导入、分析和导出。
+- [计算引擎](src/wordkeep/engines/) 提供分词、词频统计和词云生成的 Python API。
 
 ## 开发
 
@@ -94,7 +94,7 @@ with TemporaryDirectory() as directory:
 
 ### 代码说明与测试
 
-[Python 分层与分包规范](docs/architecture.md)说明四个核心层的职责、子包划分和公开入口。[架构测试](tests/architecture/test_dependencies.py)检查目录结构、公开名称、依赖方向和包间循环。
+[Python 分层与分包规范](docs/architecture.md)说明桌面端和四个核心层的职责、子包划分和公开入口。[架构测试](tests/architecture/test_dependencies.py)检查目录结构、公开名称、依赖方向和包间循环。
 
 使用中文编写文档字符串和注释。文档字符串遵循 PEP 257，首句概括用途，按需补充参数约束、返回值、异常及调用示例。注释重点解释实现原因，例如区间的计量单位、重试时如何保留已完成的批次。Ruff 按 Google 风格检查文档字符串，保留中文句末标点。
 
@@ -102,24 +102,25 @@ with TemporaryDirectory() as directory:
 
 ### Qt 桌面客户端
 
-在仓库根目录执行以下命令准备模型并启动 Qt 客户端。
+完成上面的开发环境和模型准备后，在仓库根目录启动桌面端。
 
 ```sh
-uv sync --locked --project wordkeep-backend
-uv run --no-project --managed-python wordkeep-backend/packaging/build.py prepare
-cd wordkeep-qt
-uv sync --locked
-uv pip install --no-deps --index-url https://download.pytorch.org/whl/cpu executorch==1.6.0
-uv run --no-sync wordkeep-qt
+uv run --no-sync python -m wordkeep
+```
+
+[窗口流程测试](tests/e2e/)使用独立的临时用户目录、实际 QML 窗口和分词模型。默认以离屏模式运行，失败时在 `build/e2e` 下保留现场。设置 `WORDKEEP_E2E_VISIBLE=1` 可观察窗口操作，设置 `WORDKEEP_E2E_SCREENSHOTS=1` 可保存各检查点截图。
+
+```sh
+uv run --no-sync python -m pytest -q tests/qt tests/e2e
 ```
 
 在仓库根目录执行以下命令启用提交检查。
 
 ```sh
-uv run --locked --project wordkeep-backend pre-commit install
+uv run --no-sync pre-commit install
 ```
 
 项目代码使用 [MIT 许可证](LICENSE)。依赖和模型许可见
-[Qt 许可声明](wordkeep-qt/packaging/licenses/NOTICE.md)、
-[图标许可声明](wordkeep-qt/packaging/Remix-Icon-NOTICE.txt)和
-[后端声明](wordkeep-backend/packaging/THIRD_PARTY_NOTICES.md)。
+[Qt 许可声明](resources/licenses/qt/NOTICE.md)、
+[图标许可声明](resources/licenses/Remix-Icon-NOTICE.txt)和
+[后端声明](resources/licenses/THIRD_PARTY_NOTICES.md)。

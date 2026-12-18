@@ -1,11 +1,12 @@
 # Python 分层与分包规范
 
-适用范围为 [src/wordkeep](../src/wordkeep/) 下的四个核心层。先按职责确定层，再按调用方需要的能力确定子包。每个工作台用一份 `Workspace` 保存业务状态，通过 `WorkbenchAPI` 接收命令、提供查询和变更通知。
+适用范围为 [src/wordkeep](../src/wordkeep/) 下的桌面界面和四个核心层。先按职责确定层，再按调用方需要的能力确定子包。每个工作台用一份 `Workspace` 保存业务状态，通过 `WorkbenchAPI` 接收命令、提供查询和变更通知。
 
 ## 代码放在哪里
 
 | 层 | 负责的工作 | 子包 |
 | --- | --- | --- |
+| [qt](../src/wordkeep/qt/__init__.py) | 启动桌面应用，管理窗口、系统交互、界面绑定和预览 | `shell`、`viewmodels`、`adapters` |
 | [application](../src/wordkeep/application/__init__.py) | 组织一次用户操作，协调文件、计算、确认和结果提交 | `workbench`、`sources`、`analysis`、`cloud`、`settings`、`tasks` |
 | [domain](../src/wordkeep/domain/__init__.py) | 定义业务规则，维护当前状态、版本和结果有效性 | `workspace`、`sources`、`analysis`、`cloud`、`wordlists` |
 | [engines](../src/wordkeep/engines/__init__.py) | 根据给定输入计算词频、布局和图像，管理计算所需的运行器 | `analysis`、`cloud` |
@@ -31,7 +32,7 @@
 
 ## 分包和公开入口
 
-1. 层根目录只放 `__init__.py`，说明本层职责和子包导航。`wordkeep.application` 同时导出宿主使用的工作台接口。
+1. 层根目录的 `__init__.py` 说明本层职责和子包导航。桌面端另有组合入口 `qt/bootstrap.py`，负责配置平台和日志、启动事件循环。`wordkeep.application` 同时导出宿主使用的工作台接口。
 2. 一组可以独立描述输入、输出和调用方式的能力放在同一个子包。子包内按职责拆文件。随同一对象一起变化的小类型就近放置，例如 `Revision` 与 `Workspace` 同在 [state.py](../src/wordkeep/domain/workspace/state.py)，预览缓存与预览函数同在 [preview.py](../src/wordkeep/application/cloud/preview.py)。
 3. 子包在 `__init__.py` 中用中文说明用途、主要入参、返回值和关键约束，用 `__all__` 列出公开名称。
 4. 统一使用绝对导入。项目内的模块路径从 `wordkeep` 开始，包括 `__init__.py` 中的导出、函数内的延迟导入和类型检查分支。跨包从公开入口导入，包内可以直接引用实现模块。
@@ -52,7 +53,15 @@ from wordkeep.infrastructure.imports import read_image
 from wordkeep.domain.sources.records import Record
 ```
 
+## 桌面窗口
+
+每个窗口通过一个 `WorkbenchAPI` 读写工作区。QML 把用户操作交给槽函数，工作台通过 `changed` 发送变化通知。视图按来源、时段、分析、布局和图片版本更新对应的控件。程序调用和鼠标操作共用同一份状态。年度图表再次点击选中的时段时，视图调用 `clear_period()`。
+
+`Dispatcher.post` 把后台结果投递回 Qt 所属线程。文字蒙版只在点击预览时试排，确认应用后才进入工作区。分享卡使用领域层的统计与摘句校验，由 Qt 完成字体测量和绘制。
+
 ## 依赖方向
+
+`qt` 从应用层接收工作台接口，还可读取领域对象、引擎结果及系统资源。Qt 对象和 QML 绑定都留在桌面端。
 
 `application` 可调用 `domain`、`engines` 和 `infrastructure`。`domain` 的跨层引用限于 `engines`。两个引擎各自独立，只有 `engines.analysis` 使用 `infrastructure.models` 与 `infrastructure.system`。`infrastructure` 的项目内依赖限于本层。
 
@@ -60,6 +69,9 @@ from wordkeep.domain.sources.records import Record
 
 | 发起调用的子包 | 可引用的同层子包 |
 | --- | --- |
+| `qt.bootstrap` | `shell` |
+| `qt.shell` | `viewmodels`、`adapters` |
+| `qt.viewmodels` | `adapters` |
 | `application.workbench` | `sources`、`analysis`、`cloud`、`settings`、`tasks` |
 | `application.analysis` | `settings`、`tasks` |
 | `application.sources`、`application.cloud` | `tasks` |

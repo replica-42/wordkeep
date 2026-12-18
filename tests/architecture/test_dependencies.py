@@ -11,6 +11,7 @@ PACKAGE = Path(__file__).resolve().parents[2] / "src/wordkeep"
 
 # 整层可以使用的下层接口。引擎按各自所需资源单独授权。
 LAYERS = {
+    "qt": {"application", "domain", "engines", "infrastructure"},
     "application": {"domain", "engines", "infrastructure"},
     "domain": {"engines"},
     "engines": set(),
@@ -19,6 +20,9 @@ LAYERS = {
 
 # 同层协作和引擎的资源依赖。其余子包各自独立。
 PACKAGES = {
+    "qt.bootstrap": {"qt.shell"},
+    "qt.shell": {"qt.viewmodels", "qt.adapters"},
+    "qt.viewmodels": {"qt.adapters"},
     "application.workbench": {
         "application.analysis",
         "application.cloud",
@@ -69,7 +73,10 @@ def test_packages_define_public_interfaces():
     """层入口只做导航和导出，每个能力包明确说明并导出自己的公开接口。"""
     for layer in LAYERS:
         root = PACKAGE / layer
-        assert set(root.glob("*.py")) == {root / "__init__.py"}
+        entries = {root / "__init__.py"}
+        if layer == "qt":
+            entries.add(root / "bootstrap.py")
+        assert set(root.glob("*.py")) == entries
         for path in root.glob("*/**/*.py"):
             package = root / path.relative_to(root).parts[0]
             assert (package / "__init__.py").is_file(), path
@@ -94,7 +101,7 @@ def _allowed(source: str, target: str) -> bool:
 def test_dependencies_use_public_interfaces_and_follow_boundaries():
     """跨能力调用仅可引用目标包或它导出的名称，包内实现可以直接协作。"""
     public = {}
-    for name in _capabilities():
+    for name in [*_capabilities(), "application"]:
         public[name] = name
         for symbol in import_module(f"wordkeep.{name}").__all__:
             public[f"{name}.{symbol}"] = name
@@ -105,6 +112,8 @@ def test_dependencies_use_public_interfaces_and_follow_boundaries():
         for path in sorted((PACKAGE / layer).rglob("*.py")):
             relative = path.relative_to(PACKAGE)
             source = ".".join(relative.parent.parts[:2])
+            if relative.as_posix() == "qt/bootstrap.py":
+                source = "qt.bootstrap"
             for line, name in _project_imports(path):
                 if source != layer and name.startswith(source + "."):
                     continue
