@@ -75,25 +75,36 @@ def test_no_source_and_guard_reasons(api, control, source):
     assert api.analyze().reason == Reason.EMPTY_SCOPE
 
 
-def test_cache_force_and_annual_scope(loaded, runner, control):
-    api = loaded
-    control.finish(api.analyze())
-    before = api.revision
-    assert api.analyze().task_id is None and api.revision == before
+def test_cache_and_annual_reuse_preserve_current_output(analyzed, runner, control):
+    api = analyzed
+    control.finish(api.generate_cloud())
+    before = api.snapshot()
+    image = api.workspace.output
+    assert api.analyze().task_id is None
+    assert api.snapshot() == before and api.workspace.output is image
+    assert "batch_size" not in runner.analyze.call_args.kwargs
+    assert api.analyze_year().status == Status.SUCCEEDED
+    assert api.analyze_year().task_id is None
+    assert api.workspace.review_result is api.workspace.current_analysis
+    assert api.workspace.output is image and api.revision == before.revision
     control.finish(api.set_year(2026))
     assert api.analyze().status == Status.SUCCEEDED
-    assert api.analyze_year().status == Status.SUCCEEDED
+    assert api.workspace.current_analysis is api.workspace.review_result
     runner.analyze.assert_called_once()
-    control.finish(api.analyze(force=True))
-    assert api.revision.analysis > before.analysis
-    annual = api.analyze_year(force=True)
+
+
+def test_annual_analysis_allows_switching_main_period(loaded, runner, control):
+    api = loaded
+    control.finish(api.set_period("month", "5"))
+    control.finish(api.analyze())
+    annual = api.analyze_year()
     assert api.set_review_year(2026).reason == Reason.BUSY
     assert api.set_year(None).reason == Reason.BUSY
     control.finish(api.set_period("month", "3"))
     control.finish(annual)
     assert api.workspace.review_result and not api.workspace.current_analysis
     assert api.snapshot().scope_count == 1
-    assert runner.analyze.call_count == 3
+    assert runner.analyze.call_count == 2
 
 
 def test_stale_analysis_and_changed_word_file_are_rejected(loaded, control):

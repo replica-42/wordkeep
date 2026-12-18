@@ -31,14 +31,14 @@
     set_year(year) 选择分析年份，None 表示全部记录。set_dates(start, end)
     包含首尾两天。set_review_year(year) 单独切换回顾年份，保留主分析范围。
     set_period(kind, key) 指定回顾年份内的月、日或小时，clear_period() 恢复全年。
-    analyze() 分析当前范围，analyze_year() 计算年度关键词。
+    analyze() 分析当前范围，analyze_year() 计算年度关键词。两者优先复用有效结果。
     edit_word_list(kind) 返回整表编辑器，保存和冲突处理共用当前工作区。
     set_word_membership(words, target) 一次保存一个或多个词的归属，target
     为 Membership.DICTIONARY、STOPWORDS 或 NORMAL。词表变更后清除失效结果，
     由调用方另行发起分析。
     initialize_layout 接收可用的字体和配色，clear_cache 释放分析缓存和标注器。
     set_layout 设置画布、字体、最多词数（max_words）、倍率及配色，
-    generate_cloud() 生成词云。分析与生成接受 force=True 显式重算或重新排版。
+    generate_cloud() 生成词云，传入 force=True 可重新排版。
     set_mask 接受图片路径、已确认的文字蒙版或 None。export_png(path,
     expected=revision) 与 export_glyph_zip 按版本导出。
 

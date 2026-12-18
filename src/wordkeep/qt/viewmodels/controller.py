@@ -199,7 +199,9 @@ class Workbench(Reading):
             settings=snapshot.in_settings,
             filename=snapshot.filename,
             fileHint=self.represented_file or snapshot.filename,
-            canAnalyze=not self._dates and snapshot.unavailable(Action.ANALYZE) is None,
+            canAnalyze=count is None
+            and not self._dates
+            and snapshot.unavailable(Action.ANALYZE) is None,
             canImport=snapshot.unavailable(Action.IMPORT) is None,
             canGenerate=not self._dates
             and snapshot.unavailable(Action.GENERATE) is None,
@@ -311,9 +313,9 @@ class Workbench(Reading):
 
     @Slot()
     def analyze(self) -> None:
-        """分析当前范围，已有结果时主动重算。"""
+        """分析当前范围，等待日期输入完整后再提交。"""
         if not self._dates:
-            self.api.analyze(force=self.api.workspace.current_analysis is not None)
+            self.api.analyze()
 
     @Slot()
     def analyzeYear(self) -> None:

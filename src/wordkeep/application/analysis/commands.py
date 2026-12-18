@@ -22,7 +22,7 @@ class AnalysisCommands:
         self._jobs = jobs
         self._runner = runner
 
-    def analyze(self, *, annual: bool, force: bool) -> Operation:
+    def analyze(self, *, annual: bool) -> Operation:
         """先同步文件设置，再按目标范围复用已有结果或调度实际推理。"""
         w, jobs = self._work, self._jobs
         try:
@@ -31,14 +31,13 @@ class AnalysisCommands:
         except (ValueError, OSError) as exc:
             return jobs.fail(exc)
 
-        if not force:
-            if (w.review_result if annual else w.current_analysis) is not None:
-                return Operation()
-            if (cached := w.lookup(request)) is not None:
-                w.accept_analysis(request, cached)
-                jobs.error = ""
-                jobs.changed.emit()
-                return Operation()
+        if (w.review_result if annual else w.current_analysis) is not None:
+            return Operation()
+        if (cached := w.lookup(request)) is not None:
+            w.accept_analysis(request, cached)
+            jobs.error = ""
+            jobs.changed.emit()
+            return Operation()
 
         def accept(result: AnalysisResult) -> Reason | None:
             """重新读取分析条件，只有请求仍然有效时才接收推理结果。"""

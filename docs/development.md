@@ -52,7 +52,7 @@ with TemporaryDirectory() as directory:
 
 从 `wordkeep.domain.wordlists` 导入 `Membership` 后，调用 `api.set_word_membership(["今天", "昨天"], Membership.STOPWORDS)` 可一次保存一批停用词。单个词可直接传字符串。目标也可以是个人词典（`DICTIONARY`）或普通词（`NORMAL`）。生效词条改变后，工作台清空词频、年度关键词和成图。调用 `api.analyze()` 按新词表分析当前范围。
 
-再次选择相同时段或请求已有结果会复用当前状态。显式重算和更换布局分别使用 `analyze(force=True)` 与 `generate_cloud(force=True)`。预览时记录 `version = api.revision`，导出时调用 `api.export_png(path, expected=version)`。版本变化时返回 `REVISION_CHANGED` 并保留原文件。完整用例见[真实模型工作台测试](../tests/application/test_analysis_flow.py)和[任务与确认测试](../tests/application/workbench/)。
+`api.analyze()` 和 `api.analyze_year()` 优先复用有效结果。重复请求当前词频会保留已有成图。调用 `api.generate_cloud(force=True)` 可用当前词频更换布局。预览时记录 `version = api.revision`，导出时调用 `api.export_png(path, expected=version)`。版本变化时返回 `REVISION_CHANGED` 并保留原文件。完整用例见[真实模型工作台测试](../tests/application/test_analysis_flow.py)和[任务与确认测试](../tests/application/workbench/)。
 
 ## 工作区与用户数据
 

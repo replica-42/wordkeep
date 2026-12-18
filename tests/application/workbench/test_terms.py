@@ -138,13 +138,12 @@ def test_word_command_respects_current_analysis_and_busy_guards(loaded, control)
         return api.set_word_membership("walk", Membership.DICTIONARY)
 
     assert change().reason == Reason.NO_ANALYSIS
-    control.finish(api.analyze())
+    op = api.analyze()
+    assert change().reason == Reason.BUSY
+    control.finish(op)
     api.set_interaction(Interaction(dialog_open=True))
     assert change().reason == Reason.DIALOG
     api.set_interaction(Interaction())
-    op = api.analyze(force=True)
-    assert change().reason == Reason.BUSY
-    control.finish(op)
     control.finish(api.set_period("month", "3"))
     assert change().reason == Reason.STALE_ANALYSIS
     assert not api.preferences.word_lists.read().dictionary

@@ -204,17 +204,17 @@ class WorkbenchAPI:
         """切换回顾年份，保留主分析范围。"""
         return self._period(lambda: self.workspace.set_review_year(year), Action.REVIEW)
 
-    def analyze(self, *, force: bool = False) -> Operation:
-        """分析当前范围。force=True 跳过展示结果和工作区缓存。"""
+    def analyze(self) -> Operation:
+        """分析当前范围，已有有效结果时保留词频和成图。"""
         if reason := self.unavailable(Action.ANALYZE):
             return Operation.blocked(reason)
-        return self._work.analysis.analyze(annual=False, force=force)
+        return self._work.analysis.analyze(annual=False)
 
-    def analyze_year(self, *, force: bool = False) -> Operation:
+    def analyze_year(self) -> Operation:
         """按回顾年份计算年度关键词，独立于当前分析时段。"""
         if reason := self.unavailable(Action.REVIEW):
             return Operation.blocked(reason)
-        return self._work.analysis.analyze(annual=True, force=force)
+        return self._work.analysis.analyze(annual=True)
 
     def set_word_membership(
         self, words: Iterable[str], target: Membership

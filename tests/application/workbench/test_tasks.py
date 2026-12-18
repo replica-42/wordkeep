@@ -18,7 +18,7 @@ def test_cancel_after_worker_finished_and_retry_after_failure(
     api = analyzed
     control.finish(api.generate_cloud())
     before = api.revision
-    op = api.analyze(force=True)
+    op = api.generate_cloud(force=True)
     task = api.snapshot().task
     assert task.cancellable and task.id == op.task_id
     assert api.analyze().reason == api.generate_cloud().reason == Reason.BUSY
@@ -28,12 +28,14 @@ def test_cancel_after_worker_finished_and_retry_after_failure(
     control.deliver()
     assert op.status == Status.CANCELLED and api.snapshot().task is None
     assert api.revision == before and api.snapshot().exportable
+    control.finish(api.set_period("month", "3"))
+    before = api.revision
     runner.analyze.side_effect = ValueError("分词失败")
-    failed = control.finish(api.analyze(force=True), Status.FAILED)
+    failed = control.finish(api.analyze(), Status.FAILED)
     assert failed.error == api.snapshot().error == "分词失败"
     assert api.revision == before
     runner.analyze.side_effect = None
-    control.finish(api.analyze(force=True))
+    control.finish(api.analyze())
     assert not api.snapshot().error and api.revision != before
 
 
@@ -53,7 +55,8 @@ def test_progress_and_late_notification_belong_to_one_task(loaded, control, runn
     late = control.callbacks.popleft()
     control.deliver()
     assert first.done
-    second = loaded.analyze(force=True)
+    control.finish(loaded.set_period("month", "3"))
+    second = loaded.analyze()
     late()
     assert loaded.snapshot().task.progress is None
     assert loaded.cancel(first.task_id).reason == Reason.NOT_CANCELLABLE
