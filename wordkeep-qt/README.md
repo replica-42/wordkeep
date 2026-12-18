@@ -104,6 +104,17 @@ Qt 在同一目录的 `settings.ini` 保存窗口尺寸，并在首次显示相�
 
 发行时从 `wordkeep_qt/qml/Main.qml` 加载界面，QML 文件和素材随 Python wheel 一起分发。
 
+## 工作台业务接口
+
+在工作台所属的 Qt 线程中，通过 [`workbench.api`](src/wordkeep_qt/api.py) 操作当前窗口。素材、分析、排版和成图由工作台原有模块持有。QML 的槽函数负责把点击手势转换成业务操作。
+
+- `snapshot()` 返回只读快照。界面按钮和 Python 调用共用 `snapshot.unavailable(action)` 判断操作条件。`terms(query, offset=0, limit=50)` 按分析结果顺序查询当前词频，保留界面的筛选、排序、页码和阅读位置。
+- `set_period("month", "3")` 选中当前回顾年份的三月，重复调用保持三月。界面再次点击三月会调用 `clear_period()` 回到全年。`analyze()` 和 `generate_cloud()` 复用有效结果，「重新分析」和「换个布局」按钮对应 `force=True`。
+- 每个命令返回 [`Operation`](src/wordkeep_qt/operations.py)。先检查 `status`，命中缓存时操作已完成。后台任务通过 `changed` 通知状态变化，可用 `cancel(task_id)` 取消指定任务。导入进入 `WAITING` 时，用户在原有窗口确认或取消，同一个操作继续报告结果。
+- 预览成图时保留 `snapshot.revision`。调用 `export_png(path, expected=revision)` 时，工作台核对素材、时段、分析、排版和成图。版本不匹配时返回 `REVISION_CHANGED`，目标文件保持原样。直接从界面导出时使用当前成图。
+
+[工作台接口测试](tests/test_workbench_api.py)直接使用 Qt 事件循环，无需加载 QML 或分词模型。
+
 在本目录可运行 `uv run --no-sync python -m unittest discover -s tests`，
 检查 QML 工作台、导入、结果复用和设置交互。
 
@@ -137,6 +148,7 @@ WORDKEEP_E2E_SCREENSHOTS=1 uv run --no-sync python -m unittest discover -s tests
 | `article` | 粘贴和追加、ZIP 长清单、重复项与损坏文件、跨篇统计、命中定位、成图有效性，以及普通文章与带日期的记录互相切换 |
 | `docx` | 分别模拟单进程加载模型和启动进程池时内存分配失败，检查后台重试期间的界面状态、恢复后的词频和生成入口 |
 | `recolor` | 换色保留排版，倍率变更与还原同步更新导出按钮，核对 PNG 尺寸和内容 |
+| `python_commands` | Python 选月、分析、生成和换色，用户在窗口换布局后核对最新导出的 PNG |
 | `text_mask` | 手动预览字形，修改后重新预览，应用蒙版，检查 ZIP 中的透明 PNG |
 | `stopword` | 暂存停用词，确认保存并重算，核对磁盘词表、词频和上次成图，检查源文件保持原样 |
 | `review` | 点选月份再恢复全年，滚动到年度关键词，阅读原文，核对带摘句的分享卡预览与导出图片 |

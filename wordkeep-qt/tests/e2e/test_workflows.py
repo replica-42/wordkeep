@@ -16,6 +16,8 @@ from PySide6.QtTest import QTest
 from ui import ARTIFACTS, application, launch
 from wordkeep_backend.core.font_catalog import cached_system_fonts, font_catalog_path
 
+from wordkeep_qt.operations import Reason, Status
+
 POSTS = (
     ("2025-01-01", "去年冬天，朋友寄来了明信片。"),
     ("2026-03-01", "和朋友去书店买了一本旅行随笔。"),
@@ -91,6 +93,37 @@ class Workflows(TestCase):
         self.assertTrue(ui.work.studio.output.rendered_words)
         ui.checkpoint(checkpoint)
         return ui.work.studio.output
+
+    def test_python_commands_and_window_share_one_cloud(self):
+        with self.window() as ui:
+            api = ui.work.api
+            api.import_files([self.source])
+            ui.ready()
+            api.set_period("month", "3")
+            api.set_period("month", "3")
+            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 4 条")
+            api.analyze()
+            ui.ready()
+            self.assertEqual(api.terms("朋友")[0].document_count, 4)
+            self.assertEqual(ui.item("readTerm").property("text"), "查看 4 条原文")
+            self.assertTrue(ui.item("generateCloud").isEnabled())
+            api.generate_cloud()
+            ui.ready()
+            self.assertTrue(ui.item("exportCloud").isEnabled())
+            preview = ui.item("cloudPreview")
+            first = preview.property("source")
+            api.set_layout("colormap", "viridis")
+            ui.ready()
+            self.assertNotEqual(preview.property("source"), first)
+            revision = api.revision
+            output = self.generate(ui, "manual-layout")
+            path = self.root / "current.png"
+            stale = api.export_png(path, expected=revision)
+            self.assertEqual(stale.reason, Reason.REVISION_CHANGED)
+            self.assertFalse(path.exists())
+            saved = api.export_png(path, expected=api.revision)
+            self.assertEqual(saved.status, Status.SUCCEEDED)
+            self.assertEqual(path.read_bytes(), output.png)
 
     def test_preview_and_copy_import_prompt(self):
         guide = Path(__file__).resolve().parents[3] / "docs/usage/LLM_USAGE.md"
