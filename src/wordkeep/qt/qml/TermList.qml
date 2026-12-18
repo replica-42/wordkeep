@@ -8,8 +8,8 @@ PaneSplit {
     function toggleWord(word) {
         selected = selected.includes(word) ? selected.filter(item => item !== word) : selected.concat([word]);
     }
-    function applyWords(word, target) {
-        if (api.setMembership(word ? [word] : selected, target)) {
+    function applyWords(words, target) {
+        if (api.setMembership(words, target)) {
             selected = [];
             multiple.checked = false;
         }
@@ -212,6 +212,7 @@ PaneSplit {
                         elide: Text.ElideRight
                     }
                     ActionButton {
+                        objectName: "editTerm-" + row.text
                         visible: (!panel.picking && panel.editable && (row.highlighted || row.hovered || row.visualFocus || rowMenu.opened))
                         controlHeight: 26
                         flat: true
@@ -231,14 +232,16 @@ PaneSplit {
                             x: Math.round((parent.width - width) / 2)
                             y: parent.height + 4
                             Action {
+                                objectName: "termStopwords-" + row.text
                                 text: row.stopAction.label
                                 icon.source: "../assets/minus-circle.svg"
-                                onTriggered: panel.applyWords(row.text, row.stopAction.target)
+                                onTriggered: panel.applyWords([row.text], row.stopAction.target)
                             }
                             Action {
+                                objectName: "termDictionary-" + row.text
                                 text: row.dictAction.label
                                 icon.source: "../assets/book-plus.svg"
-                                onTriggered: panel.applyWords(row.text, row.dictAction.target)
+                                onTriggered: panel.applyWords([row.text], row.dictAction.target)
                             }
                         }
                     }
@@ -383,20 +386,18 @@ PaneSplit {
                 }
             }
             RowLayout {
+                visible: panel.picking
+                enabled: panel.editable && panel.selected.length > 0
                 spacing: 8
                 ActionButton {
                     objectName: "stageStopwords"
-                    readonly property var edit: panel.actionFor(panel.picking ? ({}) : panel.detail, "stopwords")
-                    text: edit.label
-                    enabled: panel.editable && (panel.picking ? panel.selected.length > 0 : !!panel.detail.word)
-                    onClicked: panel.applyWords(panel.picking ? "" : panel.detail.word, edit.target)
+                    text: "加入停用词"
+                    onClicked: panel.applyWords(panel.selected, "stopwords")
                 }
                 ActionButton {
                     objectName: "stageDictionary"
-                    readonly property var edit: panel.actionFor(panel.picking ? ({}) : panel.detail, "dictionary")
-                    text: edit.label
-                    enabled: panel.editable && (panel.picking ? panel.selected.length > 0 : !!panel.detail.word)
-                    onClicked: panel.applyWords(panel.picking ? "" : panel.detail.word, edit.target)
+                    text: "加入个人词典"
+                    onClicked: panel.applyWords(panel.selected, "dictionary")
                 }
                 Item {
                     Layout.fillWidth: true

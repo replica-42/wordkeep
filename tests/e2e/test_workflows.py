@@ -567,7 +567,11 @@ class Workflows(TestCase):
         with self.window() as ui:
             self.analyze(ui)
             self.generate(ui)
-            ui.click("stageStopwords")
+            self.assertFalse(ui.item("stageStopwords").isVisible())
+            self.assertFalse(ui.item("stageDictionary").isVisible())
+            self.assertTrue(ui.item("readTerm").isVisible())
+            ui.click("editTerm-朋友")
+            ui.click("termStopwords-朋友")
             ui.ready()
             self.assertEqual(
                 ui.work.api.preferences.word_lists.read().stopwords.strip(), "朋友"
@@ -594,6 +598,10 @@ class Workflows(TestCase):
             rows = ui.work.termPage["rows"]
             words = [row["word"] for row in rows[:2]]
             ui.click("selectTerms")
+            self.assertTrue(ui.item("stageStopwords").isVisible())
+            self.assertTrue(ui.item("stageDictionary").isVisible())
+            self.assertFalse(ui.item("stageDictionary").isEnabled())
+            self.assertFalse(ui.item(f"editTerm-{words[0]}").isVisible())
             for word in words:
                 ui.click(f"selectTerm-{word}")
             store = api.preferences.word_lists

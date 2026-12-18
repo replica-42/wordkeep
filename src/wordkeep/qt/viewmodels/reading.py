@@ -85,15 +85,8 @@ class Reading(QObject):
 
     @Property(dict, notify=termChanged)
     def termDetail(self) -> dict[str, Any]:
-        """返回选中词的统计、归属和原文片段。"""
-        detail = self.details.current_detail()
-        inputs = self.api.workspace.inputs
-        word = detail["word"]
-        return dict(
-            **detail,
-            dictionary=bool(inputs and word in inputs.lists.words.dictionary),
-            stopwords=bool(inputs and word in inputs.lists.words.stopwords),
-        )
+        """返回选中词的统计和原文片段。"""
+        return self.details.current_detail()
 
     @Property(dict, notify=calendarChanged)
     def calendarData(self) -> dict[str, Any]:
