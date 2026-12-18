@@ -130,8 +130,8 @@ class DocumentFile:
 
     @property
     def source(self) -> tuple[Path, str]:
-        """返回文件路径和压缩包内的完整成员名，普通文件的成员名为空。"""
-        return self.path, self.info.filename if self.info else ""
+        """用实际路径和 ZIP 成员名标识来源，保留原路径供界面展示。"""
+        return self.path.resolve(), self.info.filename if self.info else ""
 
     @property
     def name(self) -> str:

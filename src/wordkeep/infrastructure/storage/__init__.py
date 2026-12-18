@@ -17,8 +17,8 @@
     返回 SystemFont 元组，目录变化、缓存损坏或已满七天时重新扫描。
 
 文件操作
-    read_text(path) 按 UTF-8 读取原文。atomic_write(path, text) 在同一目录
-    写入临时文件后替换目标。file_lock(path) 提供独占访问的上下文管理器。
+    read_text(path) 按 UTF-8 读取原文。atomic_write(path, text) 接受文本或
+    二进制内容，在同一目录写入临时文件后替换目标。file_lock(path) 提供文件锁。
 
     >>> from pathlib import Path
     >>> from tempfile import TemporaryDirectory
@@ -30,11 +30,14 @@
     ('拾言', '')
 """
 
-from .config import read_config, update_config
-from .files import atomic_write, file_lock, read_text
-from .font_catalog import cached_system_fonts, font_catalog_path
-from .sections import read_section, write_sections
-from .wordlists import WordListFiles, read_word_list_pair
+from wordkeep.infrastructure.storage.config import read_config, update_config
+from wordkeep.infrastructure.storage.files import atomic_write, file_lock, read_text
+from wordkeep.infrastructure.storage.font_catalog import (
+    cached_system_fonts,
+    font_catalog_path,
+)
+from wordkeep.infrastructure.storage.sections import read_section, write_sections
+from wordkeep.infrastructure.storage.wordlists import WordListFiles, read_word_list_pair
 
 __all__ = [
     "WordListFiles",

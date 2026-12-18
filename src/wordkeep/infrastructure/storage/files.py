@@ -22,15 +22,13 @@ def file_lock(path: Path, *, timeout: float = 1.0) -> Iterator[None]:
         lock.release()
 
 
-def atomic_write(path: Path, text: str) -> None:
-    """在目标目录完成 UTF-8 写入后再替换原文件，逐字保留换行。"""
-    stream = NamedTemporaryFile(
-        mode="w", encoding="utf-8", newline="", dir=path.parent, delete=False
-    )
+def atomic_write(path: Path, text: str | bytes) -> None:
+    """在同目录写完再替换原文件，文本按 UTF-8 编码，图片及压缩包按原字节写入。"""
+    stream = NamedTemporaryFile(mode="wb", dir=path.parent, delete=False)
     pending = Path(stream.name)
     try:
         with stream:
-            stream.write(text)
+            stream.write(text.encode("utf-8") if isinstance(text, str) else text)
         pending.replace(path)
     finally:
         pending.unlink(missing_ok=True)
