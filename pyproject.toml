@@ -8,6 +8,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "replica42", email = "replica42@outlook.com" }]
 requires-python = ">=3.14,<3.15"
 dependencies = [
+    "filelock>=4.2.10",
     "legacy-doc>=0.2.1",
     "markdown-it-py>=4.4.0",
     "matplotlib>=3.11.2",
