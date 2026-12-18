@@ -1,0 +1,179 @@
+"""验证查询、时段、词频与年度结果复用，以及重算和内存重试。"""
+
+from datetime import date
+from unittest.mock import Mock
+
+import pytest
+
+from wordkeep.application import (
+    Action,
+    Interaction,
+    Preferences,
+    Reason,
+    Status,
+    TermCount,
+    WorkbenchAPI,
+)
+from wordkeep.domain.analysis import StaleReason
+from wordkeep.domain.sources import AnalysisRange
+from wordkeep.domain.wordlists import Membership
+
+
+def test_period_is_a_target_and_queries_keep_selection(loaded, control):
+    api = loaded
+    assert api.snapshot().review_year == 2026
+    control.finish(api.set_period("month", "03"))
+    march = api.snapshot()
+    assert march.period == AnalysisRange(date(2026, 3, 1), date(2026, 3, 31))
+    assert (march.total_count, march.scope_count) == (2, 1)
+    control.finish(api.set_period("month", "3"))
+    assert api.set_period("month", "6").reason == Reason.EMPTY_SCOPE
+    assert api.set_period("day", "?").reason == Reason.INVALID_PERIOD
+    assert (
+        api.set_dates(march.period.end, march.period.start).reason
+        == Reason.INVALID_PERIOD
+    )
+    assert api.snapshot() == march
+    control.finish(api.clear_period())
+    assert api.snapshot().period == AnalysisRange.year(2026)
+    control.finish(api.set_period("hour", "14"))
+    assert api.snapshot().period.hour == 14
+    control.finish(api.set_year(2026))
+    control.finish(api.analyze())
+    changed = Mock()
+    unsubscribe = api.changed.connect(changed)
+    control.finish(api.set_year(2026))
+    control.finish(api.analyze())
+    assert api.terms(" WALK ") == (TermCount("walk", 2, 2),)
+    assert api.terms(offset=1, limit=1) == (TermCount("books", 2, 1),)
+    assert api.terms(sort_by="word", ascending=True)[0].word == "books"
+    with pytest.raises(ValueError):
+        api.terms(offset=-1)
+    changed.assert_not_called()
+    unsubscribe()
+    control.finish(api.set_period("month", "3"))
+    assert api.snapshot().stale_reason == StaleReason.PERIOD
+    assert api.terms() == ()
+    assert api.generate_cloud().reason == Reason.STALE_ANALYSIS
+
+
+def test_no_source_and_guard_reasons(api, control, source):
+    assert api.snapshot().source == "empty"
+    assert api.analyze().reason == Reason.NO_SOURCE
+    assert api.analyze_year().reason == Reason.NO_SOURCE
+    control.finish(api.import_files([source]))
+    for interaction, reason in (
+        (Interaction(in_settings=True), Reason.SETTINGS),
+        (Interaction(confirming_settings=True), Reason.CONFIRM_SETTINGS),
+        (Interaction(dialog_open=True), Reason.DIALOG),
+    ):
+        api.set_interaction(interaction)
+        assert api.unavailable(Action.ANALYZE) == api.analyze().reason == reason
+        assert api.import_files([source]).reason == reason
+    api.set_interaction(Interaction())
+    control.finish(api.set_dates(date(2010, 1, 1), date(2010, 2, 1)))
+    assert api.analyze().reason == Reason.EMPTY_SCOPE
+
+
+def test_cache_force_and_annual_scope(loaded, runner, control):
+    api = loaded
+    control.finish(api.analyze())
+    before = api.revision
+    assert api.analyze().task_id is None and api.revision == before
+    control.finish(api.set_year(2026))
+    assert api.analyze().status == Status.SUCCEEDED
+    assert api.analyze_year().status == Status.SUCCEEDED
+    runner.analyze.assert_called_once()
+    control.finish(api.analyze(force=True))
+    assert api.revision.analysis > before.analysis
+    annual = api.analyze_year(force=True)
+    assert api.set_review_year(2026).reason == Reason.BUSY
+    assert api.set_year(None).reason == Reason.BUSY
+    control.finish(api.set_period("month", "3"))
+    control.finish(annual)
+    assert api.workspace.review_result and not api.workspace.current_analysis
+    assert api.snapshot().scope_count == 1
+    assert runner.analyze.call_count == 3
+
+
+def test_stale_analysis_and_changed_word_file_are_rejected(loaded, control):
+    api = loaded
+    op = api.analyze()
+    api.workspace.set_period("month", "3")
+    assert control.finish(op, Status.BLOCKED).reason == Reason.REVISION_CHANGED
+    assert api.snapshot().term_count is None
+    op = api.analyze()
+    control.run()
+    api.preferences.word_lists.files.stopwords.write_bytes(b"walk")
+    control.deliver()
+    assert op.reason == Reason.REVISION_CHANGED
+    assert api.workspace.current_analysis is None
+    control.finish(api.analyze())
+
+
+def test_formatting_change_during_analysis_keeps_result_and_refreshes_raw_files(
+    loaded, control
+):
+    api = loaded
+    dictionary = api.preferences.word_lists.files.dictionary
+    dictionary.write_bytes(b"walk\nbooks\n")
+    op = api.analyze()
+    control.run()
+    dictionary.write_bytes(b"books\r\nwalk\r\n")
+    control.deliver()
+    assert op.status == Status.SUCCEEDED and api.terms()
+    assert api.workspace.inputs.lists == api.preferences.word_lists.read()
+    control.finish(api.set_word_membership("walk", Membership.STOPWORDS))
+    assert dictionary.read_bytes() == b"books\r\n"
+
+
+def test_reanalysis_failure_is_independent_of_word_save(analyzed, control, runner):
+    api = analyzed
+    saved = api.set_word_membership("books", Membership.STOPWORDS)
+    assert saved.status == Status.SUCCEEDED and not control.work
+    runner.analyze.side_effect = RuntimeError("分词失败")
+    control.finish(api.analyze(), Status.FAILED)
+    assert saved.status == Status.SUCCEEDED and not api.terms()
+    assert api.preferences.word_lists.read().words.stopwords == {"books"}
+    runner.analyze.side_effect = None
+    control.finish(api.analyze())
+    assert runner.analyze.call_args.kwargs["word_lists"].stopwords == {"books"}
+    assert api.snapshot().stale_reason is None and not api.snapshot().error
+
+
+def test_analysis_progress_and_failure_use_real_runner_recovery(tmp_path, source):
+    from wordkeep.engines.analysis import AnalysisRunner, AnnotatedSentence, Token
+
+    loads = []
+
+    class Retry:
+        """首次创建时模拟内存分配失败，第二次完成标注。"""
+
+        def __init__(self):
+            """记录标注器的实际加载次数。"""
+            loads.append(1)
+            if len(loads) == 1:
+                raise RuntimeError("bad allocation")
+
+        def annotate(self, sentences, dictionary):
+            """把英文空格分隔的词作为名词返回。"""
+            for sentence in sentences:
+                yield AnnotatedSentence(
+                    sentence, tuple(Token(w, "NN") for w in sentence.split())
+                )
+
+    api = WorkbenchAPI(
+        Preferences(tmp_path / "profile"), runner=AnalysisRunner(Retry, workers=1)
+    )
+    events = []
+    api.changed.connect(lambda: events.append(api.snapshot()))
+    try:
+        api.import_files([source])
+        op = api.analyze()
+        assert op.status == Status.SUCCEEDED and len(loads) == 2
+        assert api.terms() == (TermCount("books", 2, 1), TermCount("walk", 2, 2))
+        assert api.terms("walk") == (TermCount("walk", 2, 2),)
+        assert not any(e.error for e in events)
+        assert any(e.task and e.task.progress == 1 for e in events)
+    finally:
+        api.shutdown()
