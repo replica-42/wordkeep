@@ -29,16 +29,12 @@ class SettingsSession(QObject):
     closed = Signal()
     quitRequested = Signal()
     closeCancelled = Signal()
-    uninstallRequested = Signal()
 
-    def __init__(
-        self, api: WorkbenchAPI, parent: QObject, *, can_uninstall: bool = False
-    ) -> None:
-        """使用当前工作台的偏好设置，按宿主能力显示卸载入口。"""
+    def __init__(self, api: WorkbenchAPI, parent: QObject) -> None:
+        """使用当前工作台的偏好设置初始化设置页。"""
         super().__init__(parent)
         self.api = api
         self.preferences = api.preferences
-        self.can_uninstall = can_uninstall
         self.section = 0
         self.pending: int | None = None
         self.saved: dict[str, Any] = {}
@@ -71,7 +67,6 @@ class SettingsSession(QObject):
             dirty=self.dirty,
             count=len({line.strip() for line in text.splitlines() if line.strip()}),
             profile=str(self.preferences.profile),
-            canUninstall=self.can_uninstall,
             levels=[dict(label=label, value=value) for label, value in LOG_LEVELS],
             notice=self.notice,
             error=self.error,
@@ -289,15 +284,3 @@ class SettingsSession(QObject):
     def openSupport(self, key: str) -> bool:
         """打开预设的项目支持链接。"""
         return key in LINKS and QDesktopServices.openUrl(QUrl(LINKS[key][2]))
-
-    @Slot()
-    def uninstall(self) -> None:
-        """确认卸载后通知桌面宿主。"""
-        if self.can_uninstall and self.section == 3 and not self.dirty:
-            self.uninstallRequested.emit()
-
-    def uninstall_failed(self, error: str) -> None:
-        """将宿主报告的卸载失败原因显示在维护页。"""
-        self.notice = ""
-        self.error = error
-        self.changed.emit()

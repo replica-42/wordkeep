@@ -9,7 +9,6 @@ from PySide6.QtQml import QQmlApplicationEngine
 
 from wordkeep.application import Preferences
 from wordkeep.qt.adapters import InstanceLock
-from wordkeep.qt.shell.uninstall import installed_bundle, uninstall
 from wordkeep.qt.viewmodels import Workbench
 
 
@@ -45,9 +44,7 @@ class Desktop(QObject):
     def open_window(self) -> bool:
         """创建新工作台并加载主窗口，返回加载结果。"""
         engine = QQmlApplicationEngine(self)
-        controller = Workbench(
-            self.preferences, can_uninstall=installed_bundle() is not None
-        )
+        controller = Workbench(self.preferences)
         self.engine, self.controller = engine, controller
         engine.addImageProvider("wordkeep", controller.images)
         engine.setInitialProperties({"controller": controller})
@@ -60,7 +57,6 @@ class Desktop(QObject):
         if self.macos:
             controller.changed.connect(self._update_document)
             controller.closeCancelled.connect(self._cancel_quit)
-            controller.settings_session.uninstallRequested.connect(self._uninstall)
         QTimer.singleShot(0, controller, controller.load_resources)
         return True
 
@@ -138,16 +134,3 @@ class Desktop(QObject):
                 return True
             self.quitting = True
         return super().eventFilter(watched, event)
-
-    def _uninstall(self) -> None:
-        """卸载失败时返回设置页报告错误，成功时释放工作台并退出应用。"""
-        if self.controller is None:
-            return
-        try:
-            uninstall(self.preferences.profile)
-        except OSError as error:
-            self.controller.settings_session.uninstall_failed(str(error))
-            return
-        self.controller.shutdown()
-        self.quitting = True
-        self.app.exit(0)

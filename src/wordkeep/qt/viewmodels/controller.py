@@ -43,7 +43,6 @@ class Workbench(Reading):
         self,
         preferences: Preferences,
         *,
-        can_uninstall: bool = False,
         runner: AnalysisRunner | None = None,
     ) -> None:
         """使用指定用户目录创建工作台，任务回调统一投递到当前线程。"""
@@ -72,9 +71,7 @@ class Workbench(Reading):
         self._studio = CloudStudio(self.api, self.images, dispatcher)
         self._studio.failed.connect(self._report)
         self._studio.applying.connect(self._applying)
-        self.settings_session = SettingsSession(
-            self.api, self, can_uninstall=can_uninstall
-        )
+        self.settings_session = SettingsSession(self.api, self)
         session = self.settings_session
         session.changed.connect(self._sync_interaction)
         session.closed.connect(self._leave_settings)
