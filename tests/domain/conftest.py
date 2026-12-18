@@ -5,7 +5,7 @@ from datetime import date, time
 import pytest
 
 from wordkeep.domain.analysis import AnalysisInputs
-from wordkeep.domain.records import Record
+from wordkeep.domain.sources import Record
 from wordkeep.domain.workspace import Workspace
 from wordkeep.engines.analysis import AnalysisResult, Post, Term
 

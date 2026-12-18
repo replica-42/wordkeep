@@ -1,31 +1,30 @@
 """在整表编辑和两份文件的共同提交之间处理确认与冲突。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
+from wordkeep.application.settings.inputs import sync_inputs
+from wordkeep.application.settings.preferences import Preferences
+from wordkeep.application.settings.store import WordListChanged
+from wordkeep.domain.analysis import AnalysisInputs
 from wordkeep.domain.wordlists import Membership, WordListSnapshot
 from wordkeep.domain.workspace import Workspace
-
-from .preferences import Preferences
-from .wordlist_store import WordListChanged
-from .workspace import sync_inputs
 
 
 class Decision(StrEnum):
     """整表保存时尚待用户确认的事项。"""
 
-    OVERWRITE = "overwrite"
     MOVE = "move"
     CLEAN = "clean"
 
 
 @dataclass(frozen=True, slots=True)
 class Review:
-    """一次确认所对应的文件快照和将受影响的词语。"""
+    """整表编辑时需要确认的跨表移动和历史重复词。"""
 
     decision: Decision
-    base: WordListSnapshot
-    moves: frozenset[str] = frozenset()
+    moves: frozenset[str]
+    duplicates: frozenset[str]
 
 
 class WordListEditor:
@@ -73,53 +72,44 @@ class WordListEditor:
     def save(self, *, confirm: bool = False) -> WordListSnapshot | None:
         """尝试保存整表，需要确认时返回 None 并设置 review。
 
-        一次确认只对当前提示有效。覆盖磁盘版本后若还需移动词语，
-        先返回新的移动提示。最终写入仍在锁内重新核对两份文件。
+        确认只允许移动词语或清理重复词。文件已改变时抛出 WordListChanged，
+        保留本地编辑内容，调用 reload() 后按新的文件内容重新编辑。
         """
-        review = self.review
-        if confirm and review is None:
+        if confirm and self.review is None:
             raise ValueError("没有待确认的修改")
-        if review is not None and not confirm:
-            return None
-        base = review.base if review else self._base
+        base = self._base
         after, moves = base.replace_list(self.kind, self.text)
-        if (moves or base.duplicates) and (
-            not review or review.decision == Decision.OVERWRITE
-        ):
+        if not confirm and (moves or base.duplicates):
             self.review = Review(
-                Decision.MOVE if moves else Decision.CLEAN, base, moves
+                Decision.MOVE if moves else Decision.CLEAN, moves, base.duplicates
             )
             return None
+        self.review = None
         try:
             self._preferences.word_lists.save(base, after)
         except WordListChanged as conflict:
-            self.review = Review(Decision.OVERWRITE, conflict.current)
             sync_inputs(self._workspace, self._preferences, conflict.current)
-            return None
+            raise
         self._install(after)
         sync_inputs(self._workspace, self._preferences, after)
         return after
 
 
-def save_edits(workspace: Workspace, preferences: Preferences) -> WordListSnapshot:
-    """提交词频表草稿，冲突时更新分析条件并保留草稿以便重算后再次确认。"""
-    edits = workspace.edits
-    before, after = edits.prepare()
-    # 确认时以分析使用的词表为基准，词表本身仍交给锁内比较。
-    inputs = workspace.inputs
-    if inputs is None:
-        raise ValueError("请先读取分析设置")
-    current = sync_inputs(workspace, preferences, inputs.lists)
-    display = workspace.display
-    original = display.request.inputs if display else inputs
-    if (current.config, current.batch_size) != (original.config, original.batch_size):
-        raise ValueError("分析设置已更新，请重新分析后再确认。")
+def save_word_lists(
+    workspace: Workspace,
+    preferences: Preferences,
+    before: AnalysisInputs,
+    after: WordListSnapshot,
+) -> None:
+    """以当前分析的输入为基准，一次提交词频表中选定的全部词语。"""
+    if workspace.current_analysis is None or workspace.inputs != before:
+        raise ValueError("请先分析当前内容。")
+    # 先复核分析参数，两份词表由存储层在同一把锁内核对原文。
+    if sync_inputs(workspace, preferences, before.lists) != before:
+        raise ValueError("分析设置已更新，请重新分析。")
     try:
-        preferences.word_lists.save(before, after)
+        preferences.word_lists.save(before.lists, after)
     except WordListChanged as conflict:
         sync_inputs(workspace, preferences, conflict.current)
         raise
-    edits.discard()
-    edits.rebase(after)
-    sync_inputs(workspace, preferences, after)
-    return after
+    workspace.configure(replace(before, lists=after))

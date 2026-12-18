@@ -1,14 +1,12 @@
-"""工作台的排版偏好、已应用蒙版、成图归属与换色条件。"""
+"""将排版偏好和已应用蒙版转换成实际画布与词云参数。"""
 
-from dataclasses import dataclass, replace
-from enum import StrEnum
+from dataclasses import dataclass
 from pathlib import Path
 
 from wordkeep.engines.cloud import (
     TextMaskGlyph,
     TextMaskResult,
     WordCloudConfig,
-    WordCloudResult,
     validate_scale,
 )
 
@@ -100,6 +98,7 @@ class Layout:
     def canvas(self) -> tuple[int, int]:
         """返回词云实际排版使用的未缩放尺寸。
 
+        >>> from dataclasses import replace
         >>> plain = Layout(CloudSettings(width=800, height=500))
         >>> replace(plain, mask=Mask("图", 300, 200, b"mask")).canvas
         (300, 200)
@@ -124,44 +123,4 @@ class Layout:
             self.settings.scale,
             None if self.mask and self.mask.recipe else "white",
             1,
-        )
-
-
-class OutputStatus(StrEnum):
-    """成图是否可导出，以及重新生成的原因。"""
-
-    EMPTY = "empty"
-    ANALYSIS = "analysis"
-    SCALE = "scale"
-    LAYOUT = "layout"
-    CURRENT = "current"
-
-
-@dataclass(frozen=True, slots=True)
-class CloudOutput:
-    """保存成图实际使用的参数，允许用户还原排版后直接恢复导出。"""
-
-    result: WordCloudResult
-    config: WordCloudConfig
-    mask: Mask | None
-    source_count: int
-
-    def status(self, layout: Layout) -> OutputStatus:
-        """比较实际画布与蒙版内容，区分倍率变化和其他排版变化。"""
-        if layout.mask == self.mask and layout.settings.font_path:
-            current = layout.config()
-            if current == self.config:
-                return OutputStatus.CURRENT
-            if current == replace(self.config, scale=current.scale):
-                return OutputStatus.SCALE
-        return OutputStatus.LAYOUT
-
-    def can_recolor(self, layout: Layout) -> bool:
-        """仅配色发生变化时可以复用排版。"""
-        changed = replace(self.config, colormap=layout.settings.colormap)
-        return bool(
-            layout.settings.font_path
-            and layout.mask == self.mask
-            and changed != self.config
-            and changed == layout.config()
         )

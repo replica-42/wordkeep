@@ -1,48 +1,81 @@
 """组织工作台操作，协调计算引擎、领域状态和本地资源。
 
-导入
-    imports.import_kind(paths) 判断输入是带日期的记录还是普通文章。
-    read_records(path) 按行号补齐标识，返回按时间倒序排列的 Record 元组。
-    read_articles(paths, current, cancel, progress) 对照已有文章返回 Batch。
-    进度用当前文件序号和总数表示。调用方确认后通过 Batch.merge 合并选中项。
+工作台入口
+    WorkbenchAPI(preferences=None, *, runner=None, dispatch=None, executor=None)
+    从 Preferences 恢复一份工作区。默认使用本地模型，在调用线程完成命令。
+    传入 dispatch 时使用后台线程，宿主把收到的无参回调排队投递到所属线程。
+    注入的 executor 由调用方管理。交互式退出用 request_close() 取消运行中的任务，
+    宿主最终清理时用 shutdown() 结束任务并释放模型。
 
-工作区
-    preferences.Preferences(profile=None) 默认使用系统用户目录，可显式指定
-    其他目录。inputs() 组合筛选参数和词表，返回 AnalysisInputs。
-    workspace.open_workspace(preferences) 从用户配置、词表和排版偏好恢复
-    一个独立的 Workspace。sync_inputs 刷新分析条件，apply_resources 在字体
-    与配色列表就绪后补齐默认选项。
-    layout.SavedLayout.capture(workspace) 截取可持久化的排版设置。
-    WorkspaceStore.read() 和 save() 按分区读取和保存，read_mask(path)
-    将图片原始字节与尺寸组装为本次会话的蒙版。
+    snapshot() 返回只读 Snapshot。terms(query="", offset=0, limit=50) 默认按
+    出现次数降序返回 TermCount 元组，同次数按词语升序排列。sort_by 可选
+    word、occurrences、document_count，ascending=True 指定升序。先过滤、
+    再排序、最后分页，排序只对本次查询生效。
+    unavailable(action) 与快照共用同一组操作条件。
+    set_interaction(Interaction(...)) 用于报告设置页和对话框状态。
 
-词表
-    wordlists.WordListEditor 保存整表草稿。save() 返回已保存的词表快照，
-    需要确认时返回 None 并设置 review。save_edits 提交词频表中的批量修改。
-    wordlist_store.WordListStore 在原文与 WordListSnapshot 之间转换，
-    保存基准过期时通过 WordListChanged.current 返回最新快照。
+    命令返回 Operation。status 为 RUNNING、CANCELLING 或 WAITING 时仍未完成。
+    reason 表示等待或阻止原因，error 保存失败说明。通过 changed.connect(fn)
+    订阅工作台或单次操作的变化，fn 为无参回调，返回值用于取消订阅。
 
-蒙版预览
-    mask_preview.preview_mask 接收蒙版字节、首选字体、候选字体和调色盘，
-    返回 PNG 字节，无法排版时返回 None。每个工作台持有一个独立的
-    layout_cache.MaskLayoutCache。只改变配色时复用上一次预览布局。
+    import_files(paths, append=False) 读取记录或文章。等待时按 reason 调用
+    accept_import 或 confirm_replace，也可 cancel_import。
+    每一步可传入原 task_id。cancel(task_id) 请求中断正在执行的可取消任务。
+    append=True 时追加新文件，已在列表中的来源会跳过。remove_article(key)
+    仅从本次分析移除文章，移除最后一篇前需要确认。
 
-示例
-    在临时目录中打开工作区，读取文件并按默认选择导入。
+    set_period(kind, key) 指定回顾年份内的月、日或小时，clear_period() 恢复全年。
+    analyze() 分析当前范围，analyze_year() 计算年度关键词。
+    set_word_membership(words, target) 一次保存一个或多个词的归属，target
+    为 Membership.DICTIONARY、STOPWORDS 或 NORMAL。词表变更后清除失效结果，
+    由调用方另行发起分析。
+    set_layout 设置画布、字体、最多词数（max_words）、倍率及配色，
+    generate_cloud() 生成词云。分析与生成接受 force=True 显式重算或重新排版。
+    set_mask 接受图片路径、已确认的文字蒙版或 None。export_png(path,
+    expected=revision) 与 export_glyph_zip 按版本导出。
 
     >>> from pathlib import Path
     >>> from tempfile import TemporaryDirectory
-    >>> from threading import Event
-    >>> from wordkeep.application.imports import read_articles
-    >>> from wordkeep.application.preferences import Preferences
-    >>> from wordkeep.application.workspace import open_workspace
     >>> with TemporaryDirectory() as folder:
-    ...     path = Path(folder) / "随笔.txt"
+    ...     root = Path(folder)
+    ...     path = root / "札记.txt"
     ...     _ = path.write_text("清晨读书。", encoding="utf-8")
-    ...     work = open_workspace(Preferences(Path(folder) / "profile"))
-    ...     batch = read_articles([path], work.articles, Event(), print)
-    ...     work.replace_articles(batch.merge((), batch.selected))
-    ...     work.request().posts[0].text
-    1 1
-    '清晨读书。'
+    ...     api = WorkbenchAPI(Preferences(root / "profile"))
+    ...     api.import_files([path]).status.value
+    ...     api.snapshot().filename, api.snapshot().scope_count
+    ...     api.shutdown()
+    'succeeded'
+    ('札记.txt', 1)
+
+子包
+    workbench 组装工作台、派生快照、管理退出。tasks 调度任务和确认。
+    sources 导入原文，analysis 切换时段和执行分析，cloud 预览与生成词云，
+    settings 读写用户偏好与词表，向工作区同步分析条件。
 """
+
+from wordkeep.application.settings import Preferences
+from wordkeep.application.sources import ImportReview
+from wordkeep.application.tasks import Operation, Reason, Status, Task
+from wordkeep.application.workbench import (
+    Action,
+    Interaction,
+    Snapshot,
+    TermCount,
+    WorkbenchAPI,
+)
+from wordkeep.domain.workspace import Revision
+
+__all__ = [
+    "Action",
+    "ImportReview",
+    "Interaction",
+    "Operation",
+    "Preferences",
+    "Reason",
+    "Revision",
+    "Snapshot",
+    "Status",
+    "Task",
+    "TermCount",
+    "WorkbenchAPI",
+]

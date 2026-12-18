@@ -6,8 +6,8 @@ from unittest.mock import Mock
 import numpy as np
 from PIL import Image
 
-from wordkeep.application import mask_preview
-from wordkeep.application.layout_cache import MaskLayoutCache
+from wordkeep.application.cloud import MaskLayoutCache
+from wordkeep.application.cloud import preview as mask_preview
 from wordkeep.engines.cloud import generate_text_mask
 from wordkeep.engines.cloud.images import decode_mask
 

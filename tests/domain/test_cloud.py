@@ -1,18 +1,16 @@
-"""验证当前成图、上次成图和可导出性的状态切换。"""
+"""验证成图失效、固定布局换色与版本校验。"""
 
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from wordkeep.application.workspace import render_mask
+from wordkeep.application.cloud import render_mask
 from wordkeep.domain.analysis import AnalysisInputs
-from wordkeep.domain.articles import pasted
 from wordkeep.domain.cloud import (
     CloudSettings,
     Layout,
     Mask,
-    OutputStatus,
     TextMaskSettings,
 )
 from wordkeep.domain.wordlists import WordListSnapshot
@@ -30,86 +28,84 @@ def draw(work):
 
 
 @pytest.fixture
-def ready(work, result, font_path):
-    work.replace_articles((pasted("文章", "walk"),))
+def ready(work, result, font_path, make_article):
+    work.replace_articles((make_article("walk"),))
     work.accept_analysis(work.request(), result)
     work.set_layout(Layout(CloudSettings(font_path, 360, 180)))
     draw(work)
     return work
 
 
-def test_restore_layout_and_scale_reenables_export(ready):
+def test_layout_and_scale_changes_require_a_new_render(ready):
     work = ready
     layout = work.layout
-    image = work.export_png
+    output = work.output
     before = work.revision
     work.set_layout(layout)
-    assert work.revision == before
+    assert work.revision == before and work.output is output
     work.set_layout(Layout(replace(layout.settings, scale=2.0)))
-    assert work.output_status == OutputStatus.SCALE and work.export_png is None
-    assert work.previous.result.png == image and not work.can_recolor
+    assert work.output is work.export_png is None
     work.set_layout(Layout(replace(layout.settings, scale=2, max_words=80)))
-    assert work.output_status == OutputStatus.LAYOUT and not work.can_recolor
     work.set_layout(layout)
-    assert work.export_png == image and work.previous is None
+    assert work.export_png is None
     assert work.revision.layout == before.layout + 3
-    assert work.revision.image == before.image
+    assert work.revision.image == before.image + 1
     with pytest.raises(ValueError):
-        work.accept_output(before, work.output.result)
+        work.accept_output(before, output)
+    new = draw(work)
+    assert work.export_png == new.png
 
 
 def test_recolor_and_stale_mask_version(ready):
     work = ready
-    first = work.output.result
+    first = work.output
     work.set_layout(Layout(replace(work.layout.settings, colormap="summer")))
-    assert work.can_recolor and work.export_png is None
+    assert work.output is work.export_png is None
     version = work.revision
     colored = recolor_wordcloud(first.layout, "summer")
     work.accept_output(version, colored)
     assert work.export_png == colored.png and colored.png != first.png
-    assert work.output.result.layout is first.layout
+    assert work.output.layout is first.layout
     assert work.revision.image == version.image + 1
     version = work.revision
     work.set_layout(replace(work.layout, mask=Mask("图", 300, 175, first.png)))
-    assert work.output_status == OutputStatus.LAYOUT and not work.can_recolor
+    assert work.output is None
     with pytest.raises(ValueError):
         work.accept_output(version, colored)
-    assert work.previous.result is colored
+    assert work.export_png is None
 
 
-def test_stale_inputs_preserve_previous_until_next_render(ready, result):
+def test_input_changes_and_reanalysis_clear_output(ready, result, make_article):
     work = ready
-    first = work.output
     work.configure(AnalysisInputs(lists=WordListSnapshot("朋友")))
-    assert work.output_status == OutputStatus.ANALYSIS
-    assert work.export_png is None and work.previous is first
+    assert work.current_analysis is work.output is work.export_png is None
     work.accept_analysis(work.request(), result)
-    assert work.output is None and work.previous is first
-    work.accept_analysis(work.request(), result)
-    assert work.previous is first
     draw(work)
-    assert work.previous is None
+    work.accept_analysis(work.request(), result)
+    assert work.output is None
+    draw(work)
     item = work.articles[0]
-    work.append_articles((pasted("新标题", "walk", item),))
-    assert work.export_png and not work.previous
-    work.append_articles((pasted("新标题", "另一段", item),))
-    assert work.export_png is None and work.previous
+    work.append_articles((make_article("另一段", "另一篇.txt"),))
+    assert work.output is work.export_png is None
     work.replace_articles((item,))
-    assert work.previous is work.output is None
+    assert work.output is None
 
 
-def test_restore_analysis_period_allows_original_picture(
-    work, result, records, font_path
-):
+def test_period_changes_keep_cache_only(work, result, records, font_path):
     work.load_records(Path("records.jsonl"), records)
     work.set_period("month", "3")
     work.accept_analysis(work.request(), result)
     work.set_layout(Layout(CloudSettings(font_path, 360, 180)))
     output = draw(work)
-    work.clear_period()
-    assert work.output_status == OutputStatus.ANALYSIS and work.export_png is None
+    period = work.timeline.period
+    work.set_dates(period.start, period.end)
+    assert work.output is output and work.current_analysis is result
     work.set_period("month", "3")
-    assert work.export_png == output.png
+    work.clear_period()
+    assert work.current_analysis is work.output is work.export_png is None
+    work.set_period("month", "3")
+    assert work.current_analysis is work.output is None
+    assert work.lookup(work.request()) is result
 
 
 def test_mask_overrides_canvas_and_text_uses_alpha(ready, font_path):
@@ -127,4 +123,4 @@ def test_mask_overrides_canvas_and_text_uses_alpha(ready, font_path):
     work.set_layout(Layout(layout.settings, Mask("图", 400, 200, mask.data)))
     assert work.layout.config().background_color == "white"
     work.set_layout(layout)
-    assert work.layout.canvas == (360, 180) and work.export_png
+    assert work.layout.canvas == (360, 180) and work.export_png is None

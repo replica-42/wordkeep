@@ -1,9 +1,21 @@
-"""为词云和预览测试提供统一的字体文件及渲染参数。"""
+"""为工作区和渲染测试提供文章、字体及模型资源。"""
 
 import shutil
 from pathlib import Path
 
 import pytest
+
+
+@pytest.fixture
+def make_article(tmp_path):
+    """按文件名构造文章快照，文件解析由导入测试单独验证。"""
+    from wordkeep.domain.sources import Article
+    from wordkeep.engines.analysis import Post
+
+    def create(text, name="随笔.txt"):
+        return Article(Post(name, text), name, "", (tmp_path / name, ""))
+
+    return create
 
 
 @pytest.fixture

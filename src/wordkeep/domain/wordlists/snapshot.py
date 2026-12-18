@@ -1,11 +1,10 @@
-"""管理两张词表的原始文本、实际生效的词语及待确认的修改。"""
+"""管理两张词表的原文、词语归属与有效词条。"""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import cached_property
 from io import StringIO
-from types import MappingProxyType
 
 from wordkeep.engines.analysis import WordLists
 
@@ -136,84 +135,38 @@ class WordListSnapshot:
         )
         return updated._without(other, moves), moves
 
-    def edited(self, changes: Mapping[str, Membership]) -> WordListSnapshot:
-        """按调整顺序移动词语，保留其他行的顺序、缩进和原始换行。"""
-        result = self.cleaned
-        # 重新分析可能已读到其他编辑器写入的目标归属，保留这些词的原位置。
-        changed = {
-            word: Membership(target)
-            for word, target in changes.items()
-            if self.membership(word) != target
-        }
+    def with_membership(
+        self, words: Iterable[str], target: Membership
+    ) -> WordListSnapshot:
+        """一次设置一个或多个词的归属，按首次出现的顺序加入目标表。
+
+        整批校验通过后再生成新快照，已在目标表中的词保留原位置。
+        """
+        target = Membership(target)
+        selected: dict[str, None] = {}
+        for word in (words,) if isinstance(words, str) else words:
+            if (
+                not isinstance(word, str)
+                or not word
+                or word.startswith(BOM)
+                or word.strip() != word
+                or any(ord(c) < 32 for c in word)
+            ):
+                raise ValueError("词条格式无效")
+            selected[word] = None
+        if not selected:
+            raise ValueError("请选择词语")
+        changed = [word for word in selected if self.membership(word) != target]
+        if not changed:
+            return self
         affected = frozenset(changed)
+        result = self.cleaned
         for kind in (Membership.DICTIONARY, Membership.STOPWORDS):
             result = result._without(kind, affected)
-            additions = [word for word, target in changed.items() if target == kind]
-            if additions:
-                kept = result._value(kind)
-                newline = "\r\n" if "\r\n" in self._value(kind) else "\n"
-                if kept.removeprefix(BOM) and not kept.endswith(("\n", "\r")):
-                    kept += newline
-                result = replace(
-                    result, **{kind: kept + "".join(w + newline for w in additions)}
-                )
-        return result
-
-
-class WordEdits:
-    """记录词频表的批量调整，每次操作可整批撤销。"""
-
-    def __init__(self) -> None:
-        """创建空草稿，首次调整时绑定分析所用的原文件。"""
-        self._base: WordListSnapshot | None = None
-        self._pending: dict[str, Membership] = {}
-        self._history: list[dict[str, Membership]] = []
-
-    @property
-    def pending(self) -> Mapping[str, Membership]:
-        """按操作顺序提供待保存的目标归属。"""
-        return MappingProxyType(self._pending)
-
-    def rebase(self, base: WordListSnapshot) -> None:
-        """完成重新分析后，后续修改以最新文件为准，保留未保存的意图。"""
-        self._base = base
-
-    def stage(self, words: Iterable[str], target: Membership) -> None:
-        """将选中的词移到同一目标，恢复原归属即取消该词的待保存修改。"""
-        if self._base is None:
-            raise ValueError("请先分析正文")
-        target = Membership(target)
-        updated = self._pending.copy()
-        for word in (words,) if isinstance(words, str) else words:
-            if not word or word.strip() != word or any(ord(c) < 32 for c in word):
-                raise ValueError("词条格式无效")
-            if self._base.membership(word) == target:
-                updated.pop(word, None)
-            else:
-                updated[word] = target
-        if updated != self._pending:
-            self._history.append(self._pending)
-            self._pending = updated
-
-    def remove(self, word: str) -> None:
-        """撤销一个词的待保存修改。"""
-        if word in self._pending:
-            self._history.append(self._pending)
-            self._pending = self._pending.copy()
-            del self._pending[word]
-
-    def undo(self) -> None:
-        """恢复最近一次修改前的整批草稿。"""
-        if self._history:
-            self._pending = self._history.pop()
-
-    def discard(self) -> None:
-        """清空草稿和撤销记录，保留当前分析使用的词表。"""
-        self._pending = {}
-        self._history.clear()
-
-    def prepare(self) -> tuple[WordListSnapshot, WordListSnapshot]:
-        """返回需要核对的原文件和待保存内容，写入成功后由调用方清空草稿。"""
-        if not self._pending or self._base is None:
-            raise ValueError("没有待保存的词条")
-        return self._base, self._base.edited(self._pending)
+        if target == Membership.NORMAL:
+            return result
+        kept = result._value(target)
+        newline = "\r\n" if "\r\n" in self._value(target) else "\n"
+        if kept.removeprefix(BOM) and not kept.endswith(("\n", "\r")):
+            kept += newline
+        return replace(result, **{target: kept + "".join(w + newline for w in changed)})

@@ -1,0 +1,150 @@
+"""衔接排版偏好、词云生成、固定布局换色和带修订号的文件导出。"""
+
+from dataclasses import replace
+from pathlib import Path
+
+from wordkeep.application.cloud.layout import SavedLayout, WorkspaceStore
+from wordkeep.application.cloud.masks import read_mask
+from wordkeep.application.tasks import Operation, Reason, TaskRunner
+from wordkeep.domain.cloud import CloudSettings, Layout, Mask
+from wordkeep.domain.workspace import Workspace
+from wordkeep.engines.cloud import (
+    WordCloudLayout,
+    WordCloudResult,
+    export_glyph_zip,
+    generate_wordcloud,
+    list_colormaps,
+    recolor_wordcloud,
+)
+from wordkeep.infrastructure.storage import atomic_write
+
+
+def _updated(
+    settings: CloudSettings, key: str, value: str | int | float
+) -> CloudSettings:
+    if not isinstance(value, bool):
+        if key == "width":
+            return replace(settings, width=int(value))
+        if key == "height":
+            return replace(settings, height=int(value))
+        if key == "max_words":
+            return replace(settings, max_words=int(value))
+        if key == "scale":
+            return replace(settings, scale=float(value))
+        if key == "font" and isinstance(value, str) and Path(value).is_file():
+            return replace(settings, font_path=Path(value).absolute())
+        if key == "colormap" and isinstance(value, str) and value in list_colormaps():
+            return replace(settings, colormap=value)
+    raise ValueError("排版选项无效")
+
+
+def _destination(path: Path, suffix: str) -> Path:
+    return path if path.suffix.lower() == suffix else path.with_name(path.name + suffix)
+
+
+class CloudCommands:
+    """准备好只读输入再交给工作线程，成图和文件写入均在所属线程核对版本。"""
+
+    def __init__(
+        self, work: Workspace, store: WorkspaceStore, jobs: TaskRunner
+    ) -> None:
+        """关联工作区、排版存储和前台任务。"""
+        self._work = work
+        self._store = store
+        self._jobs = jobs
+
+    def update(self, key: str, value: str | int | float) -> Operation:
+        """只保存实际变化的排版选项，单独修改配色时自动复用布局。"""
+        w = self._work
+        try:
+            settings = _updated(w.layout.settings, key, value)
+        except TypeError, ValueError, OverflowError:
+            return Operation.blocked(Reason.INVALID_ARGUMENT)
+        if settings == w.layout.settings:
+            return Operation()
+        try:
+            self._store.save(SavedLayout(cloud=settings), "cloud")
+        except OSError as exc:
+            return self._jobs.fail(exc)
+        # 只把换色需要的位置传给本次任务，排版生效后旧图片立即失效。
+        layout = w.output.layout if key == "colormap" and w.output else None
+        w.set_layout(replace(w.layout, settings=settings))
+        if layout is not None:
+            return self.render(recolor=layout)
+        self._jobs.changed.emit()
+        return Operation()
+
+    def mask(self, value: Mask | Path | None) -> Operation:
+        """应用文字预览、载入本地图片或移除蒙版，只持久化文字配方。"""
+        w = self._work
+        try:
+            mask = read_mask(value) if isinstance(value, Path) else value
+            if mask == w.layout.mask:
+                return Operation()
+            recipe = mask.recipe if mask else None
+            self._store.save(SavedLayout(mask=recipe), "mask")
+        except (OSError, ValueError) as exc:
+            return self._jobs.fail(exc)
+        w.set_layout(Layout(w.layout.settings, mask))
+        self._jobs.changed.emit()
+        return Operation()
+
+    def render(self, *, recolor: WordCloudLayout | None = None) -> Operation:
+        """按当前频次重新排版或仅更换颜色，拒绝覆盖后续修订。"""
+        w = self._work
+        analysis = w.current_analysis
+        assert analysis is not None
+        revision, mask = w.revision, w.layout.mask
+        try:
+            config = w.layout.config()
+        except ValueError as exc:
+            return self._jobs.fail(exc)
+
+        def accept(result: WordCloudResult) -> Reason | None:
+            if revision != w.revision:
+                return Reason.REVISION_CHANGED
+            w.accept_output(revision, result)
+            return None
+
+        if recolor is not None:
+            return self._jobs.start(
+                "recolor",
+                lambda *_: recolor_wordcloud(recolor, config.colormap),
+                accept,
+            )
+
+        return self._jobs.start(
+            "generate",
+            lambda *_: generate_wordcloud(
+                analysis.frequencies, config, mask=mask.data if mask else None
+            ),
+            accept,
+        )
+
+    def export(self, path: Path, *, glyphs: bool) -> Operation:
+        """同步保存 PNG，按字导出时先在后台裁剪，再核对成图版本。"""
+        w = self._work
+        revision, output = w.revision, w.output
+        assert output is not None
+        if glyphs:
+            mask = w.layout.mask
+            if not mask or not mask.glyphs:
+                return Operation.blocked(Reason.INVALID_ARGUMENT)
+            boxes = mask.glyphs
+
+            def save(data: bytes) -> Reason | None:
+                if revision != w.revision:
+                    return Reason.REVISION_CHANGED
+                atomic_write(_destination(path, ".zip"), data)
+                return None
+
+            return self._jobs.start(
+                "export",
+                lambda *_: export_glyph_zip(output.png, boxes, output.layout.scale),
+                save,
+            )
+        try:
+            atomic_write(_destination(path, ".png"), output.png)
+        except (OSError, ValueError) as exc:
+            return self._jobs.fail(exc)
+        return Operation()

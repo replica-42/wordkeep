@@ -12,8 +12,8 @@ from unittest import TestCase, skipUnless
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
-from wordkeep.application.imports import read_articles
-from wordkeep.domain.articles import ImportKind, pasted
+from wordkeep.application.sources import read_articles
+from wordkeep.domain.sources import ImportKind, merge_articles
 from wordkeep.infrastructure.imports import extract
 
 
@@ -80,7 +80,7 @@ class ArticleFilesTest(TestCase):
         batch = self.load([folder, other])
         self.assertEqual(len(batch.rows), 3)
         self.assertEqual(sum(batch.skipped.values()), 8)
-        items = batch.merge((), {0, 1, 2})
+        items = batch.pick({0, 1, 2})
         self.assertEqual(items[0].post.text, "第一段\n第二段")
         self.assertEqual(items[1].post.text, "同名新内容")
         self.assertEqual(items[0].location, "日记/三月/下旬")
@@ -142,7 +142,7 @@ print('旧稿')
         self.assertIn("周末，我和朋友读书。", batch.rows[0].article.post.text)
 
     def test_partial_errors_and_repeated_content(self):
-        """重复正文默认不选，单文件损坏时保留其他文章。"""
+        """相同正文只保留第一篇，单文件损坏时保留其他文章。"""
         path = self.root / "文章.zip"
         with ZipFile(path, "w") as z:
             z.writestr("1.txt", "正文\r\n")
@@ -157,29 +157,55 @@ print('旧稿')
         batch = self.load([path])
         self.assertEqual(batch.selected, {0})
         self.assertEqual(batch.rows[1].kind, ImportKind.DUPLICATE)
-        self.assertTrue(all(row.detail and not row.article for row in batch.rows[2:]))
+        self.assertIn("1.txt", batch.rows[1].detail)
+        self.assertTrue(all(row.detail and not row.article for row in batch.rows[1:]))
         self.assertIn("UTF-8", batch.rows[5].detail)
         self.assertIn("加密", batch.rows[6].detail)
-        self.assertEqual(len(batch.merge((), set(range(7)))), 2)
-        self.assertEqual(len(self.load([path, path]).merge((), set(range(14)))), 2)
+        self.assertEqual(len(batch.pick(set(range(7)))), 1)
+        self.assertEqual(len(self.load([path, path]).pick(set(range(14)))), 1)
 
-    def test_update_is_opt_in_stable_and_keeps_order(self):
-        """显式接受同源更新后，文章保留原标识和顺序。"""
-        paths = [self.root / "a.txt", self.root / "b.txt"]
+    def test_existing_files_are_skipped_even_if_the_content_changed(self):
+        """已在列表中的文件沿用导入时的正文，新增文件可以正常追加。"""
+        paths = [self.root / "a.txt", self.root / "b.txt", self.root / "c.txt"]
         for path in paths:
             path.write_text(path.name, encoding="utf-8")
-        current = self.load(paths).merge((), {0, 1})
+        current = self.load(paths[:2]).pick({0, 1})
         paths[0].write_text("新内容", encoding="utf-8")
         batch = self.load(paths, current)
-        self.assertEqual(batch.rows[0].kind, ImportKind.UPDATE)
-        self.assertEqual(batch.rows[1].kind, ImportKind.UNCHANGED)
-        self.assertFalse(batch.selected)
-        self.assertIsNone(batch.rows[1].article)
-        self.assertEqual(batch.merge(current, set()), current)
-        updated = batch.merge(current, {0, 1})
-        self.assertEqual(updated[0].post.id, current[0].post.id)
-        self.assertEqual(updated[0].post.text, "新内容")
-        self.assertIs(updated[1], current[1])
+        self.assertEqual(batch.selected, {2})
+        for row in batch.rows[:2]:
+            self.assertEqual(row.kind, ImportKind.EXISTING)
+            self.assertIsNone(row.article)
+        merged = merge_articles(current, batch.pick({0, 1, 2}))
+        self.assertEqual([a.post.text for a in merged], ["a.txt", "b.txt", "c.txt"])
+
+    def test_archive_members_have_independent_sources(self):
+        """重新追加压缩包时只读新增成员，按完整成员路径区分同名文件。"""
+        path = self.root / "日记.zip"
+        with ZipFile(path, "w") as z:
+            z.writestr("三月/日记.txt", "初春")
+        current = self.load([path]).pick({0})
+        with ZipFile(path, "w") as z:
+            z.writestr("三月/日记.txt", b"\xff")
+            z.writestr("四月/日记.txt", "春雨")
+        batch = self.load([path], current)
+        self.assertEqual(batch.rows[0].kind, ImportKind.EXISTING)
+        self.assertEqual(batch.selected, {1})
+        self.assertEqual(batch.pick(batch.selected)[0].post.text, "春雨")
+
+    def test_relative_and_absolute_paths_share_one_source(self):
+        """同一个文件换用绝对路径追加时仍视为已有文件。"""
+        from contextlib import chdir
+
+        path = self.root / "记录.txt"
+        path.write_text("原文", encoding="utf-8")
+        with chdir(self.root):
+            current = self.load([Path(path.name)]).pick({0})
+        path.write_text("外部修改", encoding="utf-8")
+        (row,) = self.load([path], current).rows
+        self.assertEqual(row.kind, ImportKind.EXISTING)
+        self.assertIsNone(row.article)
+        self.assertEqual(current[0].post.text, "原文")
 
     def test_limits_and_cancellation_leave_input_intact(self):
         """超过容量限制或取消扫描时保留原文件。"""
@@ -187,20 +213,23 @@ print('旧稿')
         path.write_bytes(b"12345")
         with patch("wordkeep.infrastructure.imports.articles.MAX_BYTES", 4):
             self.assertIn("超过", self.load([path]).rows[0].detail)
-        with patch("wordkeep.application.imports.MAX_FILES", 1):
+        with patch("wordkeep.application.sources.imports.MAX_FILES", 1):
             with self.assertRaisesRegex(ValueError, "文件"):
                 self.load([path, path])
-        with patch("wordkeep.application.imports.MAX_BATCH", 4):
+        with patch("wordkeep.application.sources.imports.MAX_BATCH", 4):
             with self.assertRaisesRegex(ValueError, "分批"):
                 self.load([path])
-        with patch("wordkeep.domain.articles.MAX_ARTICLE", 4):
+        with patch("wordkeep.domain.sources.articles.MAX_ARTICLE", 4):
             self.assertIn("单篇正文", self.load([path]).rows[0].detail)
-        with patch("wordkeep.application.imports.MAX_TEXT", 4):
+        with patch("wordkeep.application.sources.imports.MAX_TEXT", 4):
             with self.assertRaisesRegex(ValueError, "分批"):
                 self.load([path])
-        with patch("wordkeep.domain.articles.MAX_TEXT", 6):
+        other = self.root / "b.txt"
+        other.write_text("文章", encoding="utf-8")
+        current = self.load([other]).pick({0})
+        with patch("wordkeep.domain.sources.articles.MAX_TEXT", 6):
             with self.assertRaisesRegex(ValueError, "工作区"):
-                self.load([path]).merge((pasted("", "文章"),), {0})
+                merge_articles(current, self.load([path]).pick({0}))
         self.cancel.set()
         with self.assertRaises(CancelledError):
             self.load([path])

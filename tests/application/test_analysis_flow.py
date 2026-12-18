@@ -1,16 +1,9 @@
-"""用真实模型、临时用户目录和跨年记录串联工作区状态变化。"""
+"""用真实模型从工作台入口串联跨年导入、重算、换色和导出。"""
 
 import pytest
 
-from wordkeep.application.imports import read_records
-from wordkeep.application.layout import SavedLayout, WorkspaceStore
-from wordkeep.application.preferences import Preferences
-from wordkeep.application.wordlists import save_edits
-from wordkeep.application.workspace import open_workspace
-from wordkeep.domain.cloud import CloudSettings, Layout
+from wordkeep.application import Preferences, Reason, Status, WorkbenchAPI
 from wordkeep.domain.wordlists import Membership
-from wordkeep.engines.analysis import AnalysisRunner, HanLPAnnotator
-from wordkeep.engines.cloud import generate_wordcloud
 
 
 @pytest.mark.integration
@@ -23,40 +16,60 @@ def test_record_analysis_cache_reanalysis_and_reopen(tmp_path, model_home, font_
         encoding="utf-8",
     )
     prefs = Preferences(tmp_path / "profile")
-    work = open_workspace(prefs)
-    work.load_records(source, read_records(source))
-    work.set_period("month", "3")
-    runner = AnalysisRunner(HanLPAnnotator, workers=1)
-
-    def analyze():
-        request = work.request()
-        inputs = request.inputs
-        result = runner.analyze(
-            request.posts,
-            config=inputs.config,
-            word_lists=inputs.lists.words,
-            batch_size=inputs.batch_size,
+    api = WorkbenchAPI(prefs)
+    work = api.workspace
+    try:
+        assert api.import_files([source]).status == Status.SUCCEEDED
+        assert api.set_period("month", "3").done
+        assert api.analyze().status == Status.SUCCEEDED
+        assert api.terms("咖啡")[0].occurrences == 2
+        coffee = next(t for t in work.current_analysis.terms if t.text == "咖啡")
+        assert coffee.examples == coffee.example_post_ids == ()
+        assert len(coffee.post_ids) == coffee.document_count == 2
+        assert api.analyze_year().task_id is None
+        assert work.review_result is work.current_analysis
+        assert len(work.timeline.review.excerpts(coffee)) == 2
+        for key, value in (("font", str(font_path)), ("width", 640), ("height", 320)):
+            assert api.set_layout(key, value).status == Status.SUCCEEDED
+        assert api.generate_cloud().status == Status.SUCCEEDED
+        image = work.output
+        assert work.export_png == image.png
+        old = api.revision
+        assert (
+            api.set_word_membership("咖啡", Membership.STOPWORDS).status
+            == Status.SUCCEEDED
         )
-        return work.accept_analysis(request, result)
-
-    analyze()
-    assert work.current_analysis.frequencies["咖啡"] == 2
-    annual = work.request(annual=True)
-    assert work.lookup(annual) is work.current_analysis
-    work.accept_analysis(annual, work.lookup(annual))
-    work.set_layout(Layout(CloudSettings(font_path, 640, 320)))
-    image = generate_wordcloud(
-        work.current_analysis.frequencies, work.layout.config(), seed=5
+        assert work.export_png is work.output is work.current_analysis is None
+        assert (
+            api.export_png(tmp_path / "旧图.png", expected=old).reason
+            == Reason.REVISION_CHANGED
+        )
+        assert work.review_result is None and work.lookup(work.request()) is None
+        assert api.analyze().status == Status.SUCCEEDED
+        assert not api.terms("咖啡")
+        assert api.terms("朋友")[0].occurrences == 2
+        assert api.generate_cloud().status == Status.SUCCEEDED
+        original = work.output
+        revision = api.revision
+        target = tmp_path / "成图.png"
+        assert (
+            api.export_png(target.with_suffix(""), expected=revision).status
+            == Status.SUCCEEDED
+        )
+        assert target.read_bytes() == original.png
+        assert api.set_layout("colormap", "viridis").status == Status.SUCCEEDED
+        assert work.output.layout == original.layout
+        assert (
+            api.export_png(target, expected=revision).reason == Reason.REVISION_CHANGED
+        )
+        assert target.read_bytes() == original.png
+        assert api.export_png(target, expected=api.revision).status == Status.SUCCEEDED
+        assert target.read_bytes() == work.export_png != original.png
+    finally:
+        api.shutdown()
+    other = WorkbenchAPI(Preferences(prefs.profile))
+    assert (
+        other.workspace.layout == work.layout and other.workspace.inputs == work.inputs
     )
-    work.accept_output(work.revision, image)
-    assert work.export_png == image.png
-    work.edits.stage(["咖啡"], Membership.STOPWORDS)
-    save_edits(work, prefs)
-    assert work.export_png is None and work.previous.result is image
-    assert work.review_result is None and work.lookup(work.request()) is None
-    diff = analyze()
-    assert diff.removed == {"咖啡"} and work.current_analysis.frequencies["朋友"] == 2
-    WorkspaceStore(prefs.profile).save(SavedLayout.capture(work))
-    other = open_workspace(Preferences(prefs.profile))
-    assert other.layout == work.layout and other.inputs == work.inputs
-    assert other.timeline is None and other.previous is None
+    assert other.workspace.timeline is None and other.workspace.output is None
+    other.shutdown()

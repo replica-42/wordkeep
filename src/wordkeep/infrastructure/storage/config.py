@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .files import atomic_write, file_lock
+from wordkeep.infrastructure.storage.files import atomic_write, file_lock
 
 
 def read_config(path: Path) -> dict[str, Any]:
@@ -14,8 +14,7 @@ def read_config(path: Path) -> dict[str, Any]:
     except FileNotFoundError:
         return {}
     if not isinstance(value, dict) or any(
-        not isinstance(value.get(key, {}), dict)
-        for key in ("analysis", "runtime", "layout")
+        not isinstance(value.get(key, {}), dict) for key in ("analysis", "runtime")
     ):
         raise ValueError(f"应用配置格式无效：{path}")
     return value

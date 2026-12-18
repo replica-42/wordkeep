@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from wordkeep.domain.timeline import AnalysisRange, AnnualSummary
+from wordkeep.domain.sources import AnalysisRange, AnnualSummary
 from wordkeep.engines.analysis import Post, Term
 
 

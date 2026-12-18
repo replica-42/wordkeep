@@ -8,7 +8,7 @@ from threading import Event
 from typing import Literal
 from uuid import uuid4
 
-from wordkeep.domain.articles import (
+from wordkeep.domain.sources import (
     MAX_FILES,
     MAX_TEXT,
     Article,
@@ -16,9 +16,11 @@ from wordkeep.domain.articles import (
     Batch,
     Candidate,
     ImportKind,
+    Record,
     normalize,
+    ordered_records,
+    record_id,
 )
-from wordkeep.domain.records import Record, ordered_records, record_id
 from wordkeep.engines.analysis import Post
 from wordkeep.infrastructure.imports import (
     FORMATS,
@@ -68,7 +70,6 @@ def read_articles(
     """返回供确认的清单。单篇错误记入对应行，取消或超限时放弃整次扫描。"""
     files, skipped = scan_files(paths, cancel, max_files=MAX_FILES)
     index = ArticleIndex(current)
-    seen = set()
     rows = []
     chars = 0
     with closing(DocumentReader()) as reader:
@@ -79,9 +80,11 @@ def read_articles(
                 progress(i, len(files))
                 if cancel.is_set():
                     raise CancelledError
+            source = entry.source
+            if source in index:
+                rows.append(Candidate.existing(entry.name, entry.location))
+                continue
             try:
-                if entry.source in seen:
-                    raise ValueError("本批次已包含")
                 body = normalize(reader.read(entry))
             except ValueError as error:
                 rows.append(
@@ -92,10 +95,9 @@ def read_articles(
             else:
                 chars += len(body)
                 article = Article(
-                    Post(uuid4().hex, body), entry.name, entry.location, entry.source
+                    Post(uuid4().hex, body), entry.name, entry.location, source
                 )
                 rows.append(index.classify(article))
-                seen.add(entry.source)
             if reader.bytes_read > MAX_BATCH or chars > MAX_TEXT:
                 raise ValueError("本次读取超过 128 MiB 或 800 万字，请分批导入。")
     if cancel.is_set():

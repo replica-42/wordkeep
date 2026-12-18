@@ -1,16 +1,19 @@
 """在临时用户目录验证桌面版配置格式与工作区恢复。"""
 
 import json
-from dataclasses import replace
 
 import pytest
 from PIL import Image
 
-from wordkeep.application.layout import SavedLayout, WorkspaceStore, read_mask
-from wordkeep.application.preferences import Preferences
-from wordkeep.application.workspace import open_workspace, render_mask, sync_inputs
+from wordkeep.application.cloud import (
+    SavedLayout,
+    WorkspaceStore,
+    read_mask,
+    render_mask,
+)
+from wordkeep.application.settings import Preferences, sync_inputs
+from wordkeep.application.workbench import open_workspace
 from wordkeep.domain.analysis import StaleReason
-from wordkeep.domain.articles import pasted
 from wordkeep.domain.cloud import CloudSettings, Layout, TextMaskSettings
 from wordkeep.engines.analysis import AnalysisResult
 
@@ -21,7 +24,8 @@ def test_defaults_and_legacy_paths_are_ignored(tmp_path):
     assert (
         prefs.inputs().batch_size == 32 and prefs.inputs().config.min_occurrences == 2
     )
-    assert prefs.log_level() == "WARNING" and not prefs.splits()
+    assert prefs.inputs().config.max_examples == 0
+    assert prefs.log_level() == "WARNING"
     external = tmp_path / "旧词表.txt"
     external.write_bytes("旧数据".encode())
     prefs.word_lists.files.dictionary.write_bytes("图书馆".encode())
@@ -46,8 +50,9 @@ def test_defaults_and_legacy_paths_are_ignored(tmp_path):
     assert (
         reopened.inputs().batch_size == 80
         and reopened.inputs().config.min_occurrences == 3
+        and reopened.inputs().config.max_examples == 0
     )
-    assert reopened.splits() == {"review": 0.25} and reopened.log_level() == "DEBUG"
+    assert reopened.log_level() == "DEBUG"
     saved = json.loads(prefs.config_path.read_bytes())
     assert saved["custom"] == config["custom"]
     assert saved["analysis"] == {
@@ -56,10 +61,15 @@ def test_defaults_and_legacy_paths_are_ignored(tmp_path):
         "hanlp_home": "old",
     }
     assert external.read_bytes() == "旧数据".encode()
-    reopened.set_split("cloud", 0.8)
-    assert prefs.splits()["cloud"] == 0.8
-    reopened.reset_splits()
-    assert prefs.splits() == dict.fromkeys(("workspace", "cloud", "review"))
+    assert saved["layout"] == config["layout"]
+
+
+def test_legacy_pane_settings_do_not_affect_analysis(tmp_path):
+    prefs = Preferences(tmp_path)
+    prefs.config_path.write_bytes(b'{"layout":"legacy"}')
+    prefs.set_analysis(64, 3)
+    assert open_workspace(prefs).inputs.config.min_occurrences == 3
+    assert json.loads(prefs.config_path.read_bytes())["layout"] == "legacy"
 
 
 @pytest.mark.parametrize("value", [0, True, -1, 1.5, 2**53, "32"])
@@ -74,10 +84,10 @@ def test_invalid_settings_preserve_config(tmp_path, value):
     assert saved == prefs.config_path.read_bytes()
 
 
-def test_unreadable_inputs_disable_previous_results(tmp_path):
+def test_unreadable_inputs_disable_previous_results(make_article, tmp_path):
     prefs = Preferences(tmp_path)
     work = open_workspace(prefs)
-    work.replace_articles((pasted("", "正文"),))
+    work.replace_articles((make_article("正文"),))
     work.accept_analysis(work.request(), AnalysisResult((), 1, 1))
     prefs.config_path.write_bytes(b'{"analysis":[]}')
     with pytest.raises(ValueError):
@@ -111,50 +121,56 @@ def test_legacy_files_restore_independently(tmp_path, font_path):
     work = open_workspace(prefs)
     assert work.timeline is None and work.layout.mask is None
     assert work.layout.settings == CloudSettings(font_path, 720, 360, 80, "ocean", 2)
-    assert (
-        work.text_mask == TextMaskSettings("拾言", None, 400, 300) and work.zoom == "50"
-    )
-    (folder / "text_mask.json").write_bytes(b"{")
-    assert open_workspace(prefs).text_mask is None
+    assert work.mask_defaults() == TextMaskSettings("拾言", font_path, 720, 360)
+    for name in ("text_mask", "cloud_zoom"):
+        (folder / f"{name}.json").write_bytes(b"{")
     assert open_workspace(prefs).layout == work.layout
 
 
-def test_save_restart_draft_and_applied_mask_are_independent(tmp_path, font_path):
+def test_save_restart_restores_only_applied_text_mask(
+    make_article, tmp_path, font_path
+):
     prefs = Preferences(tmp_path)
     work = open_workspace(prefs)
     applied = TextMaskSettings("WK", font_path, 600, 300, bold=True, italic=True)
-    work.text_mask = replace(applied, text="草稿")
     work.set_layout(
         Layout(
             CloudSettings(font_path, 900, 600, 80, "summer", 2), render_mask(applied)
         )
     )
-    work.zoom = "100"
-    work.replace_articles((pasted("", "正文"),))
+    work.replace_articles((make_article("正文"),))
     store = WorkspaceStore(tmp_path)
     store.save(SavedLayout.capture(work))
-    assert "草稿" in (store.directory / "text_mask.json").read_text(encoding="utf-8")
+    assert {p.name for p in store.directory.iterdir()} == {"cloud.json", "mask.json"}
+    # 旧版编辑器留下的未应用文字应被忽略。
+    draft = {"text": "草稿", "width": 500, "height": 300, "font_path": str(font_path)}
+    (store.directory / "text_mask.json").write_text(json.dumps(draft), encoding="utf-8")
     reopened = open_workspace(Preferences(tmp_path))
-    assert reopened.layout == work.layout
-    assert reopened.text_mask == work.text_mask and reopened.zoom == "100"
+    assert reopened.layout == work.layout and reopened.mask_defaults() == applied
     assert not reopened.articles and reopened.output is None
-    assert not list(store.directory.glob("*.png"))
     image = tmp_path / "形状.png"
     Image.new("RGB", (250, 150)).save(image)
     reopened.set_layout(Layout(reopened.layout.settings, read_mask(image)))
+    assert reopened.mask_defaults() == TextMaskSettings("拾言", font_path, 250, 150)
     store.save(SavedLayout.capture(reopened), "mask")
     final = open_workspace(prefs)
-    assert final.layout.mask is None and final.text_mask == work.text_mask
-    assert final.layout.settings == work.layout.settings
-    assert not (store.directory / "analysis_range.json").exists()
+    assert final.layout.mask is None and final.layout.settings == work.layout.settings
+    assert final.mask_defaults() == TextMaskSettings("拾言", font_path, 900, 600)
+    assert json.loads((store.directory / "text_mask.json").read_bytes()) == draft
 
 
-def test_validation_precedes_all_section_writes(tmp_path):
+def test_invalid_active_mask_preserves_cloud_settings(tmp_path):
+    prefs = Preferences(tmp_path)
     store = WorkspaceStore(tmp_path)
-    store.save(SavedLayout(), "cloud_zoom")
-    with pytest.raises(ValueError):
-        store.save(SavedLayout(cloud_zoom="50"), "cloud_zoom", "analysis_range")
-    assert store.read().cloud_zoom == "fit"
-    with pytest.raises(ValueError):
-        store.save(SavedLayout(cloud_zoom="bad"), "cloud", "cloud_zoom")
-    assert not (store.directory / "cloud.json").exists()
+    settings = CloudSettings(width=720, height=360)
+    store.save(SavedLayout(cloud=settings))
+    (store.directory / "mask.json").write_bytes(b"{")
+    assert open_workspace(prefs).layout == Layout(settings)
+
+
+@pytest.mark.parametrize("section", ["text_mask", "cloud_zoom", "analysis_range"])
+def test_validation_precedes_all_section_writes(tmp_path, section):
+    store = WorkspaceStore(tmp_path)
+    with pytest.raises(ValueError, match="未知工作区设置"):
+        store.save(SavedLayout(), "cloud", section)
+    assert not store.directory.exists()

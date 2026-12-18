@@ -2,31 +2,16 @@
 
 from pathlib import Path
 
-from wordkeep.domain.wordlists import WordListSnapshot, parse_word_list
-from wordkeep.engines.analysis import WordLists
-from wordkeep.infrastructure.storage import (
-    WordListFiles,
-    read_text,
-    read_word_list_pair,
-)
-
-
-def load_word_list(path: str | Path) -> frozenset[str]:
-    """解析单份词表并保留行号校验。"""
-    return parse_word_list(read_text(Path(path)))
-
-
-def load_word_lists(dictionary: Path, stopwords: Path) -> WordLists:
-    """共同读取两张表，返回本次分析使用的词条集合。"""
-    return WordListSnapshot(*read_word_list_pair(dictionary, stopwords)).words
+from wordkeep.domain.wordlists import WordListSnapshot
+from wordkeep.infrastructure.storage import WordListFiles
 
 
 class WordListChanged(ValueError):
     """保存基准已失效，current 是锁内读到的最新文件。"""
 
     def __init__(self, current: WordListSnapshot) -> None:
-        """保留两份实际内容，供调用方重新确认。"""
-        super().__init__("词表已更改，请重新确认。")
+        """提供锁内读到的两份文件，供工作区同步分析条件。"""
+        super().__init__("词表文件已更改，请重新加载后再编辑。")
         self.current = current
 
 
@@ -42,7 +27,7 @@ class WordListStore:
         return WordListSnapshot(*self.files.read())
 
     def save(self, before: WordListSnapshot, after: WordListSnapshot) -> None:
-        """提交合法快照，文件已变化时将最新快照交给上层重新确认。"""
+        """提交合法快照，文件已变化时抛出包含最新快照的冲突错误。"""
         after.validate_for_save()
         current = self.files.replace(
             (before.dictionary, before.stopwords), (after.dictionary, after.stopwords)
