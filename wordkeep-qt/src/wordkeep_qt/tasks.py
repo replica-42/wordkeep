@@ -11,6 +11,8 @@ from wordkeep_backend.core.analysis import AnalysisProgressCallback
 from wordkeep_backend.core.inference import check_cancelled
 from wordkeep_backend.core.memory import is_allocation_error
 
+from .operations import Operation, Reason, Status
+
 logger = logging.getLogger(__name__)
 
 
@@ -70,7 +72,9 @@ class TaskRunner(QObject):
         self.pool.setMaxThreadCount(2)
         self.job: Job | None = None
         self.completed: Callable | None = None
-        self.job_kind = ""
+        self.current: Operation | None = None
+        self.waiting: Operation | None = None
+        self._task_number = 0
         self.analysis_progress = -1.0
         self.closing = False
         self._progress_text = self._notice = self.error = ""
@@ -93,9 +97,15 @@ class TaskRunner(QObject):
             self.changed.emit()
 
     def shutdown(self) -> None:
-        # Stop the Qt timer on the GUI thread before releasing the workbench.
+        self.closing = True
         self._reset_notice()
+        if self.job:
+            self.job.cancelled.set()
         self.pool.waitForDone()
+        if operation := self.current:
+            self.job = self.completed = self.current = None
+            operation._update(Status.CANCELLED)
+        self.resolve_waiting(None, cancelled=True)
 
     def report_error(self, message: str) -> None:
         self._reset_notice()
@@ -116,6 +126,18 @@ class TaskRunner(QObject):
             return StatusKind.STALE, stale_hint
         return StatusKind.IDLE, ""
 
+    @property
+    def job_kind(self) -> str:
+        return self.current.kind if self.current else ""
+
+    @property
+    def cancellable(self) -> bool:
+        return bool(
+            self.job
+            and not self.job.cancelled.is_set()
+            and self.job_kind in ("analyze", "annual", "generate", "articles")
+        )
+
     def state(self, stale_hint: str = "") -> dict:
         kind, message = self._status(stale_hint)
         return dict(
@@ -125,11 +147,7 @@ class TaskRunner(QObject):
             status=message,
             statusKind=kind.value,
             error=self.error,
-            cancellable=bool(
-                self.job
-                and not self.job.cancelled.is_set()
-                and self.job_kind in ("analyze", "annual", "generate", "articles")
-            ),
+            cancellable=self.cancellable,
         )
 
     def start[T](
@@ -137,13 +155,16 @@ class TaskRunner(QObject):
         kind: str,
         status: str,
         action: Callable[[Event, AnalysisProgressCallback], T],
-        done: Callable[[T], None],
-    ) -> None:
+        done: Callable[[T], Reason | None],
+    ) -> Operation:
         if self.job or self.closing:
-            return
+            return Operation.blocked(Reason.CLOSING if self.closing else Reason.BUSY)
+        self._task_number += 1
+        operation = Operation(Status.RUNNING, task_id=self._task_number, kind=kind)
+        self.current = operation
         self._reset_notice()
         self.error = ""
-        self.job_kind, self._progress_text, self.completed = kind, status, done
+        self._progress_text, self.completed = status, done
         self.job = Job(kind, action)
         self.job.signals.progress.connect(
             self._analysis_progress, Qt.ConnectionType.QueuedConnection
@@ -153,6 +174,7 @@ class TaskRunner(QObject):
         )
         self.changed.emit()
         self.pool.start(self.job)
+        return operation
 
     @Slot(int, int)
     def _analysis_progress(self, completed: int, total: int) -> None:
@@ -172,31 +194,60 @@ class TaskRunner(QObject):
 
     @Slot(object, object)
     def _finish(self, result: object, error: Exception | None) -> None:
+        if self.closing and self.job is None:
+            return  # shutdown() already settled the queued result.
         assert self.job is not None and self.completed is not None
         cancelled = self.job.cancelled.is_set() or isinstance(error, CancelledError)
+        # Applying a result can start another task (e.g. an annual review).
+        # Keep the original handle separate from the next task.
+        operation = self.current
+        assert operation is not None
         done, kind = self.completed, self.job_kind
-        self.job = self.completed = None
-        self.job_kind = self._progress_text = ""
+        self.job = self.completed = self.current = None
+        self._progress_text = ""
         self.analysis_progress = -1.0
         if self.closing:
+            operation._update(Status.CANCELLED)
             self.stopped.emit()
             return
         try:
             if cancelled:
                 self.notify("已取消，已完成的结果仍保留。")
+                operation._update(Status.CANCELLED)
             elif error:
                 self.error = _error_message(error)
+                operation._update(Status.FAILED, error=self.error)
             else:
-                done(result)
+                reason = done(result)
+                if reason == Reason.REVISION_CHANGED:
+                    operation._update(Status.BLOCKED, reason)
+                elif reason:
+                    self.waiting = operation
+                    operation._update(Status.WAITING, reason)
+                else:
+                    operation._update(Status.SUCCEEDED)
         except Exception as failure:
             logger.exception("Cannot apply task result: %s", kind)
             self.error = _error_message(failure)
+            operation._update(Status.FAILED, error=self.error)
         self.changed.emit()
         QTimer.singleShot(0, self, self.finished.emit)
 
+    def resolve_waiting(self, reason: Reason | None, *, cancelled: bool) -> None:
+        operation = self.waiting
+        if operation is None:
+            return
+        if reason:
+            operation._update(Status.WAITING, reason)
+        else:
+            self.waiting = None
+            operation._update(Status.CANCELLED if cancelled else Status.SUCCEEDED)
+        self.changed.emit()
+
     @Slot()
     def cancel(self) -> None:
-        if self.job is not None:
+        if self.job is not None and self.current is not None:
             self.job.cancelled.set()
             self.analysis_progress = -1.0
+            self.current._update(Status.CANCELLING)
             self.changed.emit()
