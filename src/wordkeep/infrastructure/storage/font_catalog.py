@@ -6,13 +6,12 @@ from collections.abc import Callable
 from pathlib import Path
 from time import time
 
+from wordkeep.infrastructure.storage.files import atomic_write
 from wordkeep.infrastructure.system import (
     SystemFont,
     font_directory_stamps,
     list_system_fonts,
 )
-
-from .files import atomic_write
 
 MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 logger = logging.getLogger(__name__)

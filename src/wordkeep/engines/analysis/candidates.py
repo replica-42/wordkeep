@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from .types import AnnotatedSentence, Source, Token, WordLists
+from wordkeep.engines.analysis.types import AnnotatedSentence, Source, Token, WordLists
 
 # 参与统计的 CTB 实词词性和 OntoNotes 命名实体类别。
 CONTENT_POS = frozenset({"NN", "NR", "VV", "VA", "JJ", "FW"})

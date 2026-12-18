@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from .files import atomic_write, file_lock, read_text
+from wordkeep.infrastructure.storage.files import atomic_write, file_lock, read_text
 
 type TextPair = tuple[str, str]
 _LOCK_NAME = "wordlists.lock"

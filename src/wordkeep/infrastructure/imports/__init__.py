@@ -19,9 +19,15 @@
     按顺序返回像素宽度、像素高度和原始文件字节。
 """
 
-from .articles import FORMATS, DocumentFile, DocumentReader, extract, scan_files
-from .images import read_image
-from .records import RecordFields, iter_records
+from wordkeep.infrastructure.imports.articles import (
+    FORMATS,
+    DocumentFile,
+    DocumentReader,
+    extract,
+    scan_files,
+)
+from wordkeep.infrastructure.imports.images import read_image
+from wordkeep.infrastructure.imports.records import RecordFields, iter_records
 
 __all__ = [
     "FORMATS",

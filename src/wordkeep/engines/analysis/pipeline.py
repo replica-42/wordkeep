@@ -6,8 +6,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from itertools import zip_longest
 
-from .candidates import Lexicon, candidates
-from .types import (
+from wordkeep.engines.analysis.candidates import Lexicon, candidates
+from wordkeep.engines.analysis.types import (
     AnalysisConfig,
     AnalysisResult,
     Annotator,

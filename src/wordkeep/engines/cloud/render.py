@@ -4,9 +4,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .images import decode_mask, encode_png, scale_stencil
-from .palette import palette_color_func
-from .types import Placement, WordCloudConfig, WordCloudLayout, WordCloudResult
+from wordkeep.engines.cloud.images import decode_mask, encode_png, scale_stencil
+from wordkeep.engines.cloud.palette import palette_color_func
+from wordkeep.engines.cloud.types import (
+    Placement,
+    WordCloudConfig,
+    WordCloudLayout,
+    WordCloudResult,
+)
 
 if TYPE_CHECKING:
     from wordcloud import WordCloud  # type: ignore[import-untyped]

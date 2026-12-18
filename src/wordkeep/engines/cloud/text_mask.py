@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from unicodedata import category, name
 
-from .images import encode_png
+from wordkeep.engines.cloud.images import encode_png
 
 if TYPE_CHECKING:
     from PIL.Image import Image

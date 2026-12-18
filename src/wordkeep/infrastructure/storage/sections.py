@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
-from .files import atomic_write
+from wordkeep.infrastructure.storage.files import atomic_write
 
 
 def read_section(path: Path) -> object:

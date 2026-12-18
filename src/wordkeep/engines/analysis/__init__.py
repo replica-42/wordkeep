@@ -117,8 +117,8 @@
 
 from typing import TYPE_CHECKING
 
-from .pipeline import analyze
-from .types import (
+from wordkeep.engines.analysis.pipeline import analyze
+from wordkeep.engines.analysis.types import (
     AnalysisConfig,
     AnalysisResult,
     AnnotatedSentence,
@@ -132,18 +132,18 @@ from .types import (
 )
 
 if TYPE_CHECKING:
-    from .hanlp import HanLPAnnotator
-    from .runner import AnalysisRunner
+    from wordkeep.engines.analysis.hanlp import HanLPAnnotator
+    from wordkeep.engines.analysis.runner import AnalysisRunner
 
 
 def __getattr__(name: str) -> object:
     """按需导入推理入口，让只使用分析数据类型的领域层保持轻量。"""
     if name == "AnalysisRunner":
-        from .runner import AnalysisRunner
+        from wordkeep.engines.analysis.runner import AnalysisRunner
 
         return AnalysisRunner
     if name == "HanLPAnnotator":
-        from .hanlp import HanLPAnnotator
+        from wordkeep.engines.analysis.hanlp import HanLPAnnotator
 
         return HanLPAnnotator
     raise AttributeError(name)

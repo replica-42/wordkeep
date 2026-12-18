@@ -14,11 +14,19 @@
     list_colormaps 提供调色盘名称，colormap_samples 提供配色样本。
 """
 
-from .glyph_export import export_glyph_zip
-from .palette import colormap_samples, list_colormaps
-from .render import generate_wordcloud, layout_mask, recolor_wordcloud
-from .text_mask import TextMaskGlyph, TextMaskResult, generate_text_mask
-from .types import (
+from wordkeep.engines.cloud.glyph_export import export_glyph_zip
+from wordkeep.engines.cloud.palette import colormap_samples, list_colormaps
+from wordkeep.engines.cloud.render import (
+    generate_wordcloud,
+    layout_mask,
+    recolor_wordcloud,
+)
+from wordkeep.engines.cloud.text_mask import (
+    TextMaskGlyph,
+    TextMaskResult,
+    generate_text_mask,
+)
+from wordkeep.engines.cloud.types import (
     Placement,
     WordCloudConfig,
     WordCloudLayout,

@@ -16,10 +16,8 @@ from multiprocessing import get_context, parent_process
 from multiprocessing.process import BaseProcess
 from threading import Event, Lock, Thread
 
-from wordkeep.infrastructure.system import available_memory, is_allocation_error
-
-from .pipeline import analyze
-from .types import (
+from wordkeep.engines.analysis.pipeline import analyze
+from wordkeep.engines.analysis.types import (
     AnalysisConfig,
     AnalysisResult,
     AnnotatedSentence,
@@ -27,6 +25,7 @@ from .types import (
     Post,
     WordLists,
 )
+from wordkeep.infrastructure.system import available_memory, is_allocation_error
 
 logger = logging.getLogger(__name__)
 

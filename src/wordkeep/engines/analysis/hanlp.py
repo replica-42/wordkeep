@@ -8,9 +8,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from wordkeep.engines.analysis.types import AnnotatedSentence, Entity, Token
 from wordkeep.infrastructure.models import ModelResources, load_model
-
-from .types import AnnotatedSentence, Entity, Token
 
 # 编码窗口按子词计数，包含首尾两个特殊标记。标注窗口按合并后的词计数。
 WINDOW_SIZE = 512

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from .files import checked_model_directory
+from wordkeep.infrastructure.models.files import checked_model_directory
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

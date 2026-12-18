@@ -19,9 +19,14 @@
     True
 """
 
-from .fonts import SystemFont, covering_font, font_directory_stamps, list_system_fonts
-from .memory import available_memory, is_allocation_error
-from .paths import profile_directory
+from wordkeep.infrastructure.system.fonts import (
+    SystemFont,
+    covering_font,
+    font_directory_stamps,
+    list_system_fonts,
+)
+from wordkeep.infrastructure.system.memory import available_memory, is_allocation_error
+from wordkeep.infrastructure.system.paths import profile_directory
 
 __all__ = [
     "SystemFont",

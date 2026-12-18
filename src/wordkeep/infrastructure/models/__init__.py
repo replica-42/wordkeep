@@ -17,8 +17,12 @@
     True
 """
 
-from .files import MODEL_DIRECTORY, REQUIRED_RESOURCES, model_home
-from .loader import ModelResources, load_model
+from wordkeep.infrastructure.models.files import (
+    MODEL_DIRECTORY,
+    REQUIRED_RESOURCES,
+    model_home,
+)
+from wordkeep.infrastructure.models.loader import ModelResources, load_model
 
 __all__ = [
     "MODEL_DIRECTORY",
