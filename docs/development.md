@@ -86,6 +86,26 @@ with TemporaryDirectory() as directory:
 
 例如，`system` 扫描字体并查询目录修改时间，`storage` 据此判断字体缓存是否需要刷新。
 
+## Agent 插件与技能
+
+[插件包](../src/wordkeep/agent/plugins/)内的 [SKILL.md](../src/wordkeep/agent/plugins/skills/wordkeep/SKILL.md) 由两套插件和独立技能共用。修改工作流时更新这份文件，参数定义由 MCP 工具提供。客户端的清单和传输格式放在 [templates](../src/wordkeep/agent/plugins/templates/) 中。[Agent Plugins 规范](https://agent-plugins.org/specification)要求 HTTP 请求头使用固定值，访问令牌由客户端单独配置。
+
+Python 包和 PyInstaller 应用均从同一目录读取资源。`Package(kind).build(version)` 在导出时写入应用版本，按目标格式组装 ZIP。可用以下命令从仓库生成三个安装包。
+
+```sh
+uv run --no-sync python - <<'PY'
+from pathlib import Path
+from wordkeep.agent.plugins import Package
+from wordkeep.qt.adapters import app_version
+
+folder = Path("dist/plugins")
+folder.mkdir(parents=True, exist_ok=True)
+version = app_version()
+for package in Package:
+    (folder / package.filename(version)).write_bytes(package.build(version))
+PY
+```
+
 ## 代码说明与测试
 
 [Python 分层与分包规范](architecture.md)说明桌面端和四个核心层的职责、子包划分和公开入口。[架构测试](../tests/architecture/test_dependencies.py)检查目录结构、公开名称、依赖方向和包间循环。

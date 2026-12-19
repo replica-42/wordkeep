@@ -41,6 +41,8 @@ def test_release_copies_only_runtime_model_and_desktop_data(tmp_path, monkeypatc
     assert targets == {
         frozen / "wordkeep/qt/qml",
         frozen / "wordkeep/qt/assets",
+        frozen / "wordkeep/agent/plugins/skills",
+        frozen / "wordkeep/agent/plugins/templates",
         frozen / "wordkeep/qt/adapters/LLM_USAGE.md",
         frozen / "wordkeep/qt/adapters/version.txt",
         frozen / "resources/model-manifest.json",

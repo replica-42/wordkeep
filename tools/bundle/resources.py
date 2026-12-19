@@ -1,4 +1,4 @@
-"""列出 PyInstaller 需要显式携带的动态库、界面与推理文件。"""
+"""列出 PyInstaller 需要显式携带的动态库、界面、插件与推理文件。"""
 
 import importlib.metadata
 import os
@@ -12,11 +12,14 @@ from wordkeep.infrastructure.models import MODEL_DIRECTORY, REQUIRED_RESOURCES
 def application_data(version_file: Path) -> list[tuple[str, str]]:
     """返回源路径和包内目标目录，仅携带推理所需的模型文件。"""
     qt = ROOT / "src/wordkeep/qt"
+    plugins = "wordkeep/agent/plugins"
     model = prepare(ROOT / "resources/hanlp")
     adapters = "wordkeep/qt/adapters"
     return [
         (str(qt / "qml"), "wordkeep/qt/qml"),
         (str(qt / "assets"), "wordkeep/qt/assets"),
+        (str(ROOT / "src" / plugins / "skills"), f"{plugins}/skills"),
+        (str(ROOT / "src" / plugins / "templates"), f"{plugins}/templates"),
         (str(ROOT / "docs/usage/LLM_USAGE.md"), adapters),
         (str(version_file), adapters),
         (str(MANIFEST), "resources"),
