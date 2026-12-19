@@ -33,7 +33,7 @@
     reason 表示等待或阻止原因，error 保存失败说明。通过 changed.connect(fn)
     订阅工作台或单次操作的变化，fn 为无参回调，返回值用于取消订阅。
 
-    import_files(paths, *, append=False) 读取记录或文章。
+    import_files(paths, *, append=False) 读取日期可选的记录和文章。
     替换已有原文前由窗口确认。操作进入 WAITING 后，
     reason 为 IMPORT_REVIEW 时，从 import_review 取得 ImportReview 清单，
     用 accept_import(selected) 提交从 0 开始的行号。reason 为 CONFIRM_REPLACE

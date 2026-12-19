@@ -42,7 +42,7 @@ class SourceCommands:
             if single and len(batch.rows) == 1:
                 row = batch.rows[0]
                 if row.kind == ImportKind.ERROR:
-                    raise ValueError(row.detail)
+                    raise ValueError(f"{row.title}：{row.detail}")
                 if row.documents:
                     if work.documents and not append:
                         return self.confirmation.prepare_replacement(row.documents)

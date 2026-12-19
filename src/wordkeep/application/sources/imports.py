@@ -23,6 +23,7 @@ from wordkeep.infrastructure.imports import (
     FORMATS,
     DocumentFile,
     DocumentReader,
+    SourceTime,
     iter_records,
     scan_files,
 )
@@ -39,6 +40,11 @@ def validate_paths(paths: Sequence[Path]) -> None:
     for path in paths:
         if not path.is_dir() and path.suffix.lower() not in IMPORT_FORMATS:
             raise ValueError(f"不支持的文件格式：{path.name}")
+
+
+def _document_time(stamp: SourceTime | None) -> DocumentTime | None:
+    """将外部日期转换为领域时间，保留原始日期精度。"""
+    return DocumentTime(stamp.day, stamp.local_time, stamp.raw) if stamp else None
 
 
 def read_records(
@@ -60,7 +66,7 @@ def read_records(
                 DocumentOrigin(
                     source, line=row.line, external_id=external_id(row.identifier)
                 ),
-                timestamp=DocumentTime(row.day, row.local_time, row.created_at),
+                timestamp=_document_time(row.timestamp),
             )
         )
     if not count:
@@ -100,9 +106,13 @@ def read_batch(
             return Candidate(entry.name, entry.location, records, ImportKind.NEW)
         if source in index:
             return Candidate.existing(entry.name, entry.location)
-        body = normalize(reader.read(entry))
+        body, stamp = reader.read_fields(entry)
         article = Document(
-            Post(uuid4().hex, body), source, title=entry.name, location=entry.location
+            Post(uuid4().hex, normalize(body)),
+            source,
+            title=entry.name,
+            timestamp=_document_time(stamp),
+            location=entry.location,
         )
         return index.classify(article)
 

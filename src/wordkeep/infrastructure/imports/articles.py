@@ -12,17 +12,50 @@ from threading import Event
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile, ZipInfo
 
+from wordkeep.infrastructure.imports.dates import SourceTime, filename_time, parse_time
+
 FORMATS = {".txt", ".md", ".doc", ".docx"}
 MAX_BYTES = 16 * 1024 * 1024
 
+_FRONT_MATTER = re.compile(
+    r"\A---[ \t]*\n(.*?)^(?:---|\.\.\.)[ \t]*(?:\n|\Z)", re.MULTILINE | re.DOTALL
+)
+
+
+def _markdown_time(header: str) -> SourceTime | None:
+    """仅采用顶层 date，保留 YAML 标量的原文精度和时区。"""
+    # 无日期的旧文档头可能包含自由文本，沿用跳过整段元数据的读取方式。
+    if not re.search(r"\bdate\b", header):
+        return None
+    import yaml  # type: ignore[import-untyped]
+
+    try:
+        root = yaml.compose(header, Loader=yaml.BaseLoader)
+    except yaml.YAMLError as error:
+        raise ValueError("Markdown 头部格式无效，请检查 YAML 元数据。") from error
+    if not isinstance(root, yaml.MappingNode):
+        return None
+    values = [
+        value
+        for key, value in root.value
+        if isinstance(key, yaml.ScalarNode) and key.value == "date"
+    ]
+    if not values:
+        return None
+    if len(values) > 1:
+        raise ValueError("Markdown 头部有多个 date，请只保留一个。")
+    try:
+        return parse_time(values[0].value)
+    except ValueError as error:
+        raise ValueError(
+            "Markdown 头部的 date 无效，请使用 YYYY-MM-DD 或 ISO 日期时间。"
+        ) from error
+
 
 def _markdown(text: str) -> str:
-    """保留段落和表格的可见文本，跳过元数据、图片、代码与裸链接。"""
+    """保留段落和表格的可见文本，跳过图片、代码与裸链接。"""
     from markdown_it import MarkdownIt
 
-    text = re.sub(
-        r"\A---[ \t]*\n.*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)", "", text, count=1, flags=re.S
-    )
     paragraphs = []
     for token in MarkdownIt().enable("table").parse(text):
         if token.type != "inline":
@@ -96,7 +129,13 @@ def _docx(data: bytes) -> str:
 
 
 def extract(suffix: str, data: bytes) -> str:
-    """根据后缀提取可见正文，限制文件字节数。"""
+    """根据后缀提取可见正文，排除 Markdown 文档头。"""
+    return _extract_fields(suffix, data)[0]
+
+
+def _extract_fields(suffix: str, data: bytes) -> tuple[str, SourceTime | None]:
+    """一次解码取得正文及文档内明确标注的日期。"""
+    stamp = None
     if len(data) > MAX_BYTES:
         raise ValueError("文件超过 16 MiB")
     if suffix in (".md", ".txt"):
@@ -105,6 +144,9 @@ def extract(suffix: str, data: bytes) -> str:
         except UnicodeError as exc:
             raise ValueError("请使用 UTF-8 编码") from exc
         if suffix == ".md":
+            if header := _FRONT_MATTER.match(text):
+                stamp = _markdown_time(header[1])
+                text = text[header.end() :]
             text = _markdown(text)
     elif suffix == ".docx":
         text = _docx(data)
@@ -119,7 +161,7 @@ def extract(suffix: str, data: bytes) -> str:
             raise ValueError("无法读取，请使用 Word 97–2003 文档") from exc
     else:
         raise ValueError("格式不支持")
-    return text
+    return text, stamp
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,7 +276,11 @@ class DocumentReader:
             self._archive = None
 
     def read(self, entry: DocumentFile) -> str:
-        """提取单篇正文，将单文件的读写或格式异常转为可展示的 ValueError。"""
+        """只读取单篇正文。需要同时导入日期时调用 read_fields。"""
+        return self.read_fields(entry)[0]
+
+    def read_fields(self, entry: DocumentFile) -> tuple[str, SourceTime | None]:
+        """优先读取 Markdown 日期，其余文章按文件名或 ZIP 成员的文件名取日期。"""
         if entry.error:
             raise ValueError(entry.error)
         try:
@@ -247,7 +293,8 @@ class DocumentReader:
                     self._archive = ZipFile(entry.path)
                 data = _read_member(self._archive, entry.info)
             self.bytes_read += len(data)
-            return extract(Path(entry.name).suffix.lower(), data)
+            text, stamp = _extract_fields(Path(entry.name).suffix.lower(), data)
+            return text, stamp or filename_time(entry.name)
         except ValueError:
             raise
         except OSError as error:

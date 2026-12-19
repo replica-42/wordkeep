@@ -284,3 +284,25 @@ def test_partial_append_and_removal_respect_visible_scope(
     api.remove_document(last)
     control.finish(api.confirm_replace(True))
     assert api.snapshot().source == "empty" and source.is_file()
+
+
+def test_invalid_dates_report_the_file_and_keep_previous_analysis(
+    analyzed, control, tmp_path
+):
+    """单文件导入失败时保留已有的原文和分析，按文件或行号指明错误。"""
+    api = analyzed
+    previous = api.revision
+    for name, text, hint in [
+        ("2025-02-29.txt", "春天", "文件名"),
+        ("2024-02-29.md", "---\ndate: 2025-02-29\n---\n春天", "date"),
+        (
+            "日记.jsonl",
+            '{"text":"看书"}\n{"create_at":"昨天","text":"上午"}',
+            "第 2 行",
+        ),
+    ]:
+        path = tmp_path / name
+        path.write_text(text, encoding="utf-8")
+        failed = control.finish(api.import_files([path]), Status.FAILED)
+        assert name in failed.error and hint in failed.error
+        assert api.revision == previous and len(api.terms()) == 2

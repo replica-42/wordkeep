@@ -1,6 +1,7 @@
-"""导入带日期的记录和普通文章，处理追加、替换和移除。
+"""导入日期可选的记录和普通文章，处理追加、替换和移除。
 
 validate_paths(paths) 校验所选文件或文件夹。read_records(path) 按行分配独立标识。
+记录日期由各行提供。普通文章优先使用 Markdown 顶层 date，其次读取文件名日期。
 read_batch(paths, current, cancel, progress) 对照所有已有原文返回 Batch，
 按当前文件序号和总数报告进度。每份记录文件占一项，确认时展开为多篇原文。
 SourceCommands.load 返回 Operation。需要选择文件时由 ImportReview 提供

@@ -1,4 +1,4 @@
-"""校验带时间记录的解析、路由与稳定排序。"""
+"""校验逐行记录的可选时间、路由与稳定排序。"""
 
 import json
 
@@ -50,7 +50,15 @@ def test_time_body_and_independent_internal_ids(tmp_path):
         ("", "空行"),
         ("[]", "对象"),
         ("broken", "JSON"),
-        ('{"content":"朋友"}', "created_at / create_at"),
+        ('{"content":"朋友","created_at":null}', "created_at / create_at"),
+        ('{"content":"朋友","create_at":""}', "created_at / create_at"),
+        ('{"content":"朋友","create_at":20260301}', "created_at / create_at"),
+        ('{"content":"朋友","created_at":"2026-03"}', "created_at / create_at"),
+        ('{"content":"朋友","create_at":"2026-03-01T24:00"}', "created_at / create_at"),
+        (
+            '{"content":"朋友","create_at":"2026-03-01T12:00+00:60"}',
+            "created_at / create_at",
+        ),
         ('{"create_at":"2026-02-30","content":"朋友"}', "created_at / create_at"),
         ('{"created_at":"2026-03-04","text":123}', "text / content"),
         ('{"created_at":"2026-03-04","text":"  "}', "text / content"),
@@ -63,6 +71,26 @@ def test_error_points_at_line_and_field(tmp_path, line, field):
     )
     with pytest.raises(ValueError, match="第 2 行.*" + field):
         read_records(path)
+
+
+def test_optional_date_uses_only_record_fields(tmp_path):
+    """同一文件允许部分记录没有日期，文件名、其他字段和正文均不补日期。"""
+    path = tmp_path / "2026-01-01 日记.ndjson"
+    path.write_text(
+        '{"content":"2024-03-02 读书","date":"2024-03-02"}\n'
+        '{"text":"上午","created_at":"2024-02-29","create_at":"2022-01-01"}\n'
+        '{"content":"2024-03-02 读书"}\n',
+        encoding="utf-8",
+    )
+    first, dated, last = read_records(path)
+    assert first.timestamp is last.timestamp is None
+    assert first.post.text == last.post.text and first.post.id != last.post.id
+    assert dated.require_time().display == "2024-02-29"
+    assert dated.require_time().clock is None
+    work = Workspace()
+    work.replace_documents((first, dated, last))
+    assert work.documents == (dated, first, last)
+    assert work.timeline.review.records == (dated,)
 
 
 def test_local_clock_and_equal_times(tmp_path):

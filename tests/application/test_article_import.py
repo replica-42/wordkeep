@@ -91,6 +91,100 @@ class ArticleFilesTest(TestCase):
         self.assertEqual(self.progress[-1], (3, 3))
         self.assertEqual(set(self.root.iterdir()), {folder, other})
 
+    def test_filename_dates_only_apply_to_the_individual_document(self):
+        """按单篇文件名识别日期，忽略目录、压缩包、正文、修改时间及不完整日期。"""
+        folder = self.root / "2025-08-08"
+        folder.mkdir()
+        for name in (
+            "2024-02-29.txt",
+            "2024-02.md",
+            "2024-02-291.txt",
+            "春2025-02-23.txt",
+        ):
+            (folder / name).write_text("2023-03-01 记录 " + name, encoding="utf-8")
+        archive = self.root / "2025-06-01.zip"
+        with ZipFile(archive, "w") as z:
+            z.writestr("2025-06-02/无日期.txt", "2025-06-04 出发")
+            z.writestr("日记/2026-05-03_夜游.DOCX", docx())
+            z.writestr("2026-05-02随笔.MD", "# 清晨")
+        batch = self.load([folder, archive])
+        items = {doc.title: doc for doc in batch.pick(batch.selected)}
+        self.assertEqual(len(items), 7)
+        self.assertEqual(
+            {name: doc.timestamp.raw for name, doc in items.items() if doc.timestamp},
+            {
+                "2024-02-29.txt": "2024-02-29",
+                "2026-05-03_夜游.DOCX": "2026-05-03",
+                "2026-05-02随笔.MD": "2026-05-02",
+            },
+        )
+        self.assertTrue(
+            all(not d.timestamp or d.timestamp.clock is None for d in items.values())
+        )
+
+    def test_legacy_markdown_header_without_date_keeps_filename_date(self):
+        """旧文档的自由文本头部没有日期时，保留正文并读取文件名日期。"""
+        path = self.root / "2026-03-01 札记.md"
+        path.write_text("---\ntitle: 札记: 第一章\n---\n正文", encoding="utf-8")
+        (item,) = self.load([path]).pick({0})
+        self.assertEqual(item.post.text, "正文")
+        self.assertEqual(item.require_time().raw, "2026-03-01")
+
+    def test_markdown_header_date_wins_and_stays_out_of_body(self):
+        """顶层日期优先，时区按原样保留，嵌套字段和正文中的日期不参与推断。"""
+        archive = self.root / "笔记.zip"
+        stamp = "2024-02-29T00:15:02+08:00"
+        with ZipFile(archive, "w") as z:
+            z.writestr(
+                "2025-01-01 日记.md",
+                f'\ufeff---\r\ntitle: 原标题\r\ndate: "{stamp}" # 当地时间\r\n'
+                "...\r\n# 游记\r\n\r\n去书店",
+            )
+            z.writestr(
+                "2026-03-01 日记.md",
+                "---\ninfo:\n  date: 2026-12-12\n---\n正文日期 2026-04-04",
+            )
+            z.writestr("回忆.md", "---\ndate: 2024-02-29\n---\n夜读")
+            z.writestr("新书.md", "# 读书\n\ndate: 2026-01-01")
+        batch = self.load([archive])
+        dated, nested, date_only, plain = batch.pick(batch.selected)
+        self.assertEqual(dated.post.text, "游记\n去书店")
+        self.assertEqual(dated.require_time().raw, stamp)
+        self.assertEqual(dated.require_time().clock.isoformat(), "00:15:02")
+        self.assertEqual(nested.require_time().raw, "2026-03-01")
+        self.assertEqual(date_only.require_time().raw, "2024-02-29")
+        self.assertIsNone(date_only.require_time().clock)
+        self.assertIsNone(plain.timestamp)
+        self.assertIn("date: 2026-01-01", plain.post.text)
+
+    def test_invalid_dates_are_isolated_to_their_files(self):
+        """无效元数据提示错误，保留清单中的其他可用项。"""
+        paths = []
+        for i, header in enumerate(
+            (
+                "date: 2025-02-29",
+                "date: 2025-05",
+                "date:",
+                "date: null",
+                "date: [2025-03-20]",
+                "date: 2025-03-20\ndate: 2025-03-21",
+                "date: 2025-03-20T13:15-27:00",
+            )
+        ):
+            path = self.root / f"2026-01-01-{i}.md"
+            path.write_text(f"---\n{header}\n---\n正文", encoding="utf-8")
+            paths.append(path)
+        invalid = self.root / "2025-02-29 散步.txt"
+        invalid.write_text("散步", encoding="utf-8")
+        valid = self.root / "普通文章.txt"
+        valid.write_text("有效", encoding="utf-8")
+        batch = self.load([*paths, invalid, valid])
+        self.assertEqual(batch.selected, {len(paths) + 1})
+        for row in batch.rows[:-2]:
+            self.assertEqual(row.kind, ImportKind.ERROR)
+            self.assertIn("date", row.detail)
+        self.assertIn("2025-02-29", batch.rows[-2].detail)
+
     def test_markdown_visible_text(self):
         """只保留 Markdown 正文、表格和链接文字。"""
         source = """---
@@ -138,9 +232,11 @@ print('旧稿')
         )
         path = self.root / "文章.zip"
         with ZipFile(path, "w") as z:
-            z.writestr("摘录/图书馆/旅行.doc", raw)
+            z.writestr("摘录/图书馆/2026-01-01 旅行.doc", raw)
         batch = self.load([path])
-        self.assertIn("周末，我和朋友读书。", batch.rows[0].documents[0].post.text)
+        article = batch.rows[0].documents[0]
+        self.assertIn("周末，我和朋友读书。", article.post.text)
+        self.assertEqual(article.require_time().display, "2026-01-01")
 
     def test_partial_errors_and_repeated_content(self):
         """相同正文只保留第一篇，单文件损坏时保留其他文章。"""
