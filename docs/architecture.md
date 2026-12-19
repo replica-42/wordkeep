@@ -60,7 +60,7 @@ from wordkeep.domain.sources.records import Record
 
 每个窗口通过一个 `WorkbenchAPI` 读写工作区。QML 把用户操作交给槽函数，工作台通过 `changed` 发送变化通知。视图按来源、时段、分析、布局和图片版本更新对应的控件。程序调用和鼠标操作共用同一份状态。年度图表再次点击选中的时段时，视图调用 `clear_period()`。程序通过 `set_period(kind, key, year=...)` 一次选择年份和时段，重复提交保持选中。
 
-`Interaction` 将日期草稿、设置页和弹窗状态同步给工作台，界面和命令共用 `Snapshot.unavailable` 判断操作条件。跨入口写入和导出可传 `expected=snapshot.version`，工作台在同一次调用中核对实例、内容修订及回顾选择。任务号也包含工作台实例标识，确认和取消时原样传回。
+`Interaction` 将设置页和弹窗占用同步给工作台。设置页保留当前分区的一份草稿和一次确认，保存、放弃或取消后统一处理切页和退出。Qt 和 MCP 都通过 `set_analysis_settings` 修改最少出现次数。日期输入由 `WorkbenchAPI.edit_dates` 暂存，`Snapshot.date_draft` 只对当前来源有效。界面和命令共用 `Snapshot.unavailable` 判断操作条件。跨入口写入和导出可传 `expected=snapshot.version`，工作台在同一次调用中核对实例、内容修订及回顾选择。任务号也包含工作台实例标识，确认和取消时原样传回。
 
 `Dispatcher.post` 把后台结果投递回 Qt 所属线程。文字蒙版只在点击预览时试排，确认应用后才进入工作区。分享卡使用领域层的统计与摘句校验，由 Qt 完成字体测量和绘制。
 
