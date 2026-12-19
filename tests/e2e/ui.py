@@ -206,7 +206,7 @@ class Window:
             if dialog.property("selectedFile") != url:
                 dialog.setProperty("selectedFile", url)
 
-        if button in ("importPosts", "appendFile"):
+        if button in ("importPosts", "appendFile", "replaceFiles"):
             select()
         else:
             dialog.selectedFileChanged.connect(select)
@@ -214,7 +214,7 @@ class Window:
             self.click(button)
             self.wait(lambda: dialog.property("visible"), f"打开 {dialog_name}")
         finally:
-            if button not in ("importPosts", "appendFile"):
+            if button not in ("importPosts", "appendFile", "replaceFiles"):
                 dialog.selectedFileChanged.disconnect(select)
         self.step(f"确认文件 {filename}")
         QTest.qWait(self.delay)

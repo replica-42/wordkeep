@@ -81,13 +81,13 @@ ScrollView {
             spacing: 8
             ActionButton {
                 objectName: "importPosts"
-                icon.source: panel.work.articles ? "" : "../assets/folder-open.svg"
-                text: panel.work.articles ? "＋ 追加文章" : "打开文件…"
+                icon.source: panel.welcome ? "../assets/folder-open.svg" : ""
+                text: panel.welcome ? "打开文件…" : "＋ 追加"
                 primary: panel.welcome
                 controlHeight: panel.welcome ? 38 : Theme.controlHeight
                 leftPadding: panel.welcome ? 16 : 10
                 enabled: panel.work.canImport
-                onClicked: panel.work.articles ? appendMenu.open() : panel.chooseFiles(false, false)
+                onClicked: panel.welcome ? panel.chooseFiles(false, false) : appendMenu.open()
                 ActionMenu {
                     id: appendMenu
                     y: parent.height + 4
@@ -99,21 +99,15 @@ ScrollView {
                 objectName: "sourceMenu"
                 Layout.leftMargin: panel.welcome ? 1 - parent.spacing : 0
                 controlHeight: panel.welcome ? 38 : Theme.controlHeight
-                square: !panel.work.articles
+                square: true
                 primary: panel.welcome
                 flat: !panel.welcome
-                text: panel.work.articles ? "替换全部…" : ""
                 enabled: panel.work.canImport
-                Accessible.name: panel.work.articles ? "替换全部" : "更多输入方式"
-                icon.source: panel.work.articles ? "" : "../assets/arrow-down.svg"
-                onClicked: {
-                    if (panel.work.articles)
-                        replaceMenu.open();
-                    else if (panel.welcome)
-                        folderMenu.open();
-                    else
-                        openMenu.open();
-                }
+                Accessible.name: panel.welcome ? "更多输入方式" : "替换全部或预览整理指令"
+                ToolTip.visible: hovered
+                ToolTip.text: Accessible.name
+                icon.source: "../assets/arrow-down.svg"
+                onClicked: panel.welcome ? folderMenu.open() : openMenu.open()
                 ActionMenu {
                     id: folderMenu
                     y: parent.height + 4
@@ -122,23 +116,17 @@ ScrollView {
                 ActionMenu {
                     id: openMenu
                     y: parent.height + 4
-                    width: 180
-                    Action { text: "打开文件夹…"; onTriggered: panel.chooseFiles(false, true) }
-                    Action { objectName: "blogImportPrompt"; text: "预览 AI 整理指令…"; onTriggered: panel.previewPrompt() }
-                }
-                ActionMenu {
-                    id: replaceMenu
-                    y: parent.height + 4
                     width: 198
-                    Action { text: "替换全部…"; onTriggered: panel.chooseFiles(false, false) }
+                    Action { objectName: "replaceFiles"; text: "替换全部…"; onTriggered: panel.chooseFiles(false, false) }
                     Action { text: "用文件夹替换全部…"; onTriggered: panel.chooseFiles(false, true) }
+                    Action { objectName: "blogImportPrompt"; text: "预览 AI 整理指令…"; onTriggered: panel.previewPrompt() }
                 }
             }
             Label {
                 Layout.fillWidth: true
-                visible: !panel.welcome
+                visible: !panel.welcome && !(panel.work.hasDates && panel.work.hasUndated)
                 Layout.minimumWidth: 0
-                text: panel.work.articles ? "" : panel.work.filename
+                text: panel.work.filename
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 font.pixelSize: Theme.metaSize
@@ -150,7 +138,17 @@ ScrollView {
                 ToolTip.text: panel.work.fileHint
             }
             Label {
-                visible: !panel.welcome && !panel.work.articles
+                objectName: "dateCoverage"
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignRight
+                visible: panel.work.hasDates && panel.work.hasUndated
+                text: "共 " + panel.work.totalPosts + " 篇 · 有日期 " + panel.work.datedCount + " · 无日期 " + panel.work.undatedCount
+                wrapMode: Text.Wrap
+                color: Theme.muted
+                font.pixelSize: Theme.metaSize
+            }
+            Label {
+                visible: panel.work.singleRecordFile && !panel.work.hasUndated
                 text: "共 " + panel.work.totalPosts + " 条"
                 color: Theme.muted
                 font.pixelSize: Theme.metaSize

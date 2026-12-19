@@ -5,6 +5,8 @@ import QtQuick.Layouts
 Control {
     id: field
     property string dateText: ""
+    required property string initialDate
+    property bool hasDraft: false
     required property string fieldName
     signal editing(string value)
     signal edited(string value)
@@ -35,7 +37,7 @@ Control {
             background: Item {}
             Accessible.name: field.fieldName
             onTextEdited: field.editing(text)
-            onEditingFinished: field.edited(text)
+            onEditingFinished: if (field.hasDraft) field.edited(text)
         }
         ActionButton {
             flat: true
@@ -43,7 +45,7 @@ Control {
             icon.source: "../assets/calendar.svg"
             Accessible.name: "选择" + field.fieldName
             onClicked: {
-                const parts = field.dateText.split("-");
+                const parts = (field.dateText || field.initialDate).split("-");
                 const target = parts.length === 3 ? new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])) : new Date();
                 calendarGrid.year = isNaN(target.getTime()) ? new Date().getFullYear() : target.getFullYear();
                 calendarGrid.month = isNaN(target.getTime()) ? new Date().getMonth() : target.getMonth();

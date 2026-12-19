@@ -15,8 +15,8 @@ STALE = {
 TASKS = {
     "analyze": "正在准备分词…",
     "annual": "正在整理年度关键词…",
-    "import": "正在读取记录…",
-    "articles": "正在读取文章…",
+    "import": "正在读取文件…",
+    "append": "正在追加文件…",
     "recolor": "正在保持布局换色…",
     "generate": "正在生成词云…",
     "export": "正在按字导出…",
@@ -35,7 +35,7 @@ def task_state(snapshot: Snapshot, notice: str, error: str) -> dict[str, Any]:
     elif running:
         mode, text = "running", TASKS.get(kind, "正在处理…")
         if running.total:
-            title = "正在读取文件" if kind == "articles" else "正在分词"
+            title = "正在读取文件" if kind in ("import", "append") else "正在分词"
             text = f"{title} {running.completed:,} / {running.total:,}…"
     elif error:
         mode = "error"
@@ -86,7 +86,9 @@ def scope_state(snapshot: Snapshot) -> dict[str, Any]:
     else:
         start, end = "", ""
     selection = None if draft else snapshot.selection
-    full_file = bool(years) and not draft and snapshot.scope is Scope.ALL
+    full_file = not draft and snapshot.scope is Scope.ALL
+    undated = not draft and snapshot.scope is Scope.UNDATED
+    bounds = snapshot.date_bounds
     year = start[:4]
     whole_year = year in years and start == f"{year}-01-01" and end == f"{year}-12-31"
     key = ""
@@ -94,6 +96,10 @@ def scope_state(snapshot: Snapshot) -> dict[str, Any]:
         key, scope = selection_label(selection)
         if selection.period.start.year != review_year:
             key = ""
+    elif full_file:
+        scope = "全部内容"
+    elif undated:
+        scope = "无日期"
     elif whole_year:
         scope = f"{year} 年"
     elif start == end:
@@ -104,6 +110,13 @@ def scope_state(snapshot: Snapshot) -> dict[str, Any]:
         totalPosts=f"{snapshot.total_count:,}",
         scopeCount=f"{count:,}",
         fullFile=full_file,
+        undated=undated,
+        hasDates=bool(snapshot.dated_count),
+        hasUndated=bool(snapshot.undated_count),
+        datedCount=f"{snapshot.dated_count:,}",
+        undatedCount=f"{snapshot.undated_count:,}",
+        firstDate=str(bounds.start) if bounds else "",
+        lastDate=str(bounds.end) if bounds else "",
         scopeLabel=scope,
         start=start,
         end=end,

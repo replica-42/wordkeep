@@ -23,7 +23,7 @@ PaneSplit {
     readonly property bool editable: !work.busy && !work.stale
     readonly property bool picking: multiple.checked
     readonly property var work: api.state
-    readonly property string unit: work.articles ? "篇" : "条"
+    readonly property string unit: work.unit
     readonly property var pageData: api.termPage
     readonly property var detail: api.termDetail
     function actionFor(item, target) {
@@ -110,7 +110,7 @@ PaneSplit {
             Layout.preferredHeight: 32
             spacing: 0
             Repeater {
-                model: panel.work.single ? ["词语", "出现次数"] : ["词语", "出现次数", panel.work.articles ? "文章数" : "记录数"]
+                model: panel.work.single ? ["词语", "出现次数"] : ["词语", "出现次数", panel.work.sourceLabel + "数"]
                 delegate: ActionButton {
                     id: sortButton
                     required property int index
@@ -303,7 +303,7 @@ PaneSplit {
             Layout.fillWidth: true
             pageData: panel.pageData
             onTurn: step => {
-                panel.api.turnPage(true, step);
+                panel.api.turnTerms(step);
                 list.positionViewAtBeginning();
             }
         }

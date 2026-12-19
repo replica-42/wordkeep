@@ -48,9 +48,9 @@ Dialog {
         }
         Label {
             objectName: "articleDateExplanation"
-            visible: dialog.api.state.articles
+            visible: dialog.api.state.hasUndated
             Layout.fillWidth: true
-            text: "导入的文档会按整篇文章读取，日期也是正文的一部分。要按日期查看，需要把每条原文和对应的日期整理成一份记录文件。"
+            text: "普通文章中的日期会作为正文保留。想按日期查看，可以把有日期的内容整理成 JSONL 记录文件，再和其余文章一起导入。"
             wrapMode: Text.Wrap
             font.pixelSize: Theme.bodySize
             color: Theme.ink

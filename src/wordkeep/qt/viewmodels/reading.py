@@ -5,20 +5,16 @@ from typing import Any
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from wordkeep.application import Status, WorkbenchAPI
-from wordkeep.application.sources import term_documents
-from wordkeep.domain.sources import Document
 from wordkeep.domain.wordlists import Membership
-from wordkeep.engines.analysis import Term
 from wordkeep.qt.adapters import calendar, keyword_layout, narrative
-from wordkeep.qt.viewmodels.articles import Articles
-from wordkeep.qt.viewmodels.tables import DetailModels, Page
+from wordkeep.qt.viewmodels.documents import Documents
+from wordkeep.qt.viewmodels.imports import Imports
+from wordkeep.qt.viewmodels.tables import DetailModels
 
 
 class Reading(QObject):
     """主窗口共用的阅读属性和槽，原文与分析结果来自同一个工作台。"""
 
-    postPageChanged = Signal()
-    readerChanged = Signal()
     termPageChanged = Signal()
     termChanged = Signal()
     calendarChanged = Signal()
@@ -28,11 +24,10 @@ class Reading(QObject):
         """初始化阅读位置与图表展示数据。"""
         super().__init__()
         self.api = api
-        self._articles = Articles(api)
+        self._imports = Imports(api)
+        self._documents = Documents(api)
+        self._documents.keywordChanged.connect(self.annualChanged)
         self.details = DetailModels(api)
-        self.reading: Term | None = None
-        self.keyword: Term | None = None
-        self.matches = Page[Document]()
         self._calendar: dict[str, Any] = {}
         self._layout = keyword_layout(())
 
@@ -48,36 +43,20 @@ class Reading(QObject):
                 else dict(colors=[], days=[], months=[], hours=[], weeks=0, peak=None)
             )
             self.calendarChanged.emit()
-        if self.keyword:
+        if self._documents.keyword:
             self.closeReader()
         self._layout = keyword_layout(work.keywords)
         self.annualChanged.emit()
 
     @Property(QObject, constant=True)
-    def articles(self) -> Articles:
-        """返回文章清单和原文阅读对象。"""
-        return self._articles
+    def imports(self) -> Imports:
+        """返回文件选择与确认面板。"""
+        return self._imports
 
-    @Property(dict, notify=postPageChanged)
-    def postPage(self) -> dict[str, Any]:
-        """返回当前分析范围内的一页记录。"""
-        return self.details.post_page(self.details.posts)
-
-    @Property(dict, notify=readerChanged)
-    def reader(self) -> dict[str, Any]:
-        """返回关键词命中的记录页和阅读标题。"""
-        word = self.reading.text if self.reading else ""
-        return dict(
-            word=word,
-            annual=self.keyword is not None,
-            countText=(
-                f"{self.reading.occurrences:,} 次 · "
-                f"{self.reading.document_count:,} 条记录"
-            )
-            if self.reading
-            else "",
-            page=self.details.post_page(self.matches, word),
-        )
+    @Property(QObject, constant=True)
+    def documents(self) -> Documents:
+        """返回原文、词频命中和年度关键词共用的阅读视图。"""
+        return self._documents
 
     @Property(dict, notify=termPageChanged)
     def termPage(self) -> dict[str, Any]:
@@ -100,6 +79,7 @@ class Reading(QObject):
         w = self.api.workspace
         review = w.timeline.review if w.timeline else None
         terms = w.keywords
+        keyword = self._documents.keyword
         return dict(
             year=review.year if review else 0,
             hasPosts=bool(review and review.records),
@@ -108,8 +88,8 @@ class Reading(QObject):
             if review
             else "",
             layout=self._layout,
-            word=self.keyword.text if self.keyword else "",
-            docs=self.keyword.document_count if self.keyword else 0,
+            word=keyword.text if keyword else "",
+            docs=keyword.document_count if keyword else 0,
         )
 
     @Slot("QVariantList", str, result=bool)
@@ -120,15 +100,11 @@ class Reading(QObject):
             == Status.SUCCEEDED
         )
 
-    @Slot(bool, int)
-    def turnPage(self, terms: bool, step: int) -> None:
-        """向前或向后翻动词频表或原文列表。"""
-        if terms:
-            self.details.terms.turn(step)
-            self.termPageChanged.emit()
-        else:
-            self.details.posts.turn(step)
-            self.postPageChanged.emit()
+    @Slot(int)
+    def turnTerms(self, step: int) -> None:
+        """翻动词频表。"""
+        self.details.terms.turn(step)
+        self.termPageChanged.emit()
 
     @Slot(str)
     def searchTerms(self, text: str) -> None:
@@ -161,47 +137,21 @@ class Reading(QObject):
         """点击年度关键词阅读原文，再次点击关闭阅读。"""
         work = self.api.workspace
         term = next((t for t in work.keywords if t.text == text), None)
-        if term is None or self.keyword == term or not work.timeline:
+        if term is None or self._documents.keyword == term or not work.timeline:
             self.closeReader()
             return
-        self.keyword = term
-        self._read_posts(term, work.timeline.review.records)
-        self.annualChanged.emit()
+        self._documents.read_term(term, annual=True)
 
     @Slot(str)
     def readTerm(self, word: str) -> None:
-        """根据命中标识打开对应的记录或文章。"""
-        work = self.api.workspace
-        result = work.current_analysis
-        if not result:
-            return
-        term = next((t for t in result.terms if t.text == word), None)
-        if term:
-            if work.timeline:
-                self._read_posts(term, work.visible_documents)
-            else:
-                self._articles.read_term(term)
-
-    def _read_posts(self, term: Term, posts: tuple[Document, ...]) -> None:
-        """按命中标识过滤记录，保留原文顺序并刷新阅读视图。"""
-        self.reading = term
-        self.matches.replace(tuple(term_documents(posts, term)))
-        self.readerChanged.emit()
-
-    @Slot(int)
-    def turnReader(self, step: int) -> None:
-        """翻动当前关键词的命中记录。"""
-        self.matches.turn(step)
-        self.readerChanged.emit()
+        """按当前主分析范围阅读命中原文。"""
+        result = self.api.workspace.current_analysis
+        if result:
+            term = next((t for t in result.terms if t.text == word), None)
+            if term:
+                self._documents.read_term(term)
 
     @Slot()
     def closeReader(self) -> None:
-        """退出原文阅读并清除命中位置。"""
-        self._articles.close_reader()
-        if self.reading:
-            self.reading = None
-            self.matches.replace(())
-            if self.keyword:
-                self.keyword = None
-                self.annualChanged.emit()
-            self.readerChanged.emit()
+        """退出阅读，保留原文和词频列表的分页位置。"""
+        self._documents.close_reader()

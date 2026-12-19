@@ -48,7 +48,7 @@ ColumnLayout {
             color: Theme.ink
             lineHeight: 1.15
             text: "<b>普通文章</b>　Word（DOC、DOCX）、纯文本（TXT）、Markdown（MD）。文中的日期按正文处理。"
-                + "<br><b>带日期的记录</b>　一次打开一份 JSONL 或 NDJSON 文件，每条记录都要有日期和正文。"
+                + "<br><b>带日期的记录</b>　JSONL 或 NDJSON，每条记录都要有日期和正文。可与文章一起导入。"
         }
     }
     Divider {
@@ -68,7 +68,7 @@ ColumnLayout {
     Label {
         Layout.fillWidth: true
         Layout.topMargin: 2
-        text: "需要每条都带日期的记录文件。\n聊天记录和日记可以请 AI 帮忙整理。"
+        text: "年度回顾只统计带日期的记录。\n聊天记录和日记可以请 AI 帮忙整理。"
         color: Theme.muted
         font.pixelSize: Theme.bodySize
         wrapMode: Text.Wrap

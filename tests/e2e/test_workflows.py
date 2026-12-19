@@ -15,7 +15,7 @@ from zipfile import ZipFile
 
 import pytest
 from PySide6.QtCore import QMimeData, QPointF, QSize, Qt, QUrl
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QImage
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QImage, QTextDocumentFragment
 from PySide6.QtTest import QTest
 
 from tests.e2e.ui import ARTIFACTS, application, launch
@@ -306,7 +306,7 @@ class Workflows(TestCase):
                 copy.assert_called_once_with(ui.work.importPrompt()["text"])
                 ui.click("closeImportPrompt")
             self.assertTrue(ui.item("articleText").isVisible())
-            self.assertEqual(ui.work.articles.document["plain"], text)
+            self.assertEqual(ui.work.documents.document["plain"], text)
             self.assertIs(ui.work.api.workspace.current_analysis, result)
             self.assertIs(ui.work.api.workspace.output, cloud)
             self.assertTrue(ui.item("exportCloud").isEnabled())
@@ -319,7 +319,10 @@ class Workflows(TestCase):
             ui.click("readTerm")
             self.assertEqual(ui.item("readingWord").property("text"), "朋友")
             self.assertEqual(
-                [row["text"] for row in ui.work.reader["page"]["rows"]],
+                [
+                    QTextDocumentFragment.fromHtml(row["excerpt"]).toPlainText()
+                    for row in ui.work.documents.page["rows"]
+                ],
                 [text for _, text in reversed(POSTS[1:])],
             )
             ui.checkpoint("reader")
@@ -349,7 +352,7 @@ class Workflows(TestCase):
             ui.wait(lambda: not ui.item("importPromptBody").isVisible(), "关闭预览")
             self.assertTrue(ui.item("articlePosition").isVisible())
             self.assertEqual(ui.item("articlePosition").property("text"), "2 / 2")
-            ui.click("articleBack")
+            ui.click("backFromReader")
             self.generate(ui)
             mime = QMimeData()
             mime.setUrls([QUrl.fromLocalFile(str(archive))])
@@ -366,11 +369,11 @@ class Workflows(TestCase):
             ui.ready()
             self.assertEqual(ui.item("acceptImport").property("text"), "追加 2 篇")
             ui.checkpoint("append")
-            self.assertEqual(ui.work.articles.preview["selected"], 2)
+            self.assertEqual(ui.work.imports.preview["selected"], 2)
             self.assertTrue(
                 any(
                     "重复" in row["note"] or "相同" in row["note"]
-                    for row in ui.work.articles.candidates
+                    for row in ui.work.imports.candidates
                 )
             )
             ui.click("toggleArticles")
@@ -396,14 +399,14 @@ class Workflows(TestCase):
             ui.click("readTerm")
             ui.checkpoint("matches")
             ui.click("openArticle1")
-            self.assertIn("江南手记.zip", ui.work.articles.document["location"])
+            self.assertIn("江南手记.zip", ui.work.documents.document["location"])
             ui.checkpoint("article")
-            ui.click("articleBack")
-            ui.click("articleBack")
+            ui.click("backFromReader")
+            ui.click("backFromReader")
             self.assertTrue(ui.item("readTerm").isVisible())
             ui.click("sourcesTab")
             ui.click("removeArticle1")
-            self.assertEqual(len(ui.work.articles.items), 2)
+            self.assertEqual(len(ui.work.api.workspace.documents), 2)
             self.assertFalse(ui.item("exportCloud").isEnabled())
 
     def test_article_large_archive_selection(self):
@@ -422,7 +425,7 @@ class Workflows(TestCase):
             )
             ui.wait(lambda: files.property("atYEnd"), "滚到最后一篇")
             ui.click("importRow2000")
-            self.assertEqual(ui.work.articles.preview["selected"], 2000)
+            self.assertEqual(ui.work.imports.preview["selected"], 2000)
             self.assertTrue(files.property("atYEnd"))
             ui.click("toggleArticles")
             ui.click("toggleArticles")
@@ -432,9 +435,9 @@ class Workflows(TestCase):
             self.assertEqual(ui.work.state["filename"], "2000.txt")
             self.assertEqual(ui.item("analyzePosts").property("text"), "分析全文")
             self.assertEqual(
-                ui.work.articles.document["plain"], "第 2000 篇随笔，朋友和我在书店。"
+                ui.work.documents.document["plain"], "第 2000 篇随笔，朋友和我在书店。"
             )
-            self.assertFalse(ui.work.articles.batch)
+            self.assertFalse(ui.work.imports.batch)
 
     def test_article_empty_terms_settings_shortcut(self):
         """使用空结果提示进入设置并主动重算。"""
@@ -570,21 +573,21 @@ class Workflows(TestCase):
             self.assertEqual(ui.work.termDetail["docs"], 2)
             self.assertEqual(ui.work.termPage["rows"][0]["count"], "2")
             ui.checkpoint("narrow")
-            self.assertTrue(ui.work.dropPosts([QUrl.fromLocalFile(str(self.source))]))
-            ui.ready()
+            ui.click("sourceMenu")
+            ui.file("replaceFiles", "postsFile", self.source.name)
             ui.click("articlePromptCancel")
             self.assertEqual(ui.work.termDetail["docs"], 2)
-            self.assertTrue(ui.work.dropPosts([QUrl.fromLocalFile(str(self.source))]))
-            ui.ready()
+            ui.click("sourceMenu")
+            ui.file("replaceFiles", "postsFile", self.source.name)
             ui.click("articlePromptSave")
             self.assertTrue(ui.item("annualTab").isVisible())
             self.assertTrue(ui.item("dateStart").isVisible())
             self.assertEqual(ui.work.state["totalPosts"], str(len(POSTS)))
             ui.click("annualTab")
             ui.ready()
-            self.assertTrue(ui.work.dropPosts([QUrl.fromLocalFile(str(path))]))
-            ui.ready()
-            ui.click("acceptImport")
+            ui.click("sourceMenu")
+            ui.file("replaceFiles", "postsFile", path.name)
+            ui.click("articlePromptSave")
             self.assertEqual(ui.work.state["resultIndex"], 0)
             self.assertFalse(ui.item("annualTab").isVisible())
             self.assertTrue(ui.item("articleText").isVisible())
@@ -756,7 +759,7 @@ class Workflows(TestCase):
             ui.scroll_to_keywords()
             ui.click("reviewKeyword-朋友")
             self.assertEqual(ui.item("readingWord").property("text"), "朋友")
-            self.assertEqual(ui.work.reader["countText"], "8 次 · 8 条记录")
+            self.assertEqual(ui.work.documents.state["countText"], "8 次 · 8 条记录")
             self.assertEqual(ui.item("backFromReader").property("text"), "返回年度回顾")
             ui.checkpoint("keyword")
             ui.click("openShareCard")

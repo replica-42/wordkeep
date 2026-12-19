@@ -5,8 +5,8 @@ import QtQuick.Layouts
 ColumnLayout {
     id: pane
     required property var api
-    readonly property var articles: api.articles
-    readonly property var preview: articles.preview
+    readonly property var imports: api.imports
+    readonly property var preview: imports.preview
     spacing: 0
     RowLayout {
         Layout.fillWidth: true
@@ -25,7 +25,7 @@ ColumnLayout {
             readonly property bool allSelected: pane.preview.selected === pane.preview.available
             flat: true
             text: allSelected ? "取消全选" : "全选可用项"
-            onClicked: pane.articles.choose(-1, !allSelected)
+            onClicked: pane.imports.choose(-1, !allSelected)
         }
     }
     Divider { Layout.fillWidth: true }
@@ -45,7 +45,7 @@ ColumnLayout {
         Layout.fillHeight: true
         Layout.minimumHeight: 0
         clip: true
-        model: pane.articles.candidates
+        model: pane.imports.candidates
         onModelChanged: positionViewAtBeginning()
         ScrollBar.vertical: ScrollBar {}
         delegate: CheckDelegate {
@@ -59,7 +59,7 @@ ColumnLayout {
             checked: !!pane.preview.checks[index]
             hoverEnabled: true
             Accessible.name: modelData.title + "，" + modelData.location + "，" + modelData.note
-            onClicked: pane.articles.choose(index, checked)
+            onClicked: pane.imports.choose(index, checked)
             indicator: null
             background: Rectangle {
                 color: row.hovered || row.visualFocus ? Theme.hover : "transparent"
@@ -72,7 +72,7 @@ ColumnLayout {
                     enabled: row.enabled
                     padding: 0
                     focusPolicy: Qt.NoFocus
-                    onClicked: pane.articles.choose(row.index, checked)
+                    onClicked: pane.imports.choose(row.index, checked)
                 }
                 ColumnLayout {
                     spacing: 2
@@ -125,14 +125,14 @@ ColumnLayout {
         ActionButton {
             objectName: "cancelImport"
             text: "取消"
-            onClicked: pane.articles.cancel()
+            onClicked: pane.imports.cancel()
         }
         ActionButton {
             objectName: "acceptImport"
             text: pane.preview.action
             enabled: pane.preview.selected > 0
             primary: true
-            onClicked: pane.articles.accept()
+            onClicked: pane.imports.accept()
         }
     }
 }

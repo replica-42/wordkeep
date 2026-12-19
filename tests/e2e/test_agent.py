@@ -134,9 +134,9 @@ def test_connected_window(tmp_path, model_home):
         )
         ui.work.readTerm("朋友")
         ui.ready()
-        selected = ui.work.reading
+        selected = ui.work.documents.term
         assert selected and selected.document_count == 2
-        visible = ui.work.matches.visible()
+        visible = ui.work.documents.matches.visible()
 
         async def originals(session):
             hits = await call(session, "search_documents", term="朋友")
@@ -155,7 +155,10 @@ def test_connected_window(tmp_path, model_home):
             assert result["version"] == confirmed["version"]
 
         remote(ui, originals)
-        assert ui.work.reading is selected and ui.work.matches.visible() == visible
+        assert (
+            ui.work.documents.term is selected
+            and ui.work.documents.matches.visible() == visible
+        )
         ui.work.closeReader()
         ui.choose("cloudPalette", "viridis")
         ui.ready()
@@ -274,7 +277,7 @@ def test_settings_removal_and_dates_in_window(tmp_path):
                 waiting["status"] == "waiting"
                 and waiting["reason"] == "confirm_replace"
             )
-            assert "最后一篇" in ui.work.articles.state["prompt"]["title"]
+            assert "最后一篇" in ui.work.imports.state["prompt"]["title"]
             ui.click(button)
         empty = tool("get_state")
         assert empty["source"] == "empty" and article.is_file()
@@ -292,3 +295,168 @@ def test_settings_removal_and_dates_in_window(tmp_path):
         assert ui.item("analyzePosts").isEnabled()
         assert ui.item("dateEntry").property("text") == "2026-03-02"
         assert not tool("get_state")["date_draft"]
+
+
+@pytest.mark.integration
+def test_mixed_scope_read_and_remove_across_window_and_mcp(tmp_path, model_home):
+    """窗口和 MCP 交替操作同一范围，核对命中、年度统计和移除回退。"""
+    record = tmp_path / "日记.jsonl"
+    record.write_text(
+        '{"created_at":"2026-03-02","text":"和朋友去书店。"}', encoding="utf-8"
+    )
+    article = tmp_path / "游记.txt"
+    article.write_text("朋友一起去书店。", encoding="utf-8")
+    with (
+        patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
+        launch(application(), tmp_path, "mixed-scope") as ui,
+    ):
+        ui.work.agent.setFolder("source", QUrl.fromLocalFile(str(tmp_path)))
+        ui.work.agent.setEnabled(True)
+        running(ui)
+
+        def tool(name, **kwargs):
+            """用真实客户端查询或更新正在显示的工作台。"""
+            return remote(ui, lambda session: call(session, name, **kwargs))
+
+        ui.file("importPosts", "postsFile", record.name)
+        ui.choose("analysisYear", "2026")
+        before = tool("get_state")
+        appended = tool(
+            "import_files",
+            mode="append",
+            paths=[article.name],
+            expected_version=before["version"],
+        )
+        assert appended["source"] == "mixed" and appended["scope"] == "range"
+        assert appended["scope_count"] == appended["outside_scope_count"] == 1
+        assert "1 篇在当前范围外" in ui.work.state["status"]
+        assert (
+            ui.item("dateCoverage").property("text") == "共 2 篇 · 有日期 1 · 无日期 1"
+        )
+        assert ui.item("analyzePosts").property("text") == "分析 1 篇"
+        ui.click("analysisYear")
+        ui.key("analysisYear", Qt.Key_Home)
+        ui.key("analysisYear", Qt.Key_Down)
+        ui.key("analysisYear", Qt.Key_Return)
+        undated = tool("get_state")
+        assert undated["scope"] == "undated" and undated["period"] is None
+        notes = tool("search_documents")
+        assert notes["total"] == 1 and notes["documents"][0]["title"] == article.name
+        ui.checkpoint("undated")
+        all_docs = tool("set_scope", kind="all", expected_version=undated["version"])
+        assert all_docs["scope_count"] == 2 and all_docs["scope"] == "all"
+        assert ui.item("analysisYear").property("currentText") == "全部内容"
+        ui.click("analyzePosts")
+        ui.ready()
+        term = ui.work.termDetail["word"]
+        assert term and ui.work.termDetail["docs"] == 2
+        ui.click("readTerm")
+        hits = tool("search_documents", term=term)
+        dated, note = hits["documents"]
+        assert dated["date"] == "2026-03-02" and note["date"] is None
+        assert [row["key"] for row in ui.work.documents.page["rows"]] == [
+            dated["document_id"],
+            note["document_id"],
+        ]
+        ui.checkpoint("mixed-hits")
+        ui.click("openArticle1")
+        assert ui.work.documents.document["key"] == note["document_id"]
+        assert tool("read_document", document_id=note["document_id"])[
+            "text"
+        ] == article.read_text(encoding="utf-8")
+        ui.click("backFromReader")
+        ui.click("backFromReader")
+        scoped = tool("set_scope", kind="undated", expected_version=hits["version"])
+        assert ui.item("analysisYear").property("currentText") == "无日期"
+        tool(
+            "remove_article",
+            document_id=dated["document_id"],
+            expected_version=scoped["version"],
+            error="invalid_argument",
+        )
+        ui.choose("analysisYear", "2026")
+        ui.click("annualTab")
+        ui.ready()
+        assert ui.item("annualExcluded").isVisible()
+        assert "1 篇" in ui.item("annualExcluded").property("text")
+        assert len(ui.work.api.workspace.timeline.review.records) == 1
+        ui.checkpoint("mixed-annual")
+        ui.click("removeArticle0")
+        assert (
+            not ui.item("annualTab").isVisible()
+            and not ui.item("analysisYear").isVisible()
+        )
+        assert ui.work.state["resultIndex"] == 0
+        assert ui.work.documents.document["key"] == note["document_id"]
+        assert ui.work.dropPosts([QUrl.fromLocalFile(str(record))])
+        ui.ready()
+        again = tool("search_documents")
+        new_id = again["documents"][0]["document_id"]
+        assert new_id != dated["document_id"]
+        removed = tool(
+            "remove_article",
+            document_id=note["document_id"],
+            expected_version=again["version"],
+        )
+        assert removed["dated_count"] == 1 and removed["undated_count"] == 0
+        for button in ("articlePromptCancel", "articlePromptSave"):
+            pending = tool(
+                "remove_article",
+                document_id=new_id,
+                expected_version=removed["version"],
+            )
+            assert pending["status"] == "waiting"
+            ui.click(button)
+        assert (
+            tool("get_state")["source"] == "empty"
+            and record.is_file()
+            and article.is_file()
+        )
+
+
+def test_mixed_file_review_and_cancel(tmp_path):
+    """从 MCP 发起混选，窗口按文件勾选，取消时保留原有内容。"""
+    note = tmp_path / "文章.txt"
+    note.write_text("今天去书店", encoding="utf-8")
+    records = tmp_path / "记录.ndjson"
+    records.write_text(
+        '{"created_at":"2026-01-01","text":"读书"}\n' * 2, encoding="utf-8"
+    )
+    with (
+        patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
+        launch(application(), tmp_path, "mixed-review") as ui,
+    ):
+        ui.work.agent.setFolder("source", QUrl.fromLocalFile(str(tmp_path)))
+        ui.work.agent.setEnabled(True)
+        running(ui)
+
+        async def request(session):
+            state = await call(session, "get_state")
+            return await call(
+                session,
+                "import_files",
+                paths=[note.name, records.name],
+                expected_version=state["version"],
+            )
+
+        pending = remote(ui, request)
+        assert pending["reason"] == "import_review"
+        assert ui.work.imports.candidates[1]["note"] == "2 条记录"
+        assert ui.item("acceptImport").property("text") == "导入 3 篇"
+        assert ui.work.imports.preview["summary"] == "已选 2 个文件，共 3 篇原文"
+        ui.checkpoint("mixed-selection")
+        ui.click("importRow1")
+        assert ui.item("acceptImport").property("text") == "导入 1 篇"
+        assert ui.work.imports.preview["summary"] == "已选 1 个文件，共 1 篇原文"
+        ui.click("cancelImport")
+        assert ui.work.api.snapshot().total_count == 0
+        remote(ui, request)
+        ui.click("acceptImport")
+        ui.ready()
+        state = remote(ui, lambda session: call(session, "get_state"))
+        assert (state["total_count"], state["dated_count"], state["undated_count"]) == (
+            3,
+            2,
+            1,
+        )
+        ui.checkpoint("mixed-list")

@@ -6,10 +6,10 @@ ColumnLayout {
     id: pane
     required property var api
     signal previewPrompt()
-    readonly property var articles: api.articles
-    readonly property var info: articles.state
-    readonly property var page: articles.page
-    readonly property var doc: articles.document
+    readonly property var documents: api.documents
+    readonly property var info: documents.state
+    readonly property var page: documents.page
+    readonly property var doc: documents.document
     readonly property bool busy: api.state.busy
     spacing: 0
 
@@ -18,14 +18,17 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.preferredHeight: Theme.toolbarHeight
         ActionButton {
-            objectName: "articleBack"
+            objectName: "backFromReader"
             icon.source: "../assets/arrow-left.svg"
-            text: !pane.info.word ? "返回文章" : pane.info.showText && !pane.info.single ? "返回命中列表" : "返回词频"
-            onClicked: pane.articles.back()
+            text: !pane.info.word ? "返回原文列表"
+                : pane.info.showText && !pane.api.state.single ? "返回命中列表"
+                : pane.info.annual ? "返回年度回顾" : "返回词频"
+            onClicked: pane.documents.back()
         }
         Label {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignRight
+            objectName: "readingWord"
             text: pane.info.word
             textFormat: Text.PlainText
             color: Theme.green
@@ -33,6 +36,14 @@ ColumnLayout {
             font.pixelSize: Theme.sectionSize
             font.bold: true
             elide: Text.ElideRight
+        }
+        Label {
+            visible: !!pane.info.word && !pane.info.showText
+            Layout.maximumWidth: pane.width * 0.4
+            text: pane.info.countText
+            elide: Text.ElideRight
+            color: Theme.muted
+            font.pixelSize: Theme.metaSize
         }
         Label {
             visible: pane.info.showText && !!pane.info.word && body.matches.length > 0
@@ -72,9 +83,9 @@ ColumnLayout {
             Layout.bottomMargin: 8
             Layout.fillWidth: true
             objectName: "searchArticles"
-            placeholderText: "搜索标题或路径"
+            placeholderText: "搜索标题、日期或路径"
             text: pane.page.query
-            onTextEdited: pane.articles.search(text)
+            onTextEdited: pane.documents.search(text)
         }
         ListView {
             id: list
@@ -83,11 +94,13 @@ ColumnLayout {
             Layout.minimumHeight: 0
             clip: true
             model: pane.page.rows
+            onModelChanged: positionViewAtBeginning()
+            Accessible.name: pane.info.word ? "含所选词的原文" : "原文列表"
             ScrollBar.vertical: ScrollBar {}
             Label {
                 anchors.centerIn: parent
                 visible: list.count === 0
-                text: "没有匹配的文章"
+                text: pane.page.query ? "没有匹配的原文" : "当前范围没有原文"
                 color: Theme.muted
             }
             delegate: RowLayout {
@@ -95,7 +108,7 @@ ColumnLayout {
                 required property int index
                 required property var modelData
                 width: list.width - 10
-                height: pane.info.word ? 87 : 62
+                height: Math.max(56, content.implicitHeight + 16)
                 spacing: 4
                 AbstractButton {
                     objectName: "openArticle" + row.index
@@ -109,48 +122,73 @@ ColumnLayout {
                         Divider { width: parent.width; anchors.bottom: parent.bottom }
                     }
                     contentItem: ColumnLayout {
-                        spacing: 2
-                        Label {
+                        id: content
+                        spacing: 3
+                        GridLayout {
                             Layout.fillWidth: true
-                            text: row.modelData.title
-                            textFormat: Text.PlainText
-                            color: Theme.ink
-                            elide: Text.ElideMiddle
-                            font.pixelSize: Theme.bodySize
-                            font.weight: Font.Medium
+                            columns: row.modelData.excerpt ? 2 : 1
+                            rowSpacing: 3
+                            columnSpacing: 10
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: row.modelData.title
+                                textFormat: Text.PlainText
+                                color: row.modelData.excerpt ? Theme.green : Theme.ink
+                                elide: Text.ElideMiddle
+                                font.pixelSize: row.modelData.excerpt ? Theme.metaSize : Theme.bodySize
+                                font.weight: Font.Medium
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.maximumWidth: parent.columns === 2 ? parent.width * 0.5 : parent.width
+                                horizontalAlignment: parent.columns === 2 ? Text.AlignRight : Text.AlignLeft
+                                text: row.modelData.location
+                                textFormat: Text.PlainText
+                                color: Theme.muted
+                                elide: Text.ElideMiddle
+                                font.pixelSize: Theme.metaSize
+                            }
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: row.modelData.location
-                            textFormat: Text.PlainText
-                            color: Theme.muted
-                            elide: Text.ElideMiddle
-                            font.pixelSize: Theme.metaSize
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            visible: !!pane.info.word
+                            visible: !!row.modelData.excerpt
                             text: row.modelData.excerpt
-                            textFormat: Text.StyledText
+                            textFormat: pane.info.word ? Text.RichText : Text.PlainText
+                            maximumLineCount: 2
+                            wrapMode: Text.Wrap
                             font.family: pane.api.readingFamily
                             font.pixelSize: Theme.bodySize
                             color: Theme.ink
                             elide: Text.ElideRight
                         }
                     }
-                    onClicked: pane.articles.read(row.modelData.key)
+                    onClicked: pane.documents.read(row.modelData.key)
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: point => copyMenu.popup(parent, point.position.x, point.position.y)
+                    }
+                    ActionMenu {
+                        id: copyMenu
+                        Action {
+                            text: "复制正文"
+                            icon.source: "../assets/copy.svg"
+                            onTriggered: pane.api.copy(pane.documents.text(row.modelData.key))
+                        }
+                    }
                 }
                 ActionButton {
                     visible: !pane.info.word
                     objectName: "removeArticle" + row.index
                     square: true
                     flat: true
-                    enabled: pane.api.state.canRemoveArticle
+                    enabled: pane.api.state.canRemoveDocument
                     icon.source: "../assets/minus-circle.svg"
                     Accessible.name: "移除 " + row.modelData.title
                     ToolTip.visible: hovered
-                    ToolTip.text: "从文章列表移除"
-                    onClicked: pane.articles.remove(row.modelData.key)
+                    ToolTip.text: "从工作区移除"
+                    onClicked: pane.documents.remove(row.modelData.key)
                 }
             }
         }
@@ -159,7 +197,7 @@ ColumnLayout {
             pageData: pane.page
             Layout.fillWidth: true
             onTurn: step => {
-                pane.articles.turn(step);
+                pane.documents.turn(step);
                 list.positionViewAtBeginning();
             }
         }
@@ -190,12 +228,12 @@ ColumnLayout {
                 objectName: "removeCurrentArticle"
                 square: true
                 flat: true
-                enabled: pane.api.state.canRemoveArticle
+                enabled: pane.api.state.canRemoveDocument
                 icon.source: "../assets/minus-circle.svg"
-                Accessible.name: "移除文章"
+                Accessible.name: "移除原文"
                 ToolTip.visible: hovered
-                ToolTip.text: "移除文章"
-                onClicked: pane.articles.remove(pane.doc.key)
+                ToolTip.text: "移除原文"
+                onClicked: pane.documents.remove(pane.doc.key)
             }
         }
         Label {
@@ -245,7 +283,7 @@ ColumnLayout {
                     jump(1);
                 }
                 Connections {
-                    target: pane.articles
+                    target: pane.documents
                     function onDocumentChanged() { Qt.callLater(body.reset); }
                 }
                 readOnly: true
@@ -266,8 +304,9 @@ ColumnLayout {
         }
     }
 
-    Divider { Layout.fillWidth: true }
+    Divider { visible: pane.api.state.hasUndated; Layout.fillWidth: true }
     RowLayout {
+        visible: pane.api.state.hasUndated
         Layout.fillWidth: true
         Layout.preferredHeight: Theme.toolbarHeight
         ActionButton {

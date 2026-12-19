@@ -96,7 +96,6 @@ class DetailModels:
 
     def __init__(self, api: WorkbenchAPI) -> None:
         """为当前工作台设置默认排序和空查询。"""
-        self.posts = Page[Document]()
         self.terms = Page[TermCount]()
 
         self.api = api
@@ -129,29 +128,6 @@ class DetailModels:
         )
         if not any(t.word == self.selected for t in self.terms.rows):
             self.selected = self.terms.rows[0].word if self.terms.rows else ""
-
-    @staticmethod
-    def post_page(posts: Page[Document], word: str = "") -> dict[str, Any]:
-        """准备记录页，指定关键词时高亮所有命中。"""
-        start = posts.index * PAGE_SIZE
-        count = len(posts.rows)
-        first, last = start + 1 if count else 0, min(start + PAGE_SIZE, count)
-        return dict(
-            **posts.navigation(),
-            label=f"{first}–{last} / {count:,} 条",
-            count=count,
-            rows=[
-                dict(
-                    day=str(p.timestamp.day) if p.timestamp else p.label,
-                    timestamp=p.timestamp.display if p.timestamp else p.label,
-                    text=p.post.text,
-                    marked=highlight(p.post.text, word)
-                    if word
-                    else escape(p.post.text).replace("\n", "<br>"),
-                )
-                for p in posts.visible()
-            ],
-        )
 
     def term_page(self) -> dict[str, Any]:
         """组合当前词频页与对应的词表归属。"""
@@ -190,10 +166,10 @@ class DetailModels:
         term = self.current
         if term is None:
             return dict(word="", counts="", docs=0, examples="")
-        article = self.api.workspace.source == "articles"
+        source = self.api.workspace.source
         counts = f"{term.occurrences:,} 次"
-        if not article or len(self.term_sources) > 1:
-            unit = "篇文章" if article else "条记录"
+        if source != "articles" or len(self.api.workspace.documents) > 1:
+            unit = {"articles": "篇文章", "records": "条记录"}.get(source, "篇原文")
             counts += f" · {term.document_count:,} {unit}"
         return dict(
             word=term.text,

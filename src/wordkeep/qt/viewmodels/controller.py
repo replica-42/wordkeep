@@ -15,7 +15,7 @@ from wordkeep.application import (
     Status,
     WorkbenchAPI,
 )
-from wordkeep.domain.sources import select_period
+from wordkeep.domain.sources import Scope, select_period
 from wordkeep.engines.analysis import AnalysisRunner
 from wordkeep.qt.adapters import (
     Dispatcher,
@@ -97,8 +97,7 @@ class Workbench(Reading):
         if source:
             self.result_index = 0
         if period:
-            self.details.posts.replace(w.visible_documents if w.timeline else ())
-            self.postPageChanged.emit()
+            self._documents.reset()
         if analysis:
             self.closeReader()
             self.details.reset()
@@ -109,10 +108,17 @@ class Workbench(Reading):
             self._review = w.review_result
             self.refresh_annual(year)
             self._card.clear()
-        self._articles.refresh(source)
+        self._imports.refresh()
         self._studio.refresh()
         if after.task or analysis or after.error:
             self._notice = ""
+        if source and before.task and before.task.kind == "append":
+            added = after.total_count - before.total_count
+            outside = after.outside_after_append(before)
+            self._notice = f"已追加 {added:,} 篇"
+            if outside:
+                self._notice += f"，其中 {outside:,} 篇在当前范围外"
+            self._timer.start(5000)
         self.changed.emit()
 
     def _report(self, message: str) -> None:
@@ -187,15 +193,17 @@ class Workbench(Reading):
         """合并业务快照与当前页签、输入草稿和提示。"""
         snapshot = self.api.snapshot()
         scope = scope_state(snapshot)
-        articles = snapshot.source == "articles"
-        if articles:
-            scope["scopeLabel"] = "全部文章"
+        records = snapshot.source == "records"
+        single = snapshot.total_count == 1 and not snapshot.dated_count
         count = snapshot.term_count
         return dict(
             **task_state(snapshot, self._notice, self._error),
             **scope,
-            articles=articles,
-            single=articles and snapshot.total_count == 1,
+            sourceLabel={"records": "记录", "articles": "文章"}.get(
+                snapshot.source, "原文"
+            ),
+            unit="条" if records else "篇",
+            single=single,
             analyzed=count is not None,
             numTerms=f"{count:,}" if count is not None else "—",
             hasTerms=bool(count),
@@ -203,10 +211,11 @@ class Workbench(Reading):
             staleReason=STALE[snapshot.stale_reason] if snapshot.stale_reason else "",
             settings=snapshot.in_settings,
             filename=snapshot.filename,
+            singleRecordFile=self.api.workspace.records_path is not None,
             fileHint=self.represented_file or snapshot.filename,
             canAnalyze=count is None and snapshot.unavailable(Action.ANALYZE) is None,
             canImport=snapshot.unavailable(Action.IMPORT) is None,
-            canRemoveArticle=snapshot.unavailable(Action.REMOVE_ARTICLE) is None,
+            canRemoveDocument=snapshot.unavailable(Action.REMOVE_DOCUMENT) is None,
             canGenerate=snapshot.unavailable(Action.GENERATE) is None,
             canLayout=snapshot.unavailable(Action.LAYOUT) is None,
             canExport=snapshot.exportable,
@@ -228,8 +237,8 @@ class Workbench(Reading):
 
     @Slot("QVariantList", result=bool)
     def dropPosts(self, urls: list[QUrl]) -> bool:
-        """导入拖入的文件，文章模式下默认追加。"""
-        return self.openFiles(urls, bool(self._articles.items))
+        """工作区已有原文时，拖入文件默认追加。"""
+        return self.openFiles(urls, bool(self.api.workspace.documents))
 
     @Slot("QVariantList", bool, result=bool)
     def openFiles(self, urls: list[QUrl], append: bool) -> bool:
@@ -258,8 +267,13 @@ class Workbench(Reading):
 
     @Slot()
     def showAllYears(self) -> None:
-        """恢复整份记录的日期范围。"""
-        self.api.set_year(None)
+        """恢复全部内容，包括无日期的原文。"""
+        self.api.set_scope(Scope.ALL)
+
+    @Slot()
+    def showUndated(self) -> None:
+        """只显示和分析没有日期的原文。"""
+        self.api.set_scope(Scope.UNDATED)
 
     @Slot(str)
     def setReviewYear(self, year: str) -> None:
@@ -334,7 +348,7 @@ class Workbench(Reading):
     @Slot()
     def openShare(self) -> None:
         """按当前阅读中的关键词准备分享卡。"""
-        self._card.prepare(self.keyword)
+        self._card.prepare(self._documents.keyword)
 
     @Slot(bool)
     def setDialogOpen(self, opened: bool) -> None:

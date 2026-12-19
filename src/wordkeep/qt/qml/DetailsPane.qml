@@ -7,8 +7,7 @@ ColumnLayout {
     required property var api
     required property var chooseFiles
     signal previewPrompt()
-    readonly property var articles: api.articles.state
-    readonly property bool reading: articles.reading
+    readonly property bool reading: api.documents.state.reading
     readonly property var work: api.state
     readonly property bool welcome: !work.filename
     spacing: 0
@@ -25,7 +24,7 @@ ColumnLayout {
     }
 
     GridLayout {
-        visible: !panel.welcome && !panel.work.articles
+        visible: !panel.reading && panel.work.hasDates
         Layout.fillWidth: true
         Layout.bottomMargin: 4
         columns: width >= 365 ? 4 : 3
@@ -36,13 +35,15 @@ ColumnLayout {
             objectName: "analysisYear"
             Layout.columnSpan: parent.columns === 3 ? 3 : 1
             Layout.preferredWidth: 104
-            Accessible.name: "分析年份"
-            model: panel.work.years.concat(["全部年份"])
-            currentIndex: panel.work.analysisYear ? model.indexOf(panel.work.analysisYear) : panel.work.fullFile ? count - 1 : -1
-            restingText: currentIndex < 0 ? "按年筛选" : currentIndex === count - 1 ? currentText : currentText + " 年"
+            Accessible.name: "分析范围"
+            model: ["全部内容"].concat(panel.work.hasUndated ? ["无日期"] : [], panel.work.years)
+            currentIndex: panel.work.fullFile ? 0 : panel.work.undated ? 1 : model.indexOf(panel.work.analysisYear)
+            restingText: currentIndex < 0 ? "按年筛选" : panel.work.years.includes(currentText) ? currentText + " 年" : currentText
             onActivated: index => {
-                if (index === count - 1)
+                if (index === 0)
                     panel.api.showAllYears();
+                else if (model[index] === "无日期")
+                    panel.api.showUndated();
                 else
                     panel.api.setAnalysisYear(model[index]);
             }
@@ -51,9 +52,11 @@ ColumnLayout {
             objectName: "dateStart"
             Layout.fillWidth: true
             fieldName: "开始日期"
+            hasDraft: panel.work.invalid
             dateText: panel.work.start
+            initialDate: panel.work.firstDate
             onEditing: value => panel.api.draftDates(value, panel.work.end)
-            onEdited: value => panel.api.setDates(value, panel.work.end)
+            onEdited: value => panel.api.setDates(value, panel.work.end || panel.work.lastDate)
         }
         Label {
             text: "至"
@@ -64,9 +67,11 @@ ColumnLayout {
             objectName: "dateEnd"
             Layout.fillWidth: true
             fieldName: "结束日期"
+            hasDraft: panel.work.invalid
             dateText: panel.work.end
+            initialDate: panel.work.lastDate
             onEditing: value => panel.api.draftDates(panel.work.start, value)
-            onEdited: value => panel.api.setDates(panel.work.start, value)
+            onEdited: value => panel.api.setDates(panel.work.start || panel.work.firstDate, value)
         }
     }
     RowLayout {
@@ -85,7 +90,7 @@ ColumnLayout {
             }
             TabLabel {
                 objectName: "sourcesTab"
-                text: panel.work.single ? "原文" : panel.work.articles ? "文章   " + panel.work.scopeCount : "记录   " + panel.api.postPage.count
+                text: panel.work.single ? "原文" : panel.work.sourceLabel + "   " + panel.work.scopeCount
             }
         }
         Item {
@@ -98,7 +103,7 @@ ColumnLayout {
             text: panel.work.job === "analyze" ? "正在分析…"
                 : panel.work.analyzed ? "已分析"
                 : panel.work.single ? "分析全文"
-                : "分析 " + panel.work.scopeCount + (panel.work.articles ? " 篇" : " 条")
+                : "分析 " + panel.work.scopeCount + " " + panel.work.unit
             onClicked: panel.api.analyze()
         }
     }
@@ -108,7 +113,7 @@ ColumnLayout {
     }
     Label {
         Layout.fillWidth: true
-        visible: panel.work.invalid
+        visible: !panel.reading && panel.work.invalid
         padding: 8
         wrapMode: Text.WordWrap
         color: Theme.error
@@ -129,7 +134,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: 8
         implicitHeight: 38
-        visible: panel.work.selectionLabel !== ""
+        visible: !panel.reading && panel.work.selectionLabel !== ""
         color: Theme.selection
         RowLayout {
             anchors.fill: parent
@@ -179,18 +184,9 @@ ColumnLayout {
                 }
             }
         }
-        Item {
-            PostList {
-                visible: !panel.work.articles
-                anchors.fill: parent
-                api: panel.api
-            }
-            ArticlePane {
-                visible: panel.work.articles
-                anchors.fill: parent
-                api: panel.api
-                onPreviewPrompt: panel.previewPrompt()
-            }
+        DocumentPane {
+            api: panel.api
+            onPreviewPrompt: panel.previewPrompt()
         }
     }
 }

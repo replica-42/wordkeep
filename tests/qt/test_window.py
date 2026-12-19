@@ -95,7 +95,7 @@ def test_task_completion_and_reopen(ui):
     assert len(calls) >= 2 and set(calls) == {thread}
     ui.click("removeCurrentArticle")
     assert api.confirmation == Reason.CONFIRM_REPLACE
-    assert "最后一篇" in ui.work.articles.state["prompt"]["title"]
+    assert "最后一篇" in ui.work.imports.state["prompt"]["title"]
     ui.click("articlePromptCancel")
     assert api.snapshot().total_count == 1
     ui.click("removeCurrentArticle")
@@ -128,7 +128,7 @@ def test_close_during_job(ui):
     """后台仍持有导入结果时，请求关闭先取消任务，回调到达后再关窗。"""
     path = ui.root / "记事.txt"
     path.write_text("一份原文", encoding="utf-8")
-    from wordkeep.application.sources import read_articles
+    from wordkeep.application.sources import read_batch
 
     release = Event()
     started = Event()
@@ -137,9 +137,9 @@ def test_close_during_job(ui):
         started.set()
         if not release.wait(20):
             raise TimeoutError("等待测试允许导入结束")
-        return read_articles(*args)
+        return read_batch(*args)
 
-    with patch("wordkeep.application.sources.commands.read_articles", new=read):
+    with patch("wordkeep.application.sources.commands.read_batch", new=read):
         job = ui.work.api.import_files([path])
         try:
             ui.wait(started.is_set, "导入已启动")

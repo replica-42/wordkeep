@@ -40,6 +40,16 @@ Item {
                 font.weight: Font.DemiBold
                 Layout.bottomMargin: 16
             }
+            Label {
+                objectName: "annualExcluded"
+                Layout.fillWidth: true
+                Layout.bottomMargin: 12
+                visible: pane.work.hasUndated
+                text: "年度回顾只统计带日期的原文，已略过 " + pane.work.undatedCount + " 篇无日期原文。"
+                color: Theme.muted
+                font.pixelSize: Theme.bodySize
+                wrapMode: Text.Wrap
+            }
             Text {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 32
