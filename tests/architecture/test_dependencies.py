@@ -12,7 +12,8 @@ PACKAGE = ROOT / "src/wordkeep"
 
 # 整层可以使用的下层接口。引擎按各自所需资源单独授权。
 LAYERS = {
-    "qt": {"application", "domain", "engines", "infrastructure"},
+    "qt": {"application", "domain", "engines", "infrastructure", "agent"},
+    "agent": {"application", "domain", "infrastructure"},
     "application": {"domain", "engines", "infrastructure"},
     "domain": {"engines"},
     "engines": set(),
@@ -22,6 +23,8 @@ LAYERS = {
 # 同层协作和引擎的资源依赖。其余子包各自独立。
 PACKAGES = {
     "qt.bootstrap": {"qt.shell"},
+    "agent.connection": {"agent.tools", "agent.access"},
+    "agent.tools": {"agent.access"},
     "qt.shell": {"qt.viewmodels", "qt.adapters"},
     "qt.viewmodels": {"qt.adapters"},
     "application.workbench": {

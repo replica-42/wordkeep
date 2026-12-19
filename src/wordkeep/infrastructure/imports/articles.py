@@ -161,7 +161,11 @@ def _scan(path: Path, skipped: Counter[str], cancel: Event) -> Iterator[Document
             if cancel.is_set():
                 raise CancelledError
             visible = sorted(
-                d for d in dirs if not d.startswith(".") and d != "__MACOSX"
+                d
+                for d in dirs
+                if not d.startswith(".")
+                and d != "__MACOSX"
+                and not (folder / d).is_junction()
             )
             skipped["隐藏目录"] += len(dirs) - len(visible)
             dirs[:] = visible

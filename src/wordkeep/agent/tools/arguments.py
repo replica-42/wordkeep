@@ -1,0 +1,207 @@
+"""定义工具的输入结构。客户端发现和实际调用共用同一套严格校验。"""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+type Text = Annotated[str, Field(min_length=1, max_length=4096)]
+type Words = Annotated[list[Text], Field(min_length=1, max_length=500)]
+type Side = Annotated[int, Field(ge=1, le=65535)]
+type MaskKind = Literal["text", "image"]
+
+
+class Arguments(BaseModel):
+    """拒绝未知字段，避免拼写错误时执行默认操作。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class ReadState(Arguments):
+    """先读取窗口的版本、原文数量、范围、词表、成图、任务和受限原因。
+
+    需要字体和配色名称时传 options=true。
+    """
+
+    options: bool = False
+
+
+class Change(Arguments):
+    """修改工作台时原样传回操作所依据的版本。"""
+
+    expected_version: Text = Field(description="get_state 或上次操作返回的 version")
+
+
+class ImportFiles(Change):
+    """从素材授权目录读取相对或绝对路径。
+
+    单份 JSONL/NDJSON 使用 replace。
+    文章支持 TXT、MD、DOC、DOCX、ZIP 和目录。
+    append 只追加文章。
+    waiting 时请用户在窗口确认。
+    """
+
+    paths: Annotated[list[Text], Field(min_length=1, max_length=500)]
+    mode: Literal["replace", "append"] = "replace"
+
+
+class SetScope(Change):
+    """设置带日期记录的分析范围。
+
+    all 选全部，year 选全年，month 或 hour 需同时给 year。
+    day 用 YYYY-MM-DD，range 给 start 和 end，包含首尾两天。
+    """
+
+    kind: Literal["all", "year", "month", "day", "hour", "range"]
+    year: int | None = Field(default=None, ge=1, le=9999)
+    month: int | None = Field(default=None, ge=1, le=12)
+    hour: int | None = Field(default=None, ge=0, le=23)
+    day: str | None = None
+    start: str | None = None
+    end: str | None = None
+
+
+class Analyze(Change):
+    """分析当前范围，复用有效结果。
+
+    更改词表后请单独调用。
+    empty 表示分析完成但没有符合条件的词。
+    """
+
+
+class Page(Arguments):
+    """从零开始的分页参数。"""
+
+    offset: int = Field(default=0, ge=0, le=2**31 - 1)
+    limit: int = Field(default=50, ge=1, le=500)
+
+
+class ListTerms(Page):
+    """查询当前有效词频、覆盖篇数和归属。
+
+    支持关键词过滤和排序，保留用户界面的选中词。
+    """
+
+    query: str = ""
+    sort_by: Literal["word", "occurrences", "document_count"] = "occurrences"
+    ascending: bool = False
+
+
+class GetWordLists(Page):
+    """指定 kind 分页查全局个人词典或停用词，或传 words 查任意词的生效归属。
+
+    支持在导入前查询。
+    """
+
+    kind: Literal["dictionary", "stopwords"] | None = None
+    words: Words | None = None
+
+
+class SetWordMembership(Change):
+    """批量设置全局归属。
+
+    默认只预查，用户明确同意后传 apply=true。
+    改动也影响以后导入的内容，生效词条变化后请重新分析。
+    """
+
+    words: Words
+    target: Literal["dictionary", "stopwords", "normal"]
+    apply: bool = False
+
+
+class SetLayout(Change):
+    """每次更改一项并保存。
+
+    宽高为 1–65535，max_words 为 1–10000，scale 为 1–8。
+    font 和 colormap 从 get_state(options=true) 选择。
+    单独换色保留排版。
+    """
+
+    key: Literal["width", "height", "max_words", "scale", "font", "colormap"]
+    value: int | float | Text
+
+
+class MaskInput(Arguments):
+    """文字配方或图片路径。"""
+
+    path: Text | None = None
+    text: Text | None = None
+    font: Text | None = Field(
+        default=None, description="get_state 提供的字体名称，默认沿用当前字体"
+    )
+    width: Side | None = None
+    height: Side | None = None
+    font_size: Side | None = Field(default=None, description="省略时自动适配")
+    bold: bool = False
+    italic: bool = False
+
+
+class PreviewMask(MaskInput):
+    """预览蒙版轮廓，返回 PNG 缩略图、实际尺寸、字号和摘要。
+
+    text 需文字，宽高默认沿用当前画布。
+    image 需蒙版授权目录下的 path。
+    """
+
+    kind: MaskKind
+
+
+class SetMask(MaskInput, Change):
+    """用完整配方或图片路径应用蒙版。
+
+    可传入预览返回的 digest 核对内容。
+    none 清除蒙版。
+    保留词频，变更后需生成词云。
+    """
+
+    kind: Literal["text", "image", "none"]
+    digest: Text | None = None
+
+
+class GenerateCloud(Change):
+    """按真实词频生成词云，默认复用当前成图。
+
+    force=true 重新排版，thumbnail=true 附带缩略图。
+    """
+
+    force: bool = False
+    thumbnail: bool = False
+
+
+class ExportPng(Change):
+    """将指定版本的当前成图保存为 PNG。
+
+    只传文件名，在导出授权目录内新建，同名文件会保留。
+    """
+
+    filename: Text
+
+
+class CancelTask(Arguments):
+    """只取消与 get_state.task.id 一致且可取消的前台任务。
+
+    等待窗口确认时请用户处理。
+    """
+
+    task_id: Text
+
+
+TOOLS: dict[str, type[Arguments]] = {
+    "get_state": ReadState,
+    "import_files": ImportFiles,
+    "set_scope": SetScope,
+    "analyze": Analyze,
+    "list_terms": ListTerms,
+    "get_word_lists": GetWordLists,
+    "set_word_membership": SetWordMembership,
+    "set_layout": SetLayout,
+    "preview_mask": PreviewMask,
+    "set_mask": SetMask,
+    "generate_cloud": GenerateCloud,
+    "export_png": ExportPng,
+    "cancel_task": CancelTask,
+}
+
+RULES = (
+    "dictionary 是个人词典，帮助识别专名，整词命中时跳过词长和最低次数限制。"
+    "stopwords 是停用词，按整词识别后排除。normal 是普通词，移出两表后按默认规则统计。"
+)

@@ -1,0 +1,511 @@
+"""用官方客户端经本机 HTTP 调用共享工作台，使用独立临时配置和真实词云生成。"""
+
+import asyncio
+from contextlib import asynccontextmanager
+from threading import Event, get_ident
+from unittest.mock import Mock
+
+import httpx
+from PIL import Image
+
+from tests.agent.client import call, client
+from wordkeep.agent.access import AgentSettings
+from wordkeep.agent.connection import Connection
+from wordkeep.application import Preferences, Status, WorkbenchAPI
+from wordkeep.engines.analysis import AnalysisResult, Term
+from wordkeep.infrastructure.system import SystemFont
+
+TOOLS = {
+    "get_state",
+    "analyze",
+    "generate_cloud",
+    "export_png",
+    "list_terms",
+    "set_scope",
+    "set_layout",
+    "import_files",
+    "get_word_lists",
+    "set_word_membership",
+    "preview_mask",
+    "set_mask",
+    "cancel_task",
+}
+
+
+@asynccontextmanager
+async def host(root, font_path):
+    """在测试所属线程运行工作台，HTTP 在独立线程监听临时端口。"""
+    post = asyncio.get_running_loop().call_soon_threadsafe
+    runner = Mock()
+    runner.analyze.return_value = AnalysisResult(
+        (Term("walk", 2, 1, frozenset(), ()), Term("book", 2, 1, frozenset(), ())), 1, 1
+    )
+    api = WorkbenchAPI(Preferences(root / "profile"), runner=runner, dispatch=post)
+    fonts = (SystemFont("测试字体", font_path),)
+    palettes = ("ocean", "viridis")
+    api.set_layout("font", str(font_path))
+    api.set_layout("width", 420)
+    api.set_layout("height", 280)
+    ready = asyncio.Queue()
+    for name in ("source", "mask", "export"):
+        (root / name).mkdir()
+    settings = AgentSettings(
+        True, source=root / "source", mask=root / "mask", export=root / "export"
+    ).rotated()
+    service = Connection(
+        api, post, settings, lambda: (fonts, palettes), ready.put_nowait, port=0
+    )
+    threads = set()
+    api.changed.connect(lambda: threads.add(get_ident()))
+    service.start()
+    try:
+        assert await asyncio.wait_for(ready.get(), 20) == ""
+        async with client(service.url, settings.token) as session:
+            yield api, service, runner, session
+        assert threads <= {get_ident()}
+    finally:
+        service.stop()
+        api.shutdown()
+
+
+def test_http_tools(tmp_path, font_path):
+    """从未导入到成图，涵盖词表、跨年范围、双蒙版、换色与过期导出。"""
+
+    async def exercise():
+        async with host(tmp_path, font_path) as (api, service, runner, session):
+            listed = await session.list_tools()
+            assert {tool.name for tool in listed.tools} == TOOLS
+            initial = await call(session, "get_state", options=True)
+            assert (
+                initial["fonts"] == ["测试字体"]
+                and initial["layout"]["font"] == "测试字体"
+            )
+            assert str(tmp_path) not in str(
+                initial
+            ) and service.settings.token not in str(initial)
+            v = initial["version"]
+            await call(session, "analyze", error="invalid_argument")
+            await call(session, "analyze", expected_version=v, error="no_source")
+            args = dict(words=["walk", "walk"], target="dictionary", expected_version=v)
+            planned = await call(session, "set_word_membership", **args)
+            assert planned["status"] == "preview" and planned["added"] == ["walk"]
+            assert not api.preferences.word_lists.read().dictionary
+            updated = await call(session, "set_word_membership", **args, apply=True)
+            assert (await call(session, "get_word_lists", kind="dictionary"))[
+                "words"
+            ] == ["walk"]
+            assert (await call(session, "get_word_lists", words=["walk", "book"]))[
+                "memberships"
+            ] == {"walk": "dictionary", "book": "normal"}
+            await call(
+                session,
+                "set_word_membership",
+                **args,
+                apply=True,
+                error="revision_changed",
+            )
+            v = updated["version"]
+            source = tmp_path / "source" / "记录.jsonl"
+            source.write_text(
+                '{"create_at":"2025-11-10","content":"book"}\n'
+                '{"create_at":"2026-03-02 12:00","content":"walk walk book book"}\n',
+                encoding="utf-8",
+            )
+            imported = await call(
+                session, "import_files", paths=[source.name], expected_version=v
+            )
+            v = imported["version"]
+            assert api.snapshot().total_count == 2
+            waiting = await call(
+                session, "import_files", paths=[source.name], expected_version=v
+            )
+            assert (
+                waiting["status"] == "waiting"
+                and waiting["reason"] == "confirm_replace"
+            )
+            api.confirm_replace(False, task_id=waiting["task_id"])
+            for fields in (
+                dict(kind="year", year=2025),
+                dict(kind="day", day="2026-03-02"),
+                dict(kind="hour", hour=12, year=2026),
+                dict(kind="range", start="2025-01-01", end="2026-04-01"),
+                dict(kind="all"),
+                dict(kind="month", year=2026, month=3),
+            ):
+                selected = await call(
+                    session, "set_scope", **fields, expected_version=v
+                )
+                v = selected["version"]
+            assert (
+                api.snapshot().scope_count == 1
+                and api.snapshot().selection.kind == "month"
+            )
+            await call(
+                session,
+                "set_scope",
+                kind="month",
+                month=3,
+                expected_version=v,
+                error="invalid_period",
+            )
+            result = await call(session, "analyze", expected_version=v)
+            assert result["analysis"] == "ready"
+            v = result["version"]
+            terms = await call(session, "list_terms", query="walk", limit=1)
+            assert terms["terms"] == [
+                dict(
+                    word="walk",
+                    occurrences=2,
+                    document_count=1,
+                    membership="dictionary",
+                )
+            ]
+            recipe = dict(
+                kind="text", text="WK", bold=True, italic=True, width=720, height=360
+            )
+            preview = await call(session, "preview_mask", **recipe)
+            assert preview["font_size"] and api.workspace.layout.mask is None
+            await call(
+                session,
+                "set_mask",
+                **recipe,
+                digest="wrong",
+                expected_version=v,
+                error="mask_changed",
+            )
+            applied = await call(
+                session,
+                "set_mask",
+                **recipe,
+                digest=preview["digest"],
+                expected_version=v,
+            )
+            v = applied["version"]
+            mask = tmp_path / "mask" / "mask.png"
+            Image.new("RGB", (300, 160)).save(mask)
+            outline = await call(session, "preview_mask", kind="image", path=mask.name)
+            applied = await call(
+                session,
+                "set_mask",
+                kind="image",
+                path=mask.name,
+                expected_version=v,
+                digest=outline["digest"],
+            )
+            assert api.snapshot().layout.mask_kind == "image"
+            cleared = await call(
+                session, "set_mask", kind="none", expected_version=applied["version"]
+            )
+            assert (
+                api.snapshot().layout.mask_kind == "none"
+                and api.snapshot().term_count == 2
+            )
+            v = cleared["version"]
+            for key, value in [("font", "测试字体"), ("max_words", 50), ("scale", 1.5)]:
+                updated = await call(
+                    session, "set_layout", key=key, value=value, expected_version=v
+                )
+                v = updated["version"]
+            generated = await call(
+                session, "generate_cloud", thumbnail=True, expected_version=v
+            )
+            assert generated["output"]["rendered_words"] == 2
+            before = api.workspace.output
+            old = generated["version"]
+            assert (await call(session, "generate_cloud", expected_version=old))[
+                "version"
+            ] == old
+            colored = await call(
+                session,
+                "set_layout",
+                key="colormap",
+                value="viridis",
+                expected_version=old,
+            )
+            assert (
+                before.layout == api.workspace.output.layout
+                and before.png != api.workspace.output.png
+            )
+            v = colored["version"]
+            await call(
+                session,
+                "export_png",
+                expected_version=old,
+                filename="result",
+                error="revision_changed",
+            )
+            output = await call(
+                session, "export_png", expected_version=v, filename="result"
+            )
+            path = tmp_path / "export" / "result.png"
+            assert (
+                output["path"] == str(path)
+                and path.read_bytes() == api.workspace.output.png
+            )
+            await call(
+                session,
+                "export_png",
+                expected_version=v,
+                filename="result.png",
+                error="file_exists",
+            )
+            assert path.read_bytes() == api.workspace.output.png
+            changed = await call(
+                session,
+                "set_word_membership",
+                words=["walk"],
+                target="stopwords",
+                apply=True,
+                expected_version=v,
+            )
+            assert changed["analysis"] == "stale" and changed["output"] is None
+            await call(session, "list_terms", error="stale_analysis")
+
+    asyncio.run(exercise())
+
+
+def test_http_cancellation_and_progress(tmp_path, font_path):
+    """并发查询、上报进度，先拒绝过期的取消再停止指定任务。"""
+
+    async def exercise():
+        async with host(tmp_path, font_path) as (api, service, runner, session):
+            path = tmp_path / "source" / "文章.txt"
+            path.write_text("walk walk", encoding="utf-8")
+            state = await call(session, "get_state")
+            imported = await call(
+                session,
+                "import_files",
+                paths=[str(path)],
+                expected_version=state["version"],
+            )
+            progress = asyncio.Event()
+            stopped = Event()
+
+            async def report(done, total, message):
+                if done == 1 and total == 2:
+                    progress.set()
+
+            def wait(*args, on_progress, cancelled, **kwargs):
+                on_progress(1, 2)
+                if cancelled.wait(10):
+                    stopped.set()
+                return runner.analyze.return_value
+
+            runner.analyze.side_effect = wait
+            active = asyncio.create_task(
+                session.call_tool(
+                    "analyze",
+                    {"expected_version": imported["version"]},
+                    progress_callback=report,
+                )
+            )
+            await asyncio.wait_for(progress.wait(), 8)
+            busy = await call(session, "get_state")
+            assert (
+                busy["task"]["progress"] == 0.5
+                and busy["version"] == imported["version"]
+            )
+            await call(
+                session, "analyze", expected_version=busy["version"], error="busy"
+            )
+            await call(session, "cancel_task", task_id="other", error="not_cancellable")
+            cancelled = await call(session, "cancel_task", task_id=busy["task"]["id"])
+            assert cancelled["status"] == Status.CANCELLED and stopped.is_set()
+            assert (await active).structuredContent["status"] == "cancelled"
+            assert (
+                api.snapshot().task is None and api.workspace.current_analysis is None
+            )
+
+    asyncio.run(exercise())
+
+
+def test_auth_directory_access_and_port_conflict(tmp_path, font_path):
+    """每次请求都校验令牌、Host、来源和目录，端口冲突只影响新监听。"""
+
+    async def exercise():
+        async with host(tmp_path, font_path) as (api, service, _, session):
+            authorized = {"Authorization": f"Bearer {service.settings.token}"}
+            async with httpx.AsyncClient(trust_env=False) as http:
+                for headers, expected in (
+                    ({}, 401),
+                    ({"Authorization": "Bearer wrong"}, 401),
+                    ({**authorized, "Origin": "https://example.org"}, 403),
+                    ({**authorized, "Host": "example.org"}, 421),
+                ):
+                    result = await http.post(service.url, json={}, headers=headers)
+                    assert result.status_code == expected
+                assert (
+                    await http.post(service.url + "/other", headers=authorized)
+                ).status_code == 404
+            conflict = asyncio.Queue()
+            other = Connection(
+                api,
+                asyncio.get_running_loop().call_soon_threadsafe,
+                service.settings,
+                lambda: ((), ()),
+                conflict.put_nowait,
+                port=service.port,
+            )
+            other.start()
+            try:
+                assert "端口" in await asyncio.wait_for(conflict.get(), 20)
+            finally:
+                other.stop()
+            v = (await call(session, "get_state"))["version"]
+            outside = tmp_path / "未授权.txt"
+            outside.write_text("外部文稿", encoding="utf-8")
+            for name in [str(outside), "../未授权.txt", str(tmp_path / "mask")]:
+                await call(
+                    session,
+                    "import_files",
+                    paths=[name],
+                    expected_version=v,
+                    error="access_denied",
+                )
+            await call(
+                session,
+                "preview_mask",
+                kind="image",
+                path=str(outside),
+                error="access_denied",
+            )
+            for filename in ("../a", "folder/a", "C:\\a", "a:other"):
+                await call(
+                    session,
+                    "export_png",
+                    filename=filename,
+                    expected_version=v,
+                    error="access_denied",
+                )
+            await call(
+                session,
+                "set_layout",
+                key="font",
+                value=str(font_path),
+                expected_version=v,
+                error="no_font",
+            )
+            await call(
+                session,
+                "set_layout",
+                key="scale",
+                value=True,
+                expected_version=v,
+                error="invalid_argument",
+            )
+            assert (await call(session, "get_state"))["version"] == v
+
+    asyncio.run(exercise())
+
+
+def test_directory_link_and_disabled_access(tmp_path):
+    """目录授权可撤销，文件链接和目录链接都按实际路径判断。"""
+    import pytest
+
+    from wordkeep.agent.access import AccessDenied
+
+    folder = tmp_path / "allowed"
+    folder.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside", encoding="utf-8")
+    settings = AgentSettings().folder("source", folder)
+    with pytest.raises(AccessDenied):
+        settings.destination("test.png")
+    with pytest.raises(AccessDenied):
+        settings.folder("source", None).read_path("source", "file.txt")
+    try:
+        (folder / "link.txt").symlink_to(outside)
+        (folder / "linked").symlink_to(tmp_path, target_is_directory=True)
+    except OSError:
+        pytest.skip("此账户无创建符号链接的权限")
+    for name in ("link.txt", "linked/outside.txt"):
+        with pytest.raises(AccessDenied):
+            settings.read_path("source", name)
+
+
+def test_client_disconnect_leaves_task_in_window(tmp_path, font_path):
+    """客户端离开后从另一个连接查到同一任务，可继续取消并释放工作台。"""
+
+    async def exercise():
+        async with host(tmp_path, font_path) as (api, service, runner, session):
+            path = tmp_path / "source" / "旧稿.txt"
+            path.write_text("散步 散步", encoding="utf-8")
+            state = await call(session, "get_state")
+            imported = await call(
+                session,
+                "import_files",
+                paths=[path.name],
+                expected_version=state["version"],
+            )
+            started = asyncio.Event()
+            post = asyncio.get_running_loop().call_soon_threadsafe
+
+            def hold(*args, cancelled, **kwargs):
+                post(started.set)
+                assert cancelled.wait(30)
+                return runner.analyze.return_value
+
+            runner.analyze.side_effect = hold
+            async with client(service.url, service.settings.token) as other:
+                request = asyncio.create_task(
+                    other.call_tool(
+                        "analyze", {"expected_version": imported["version"]}
+                    )
+                )
+                await asyncio.wait_for(started.wait(), 15)
+                task = api.snapshot().task
+                request.cancel()
+                await asyncio.gather(request, return_exceptions=True)
+            current = await call(session, "get_state")
+            assert current["task"]["id"] == task.id and current["task"]["cancellable"]
+            cancelled = await call(session, "cancel_task", task_id=task.id)
+            assert cancelled["status"] == "cancelled"
+
+    asyncio.run(exercise())
+
+
+def test_batch_review_append_and_change_after_preview(tmp_path, font_path):
+    """导入清单只由窗口裁定，追加保留已有文章，蒙版源文件改动后要求重新预览。"""
+
+    async def exercise():
+        async with host(tmp_path, font_path) as (api, _, _, session):
+            state = await call(session, "get_state")
+            folder = tmp_path / "source" / "文章"
+            folder.mkdir()
+            (folder / "a.md").write_text("一起散步", encoding="utf-8")
+            (folder / "b.txt").write_text("读书", encoding="utf-8")
+            review = await call(
+                session,
+                "import_files",
+                paths=["文章"],
+                expected_version=state["version"],
+            )
+            assert review["status"] == "waiting" and review["reason"] == "import_review"
+            assert api.snapshot().source == "empty"
+            api.accept_import([0], task_id=review["task_id"])
+            one = await call(session, "get_state")
+            assert one["source"] == "articles" and one["total_count"] == 1
+            two = await call(
+                session,
+                "import_files",
+                paths=["文章/b.txt"],
+                mode="append",
+                expected_version=one["version"],
+            )
+            assert two["total_count"] == 2
+            image = tmp_path / "mask" / "轮廓.png"
+            Image.new("RGB", (220, 100)).save(image)
+            preview = await call(session, "preview_mask", kind="image", path=image.name)
+            Image.new("RGB", (210, 110)).save(image)
+            await call(
+                session,
+                "set_mask",
+                kind="image",
+                path=image.name,
+                digest=preview["digest"],
+                expected_version=two["version"],
+                error="mask_changed",
+            )
+            assert api.snapshot().layout.mask_kind == "none"
+
+    asyncio.run(exercise())
