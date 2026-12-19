@@ -47,7 +47,7 @@ class Interaction:
 
 @dataclass(frozen=True, slots=True)
 class DateDraft:
-    """未提交的日期输入只用于编辑时打开的那份记录。"""
+    """未提交的日期输入只适用于开始编辑时的原文版本。"""
 
     source: int
     start: str
@@ -241,7 +241,9 @@ class Snapshot:
         ):
             return None
         if action in (Action.PERIOD, Action.REVIEW):
-            return None if self.dated_count else Reason.NO_SOURCE
+            if not self.total_count:
+                return Reason.NO_SOURCE
+            return None if self.dated_count else Reason.EMPTY_SCOPE
         if action == Action.ANALYZE:
             return self._scope_reason()
         if self.stale_reason:

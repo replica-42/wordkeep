@@ -64,6 +64,7 @@ class SetScope(Change):
     """设置当前工作台的原文范围。
 
     all 包含所有原文，undated 只选无日期原文。日期筛选只含有日期的原文。
+    未导入时返回 no_source。已导入但 dated_count 为 0 时，日期筛选返回 empty_scope。
     year 选全年，month 或 hour 需同时给 year。
     day 用 YYYY-MM-DD，range 给 start 和 end，包含首尾两天。
     """

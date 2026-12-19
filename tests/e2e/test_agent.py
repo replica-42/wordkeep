@@ -267,6 +267,13 @@ def test_settings_removal_and_dates_in_window(tmp_path):
 
         tool("import_files", paths=[article.name], expected_version=saved["version"])
         hits = tool("search_documents")
+        tool(
+            "set_scope",
+            kind="year",
+            year=2026,
+            expected_version=hits["version"],
+            error="empty_scope",
+        )
         for button in ("articlePromptCancel", "articlePromptSave"):
             waiting = tool(
                 "remove_article",

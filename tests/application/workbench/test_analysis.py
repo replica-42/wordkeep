@@ -75,6 +75,24 @@ def test_no_source_and_guard_reasons(api, control, source):
     assert api.analyze().reason == Reason.EMPTY_SCOPE
 
 
+def test_undated_documents_have_a_source_but_no_date_scope(api, control, tmp_path):
+    """无日期原文可正常分析，只有日期操作缺少匹配内容。"""
+    assert api.set_year(2026).reason == Reason.NO_SOURCE
+    path = tmp_path / "待办.jsonl"
+    path.write_text('{"content":"walk walk"}\n', encoding="utf-8")
+    control.finish(api.import_files([path]))
+    before = api.snapshot()
+    assert before.total_count == 1 and before.dated_count == 0
+    assert api.set_year(2026).reason == Reason.EMPTY_SCOPE
+    assert api.set_period("month", "3").reason == Reason.EMPTY_SCOPE
+    assert (
+        api.set_dates(date(2026, 3, 1), date(2026, 3, 2)).reason == Reason.EMPTY_SCOPE
+    )
+    assert api.analyze_year().reason == Reason.EMPTY_SCOPE
+    assert api.snapshot() == before
+    assert api.unavailable(Action.ANALYZE) is None
+
+
 def test_cache_and_annual_reuse_preserve_current_output(analyzed, runner, control):
     api = analyzed
     control.finish(api.generate_cloud())
