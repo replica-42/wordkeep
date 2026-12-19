@@ -1,7 +1,7 @@
 """描述分析请求、结果有效性与工作区内的结果复用。
 
-AnalysisInputs 冻结筛选配置和两张词表。AnalysisRequest 绑定输入
-代次、范围、有序正文与年度标记。AnalysisScope 可以是日期范围或文章集合版本。
+AnalysisInputs 冻结筛选配置和两张词表。AnalysisRequest 绑定工作台标识、
+版本、范围、有序正文与年度标记。AnalysisScope 可以是全部、无日期或指定日期范围。
 
 AnalysisInputs.change_reason 以实际生效的词表和配置判断是否需要重算，
 返回 StaleReason 或 None。传入 None 表示读取新条件失败。
@@ -24,9 +24,9 @@ from wordkeep.domain.analysis.inputs import (
     MAX_MIN_OCCURRENCES,
     AnalysisInputs,
     AnalysisRequest,
-    AnalysisScope,
     StaleReason,
 )
+from wordkeep.domain.sources import AnalysisScope
 
 __all__ = [
     "MAX_MIN_OCCURRENCES",

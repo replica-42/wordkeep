@@ -16,6 +16,11 @@ class DocumentOrigin:
     line: int | None = None
     external_id: str | None = None
 
+    @property
+    def file_key(self) -> tuple[Path, str]:
+        """按实际路径和 ZIP 成员定位普通文件，供扫描和提交时统一判重。"""
+        return self.path, self.member
+
 
 @dataclass(frozen=True, slots=True)
 class DocumentTime:

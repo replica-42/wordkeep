@@ -13,7 +13,8 @@ from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
 from wordkeep.application.sources import read_articles
-from wordkeep.domain.sources import Document, DocumentOrigin, ImportKind, merge_articles
+from wordkeep.domain.sources import Document, DocumentOrigin, ImportKind
+from wordkeep.domain.workspace import Workspace
 from wordkeep.infrastructure.imports import extract
 
 
@@ -176,7 +177,10 @@ print('旧稿')
         for row in batch.rows[:2]:
             self.assertEqual(row.kind, ImportKind.EXISTING)
             self.assertIsNone(row.article)
-        merged = merge_articles(current, batch.pick({0, 1, 2}))
+        work = Workspace()
+        work.replace_documents(current)
+        work.append_documents(batch.pick({0, 1, 2}))
+        merged = work.documents
         self.assertEqual([a.post.text for a in merged], ["a.txt", "b.txt", "c.txt"])
 
     def test_archive_members_have_independent_sources(self):
@@ -216,7 +220,9 @@ print('旧稿')
                 bundle.writestr(f"笔记/{i}.txt", f"第 {i} 条")
         batch = self.load([archive])
         self.assertEqual(len(batch.selected), 2001)
-        items = merge_articles((), batch.pick(batch.selected))
+        work = Workspace()
+        work.replace_documents(batch.pick(batch.selected))
+        items = work.documents
         longest = max(items, key=lambda item: len(item.post.text))
         self.assertIsInstance(longest, Document)
         self.assertIsNone(longest.timestamp)
@@ -225,7 +231,8 @@ print('旧稿')
         extra = self.root / "补充.txt"
         extra.write_text("补充", encoding="utf-8")
         added = self.load([extra], items)
-        combined = merge_articles(items, added.pick(added.selected))
+        work.append_documents(added.pick(added.selected))
+        combined = work.documents
         self.assertEqual(len(combined), 2002)
         self.assertEqual(combined[-1].title, extra.name)
 

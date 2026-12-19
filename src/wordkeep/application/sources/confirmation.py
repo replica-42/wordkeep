@@ -39,15 +39,15 @@ class ImportConfirmation:
     def remove_last(self) -> Operation:
         """移除最后一篇前请求确认。"""
         self.begin()
-        self._commit = lambda: self._work.replace_articles(())
+        self._commit = lambda: self._work.replace_documents(())
         return self._jobs.prompt("remove", Reason.CONFIRM_REPLACE)
 
     def install(self, items: tuple[Document, ...], append: bool) -> None:
         """按已确认的导入方式追加或替换文章。"""
         if append:
-            self._work.append_articles(items)
+            self._work.append_documents(items)
         else:
-            self._work.replace_articles(items)
+            self._work.replace_documents(items)
 
     def prepare_replacement(
         self, commit: Callable[[], None], *, ask: bool

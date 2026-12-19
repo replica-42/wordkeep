@@ -94,7 +94,7 @@ def test_conflict_refreshes_inputs_and_next_batch_uses_new_baseline(
     store.files.dictionary.write_bytes("回家\n朋友\n".encode())
     store.files.stopwords.write_bytes("朋友\n".encode())
     work = open_workspace(prefs)
-    work.replace_articles((make_article("朋友"),))
+    work.replace_documents((make_article("朋友"),))
     work.accept_analysis(work.request(), AnalysisResult((), 1, 1))
     before = work.inputs
     after = before.lists.with_membership(["回家", "朋友"], M.STOPWORDS)

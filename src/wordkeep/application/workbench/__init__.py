@@ -3,7 +3,8 @@
 WorkbenchAPI 将导入、分析和成图命令绑定到同一个工作区与任务执行器。
 snapshot() 返回 Snapshot，unavailable(Action) 返回阻止原因或 None。
 Interaction 描述设置页和对话框占用。edit_dates 接收日期输入，快照中的
-DateDraft 记录未提交的起止日期。快照还提供年份、图表选择、词表摘要
+DateDraft 记录未提交的起止日期。快照的 scope、scope_count 对应当前范围，
+dated_count 和 undated_count 按全部原文统计。快照还提供年份、图表选择、词表摘要
 WordListSummary、排版 Layout 和成图信息 Output。传入 expected=快照.version
 可核对工作台、内容和回顾选择。任务号在工作台重开后失效。
 documents() 返回当前范围的只读原文查询，search 按关键词或命中关系分页，
@@ -54,8 +55,8 @@ open_workspace(preferences) 从用户配置、词表和排版偏好恢复 Worksp
     ...     path = Path(folder) / "随笔.txt"
     ...     _ = path.write_text("清晨读书。", encoding="utf-8")
     ...     work = open_workspace(Preferences(Path(folder) / "profile"))
-    ...     batch = read_articles([path], work.articles, Event(), print)
-    ...     work.replace_articles(batch.pick(batch.selected))
+    ...     batch = read_articles([path], work.documents, Event(), print)
+    ...     work.replace_documents(batch.pick(batch.selected))
     ...     work.request().posts[0].text
     1 1
     '清晨读书。'

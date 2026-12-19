@@ -2,7 +2,7 @@
 
 change_period 接收工作区、任务执行器和无参时段变更函数，返回 Operation。
 时段有效且没有原文时返回阻止原因 EMPTY_SCOPE，参数无效时返回 INVALID_PERIOD。
-时间轴发生变化时通知宿主刷新。提交日期草稿时传 notify_if_unchanged=True，
+范围、图表选择或回顾年份变化时通知宿主刷新。提交日期草稿时传 notify_if_unchanged=True，
 即使时段相同也通知宿主结束编辑。
 AnalysisCommands.analyze(annual=...) 同步输入，按范围复用已有结果或启动分析。
 annual=True 时取回顾年份的全部记录。分批和并发由分词运行器管理。
@@ -19,7 +19,7 @@ annual=True 时取回顾年份的全部记录。分批和并发由分词运行�
 >>> record = Document(
 ...     Post("1", "夜读"), origin, timestamp=DocumentTime(date(2025, 3, 1))
 ... )
->>> work.load_records(Path("记录.jsonl"), (record,))
+>>> work.replace_documents((record,))
 >>> previous = work.timeline
 >>> result = change_period(work, jobs, lambda: work.set_period("month", "4"))
 >>> result.reason is Reason.EMPTY_SCOPE and work.timeline == previous

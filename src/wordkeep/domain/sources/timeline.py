@@ -3,12 +3,12 @@
 from calendar import monthrange
 from dataclasses import dataclass, replace
 from datetime import date
+from enum import StrEnum
 from functools import cached_property
 from typing import Literal
 
 from wordkeep.domain.sources.annual import AnnualSummary
 from wordkeep.domain.sources.document import Document
-from wordkeep.domain.sources.records import ordered_records
 
 
 class EmptyPeriodError(ValueError):
@@ -65,6 +65,16 @@ class AnalysisRange:
         )
 
 
+class Scope(StrEnum):
+    """按日期覆盖情况选择原文，具体的起止日期由 AnalysisRange 表示。"""
+
+    ALL = "all"
+    UNDATED = "undated"
+
+
+type AnalysisScope = Scope | AnalysisRange
+
+
 @dataclass(frozen=True, slots=True)
 class Selection:
     """从年度图表选中的时段，保留选择类型以便区分日期输入与图表操作。"""
@@ -98,62 +108,30 @@ def select_period(year: int, kind: str, key: str) -> Selection:
 
 @dataclass(frozen=True)
 class Timeline:
-    """按时间倒序的整份记录。分析范围与正在浏览的年度可以独立变化。"""
+    """有日期原文的只读索引。年份和年度统计首次读取时计算。"""
 
     records: tuple[Document, ...]
-    period: AnalysisRange
-    review: AnnualSummary
-    selection: Selection | None = None
+    year: int
 
-    @classmethod
-    def start(cls, records: tuple[Document, ...]) -> Timeline:
-        """每次导入都展示全部记录，默认回顾记录中最新的年份。"""
-        if not records or len({r.post.id for r in records}) != len(records):
-            raise ValueError("记录不能为空或包含重复标识")
-        records = ordered_records(records)
-        return cls(
-            records,
-            AnalysisRange(
-                records[-1].require_time().day, records[0].require_time().day
-            ),
-            AnnualSummary.for_year(records[0].require_time().day.year, records),
+    @cached_property
+    def bounds(self) -> AnalysisRange:
+        """给出原文的实际日期跨度，供日期输入框展示。"""
+        return AnalysisRange(
+            self.records[-1].require_time().day, self.records[0].require_time().day
         )
 
     @cached_property
     def years(self) -> tuple[int, ...]:
-        """按由近到远的顺序列出有记录的年份。"""
+        """按由近到远的顺序列出有原文的年份。"""
         return tuple(dict.fromkeys(r.require_time().day.year for r in self.records))
 
-    # 每次进度通知都可能读取范围篇数。同一条不可变时间线只筛选一次。
     @cached_property
-    def visible(self) -> tuple[Document, ...]:
-        """返回分析范围内的记录，顺序与原文列表一致。"""
-        return tuple(r for r in self.records if self.period.includes(r))
+    def review(self) -> AnnualSummary:
+        """年度统计始终使用该年的全部有日期原文。"""
+        return AnnualSummary.for_year(self.year, self.records)
 
-    def set_year(self, year: int | None) -> Timeline:
-        """返回包含目标年份全部日期的时间线，None 表示整个文件。"""
-        if year is not None and year not in self.years:
-            raise ValueError("该年没有记录")
-        period = (
-            AnalysisRange.year(year)
-            if year is not None
-            else AnalysisRange(
-                self.records[-1].require_time().day, self.records[0].require_time().day
-            )
-        )
-        return replace(self, period=period, selection=None)
-
-    def select(self, kind: str, key: str, *, year: int | None = None) -> Timeline:
-        """校验整段选择后一起返回回顾和分析范围，省略年份时沿用当前回顾。"""
-        year = self.review.year if year is None else year
+    def for_year(self, year: int) -> Timeline:
+        """切换回顾年份，复用有序原文。"""
         if year not in self.years:
             raise ValueError("该年没有记录")
-        selected = select_period(year, kind, key)
-        review = self.review
-        if year != review.year:
-            review = AnnualSummary.for_year(year, self.records)
-        if not any(selected.period.includes(r) for r in review.records):
-            raise EmptyPeriodError("该时段没有记录")
-        if review is self.review and selected == self.selection:
-            return self
-        return replace(self, review=review, selection=selected, period=selected.period)
+        return self if year == self.year else replace(self, year=year)

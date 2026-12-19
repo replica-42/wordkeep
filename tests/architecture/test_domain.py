@@ -35,7 +35,7 @@ assert isinstance(workspace, Workspace)
 path = Path("标题.txt")
 path.write_text("正文", encoding="utf-8")
 batch = read_articles([path], (), Event(), lambda *_: None)
-workspace.append_articles(batch.pick(batch.selected))
+workspace.append_documents(batch.pick(batch.selected))
 assert workspace.request().posts[0].text == "正文"
 assert not any(name.startswith("PySide6.") for name in sys.modules)
 assert "executorch" not in sys.modules

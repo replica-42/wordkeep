@@ -1,8 +1,9 @@
-"""定义普通文章的来源、重复判定和合并规则。"""
+"""定义普通文章的清单和重复判定规则。"""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from types import MappingProxyType
 
 from wordkeep.domain.sources.document import Document, DocumentOrigin
@@ -20,22 +21,6 @@ def normalize(text: str) -> str:
     if "\x00" in text:
         raise ValueError("正文包含二进制数据")
     return text
-
-
-def merge_articles(
-    current: tuple[Document, ...], additions: Iterable[Document]
-) -> tuple[Document, ...]:
-    """按原顺序追加文件，整批校验原文标识、文件来源和正文。"""
-    result = (*current, *additions)
-    if any(a.origin.line is not None for a in result):
-        raise ValueError("逐行记录请通过记录文件导入。")
-    if len({a.origin for a in result}) != len(result):
-        raise ValueError("文件已导入，请先移除再添加。")
-    if len({a.post.id for a in result}) != len(result):
-        raise ValueError("文章标识重复。")
-    if len({a.post.text for a in result}) != len(result):
-        raise ValueError("文章正文重复。")
-    return result
 
 
 class ImportKind(StrEnum):
@@ -82,7 +67,7 @@ class Batch:
         )
 
     def pick(self, selected: Iterable[int]) -> tuple[Document, ...]:
-        """按扫描顺序取出本次选中的可用文章，工作区负责校验合计容量。"""
+        """按扫描顺序取出本次选中的可用文章，提交时由工作区复核重复项。"""
         indices = set(selected)
         return tuple(
             row.article
@@ -96,18 +81,22 @@ class ArticleIndex:
 
     def __init__(self, current: tuple[Document, ...]) -> None:
         """追加时索引现有文章，替换时从空集合开始。"""
-        self._sources = {a.origin for a in current}
-        self._titles = {a.post.text: a.label for a in current}
+        self._sources: set[tuple[Path, str]] = set()
+        self._titles: dict[str, str] = {}
+        for item in current:
+            if item.origin.line is None:
+                self._sources.add(item.origin.file_key)
+                self._titles[item.post.text] = item.label
 
     def __contains__(self, source: DocumentOrigin) -> bool:
         """读取文件前检查路径和 ZIP 成员名，跳过已导入的来源。"""
-        return source in self._sources
+        return source.file_key in self._sources
 
     def classify(self, article: Document) -> Candidate:
         """记录本次扫描的文件，标明正文相同的另一份文件名。"""
         if article.origin in self:
             return Candidate.existing(article.label, article.location)
-        self._sources.add(article.origin)
+        self._sources.add(article.origin.file_key)
         match = self._titles.get(article.post.text)
         if match is not None:
             return Candidate(

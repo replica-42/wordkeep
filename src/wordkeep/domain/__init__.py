@@ -6,9 +6,9 @@
     cloud 定义排版和成图的有效性。
 
 原文与时段
-    workspace.Workspace 是每个工作台唯一的可写业务状态。load_records 接收
-    来源路径和带日期的 Document，支持日期筛选、年度统计和原文摘句。普通文件
-    使用 replace_articles 或 append_articles，按文件来源和正文判断重复。
+    workspace.Workspace 通过 replace_documents、append_documents 和
+    remove_document 维护一个有序原文集合。visible_documents 给出当前范围
+    的原文，timeline 只索引带日期的原文。普通文件按来源和正文判断重复。
 
 分析与缓存
     configure 接收 AnalysisInputs。request(annual=False) 捕获有序原文、
@@ -35,12 +35,12 @@
     >>> work.configure(AnalysisInputs())
     >>> post = Post("1", "今天读书。")
     >>> note = Document(post, DocumentOrigin(Path("随笔.txt")), title="随笔.txt")
-    >>> work.append_articles((note,))
+    >>> work.append_documents((note,))
     >>> request = work.request()
     >>> work.lookup(request) is None
     True
     >>> empty = AnalysisResult((), 1, 1)
     >>> work.accept_analysis(request, empty)
-    >>> work.lookup(request) is empty
+    >>> work.lookup(work.request()) is empty
     True
 """

@@ -595,7 +595,7 @@ def test_originals_in_current_scope(tmp_path, font_path):
                 error="document_not_found",
             )
 
-            march = api.workspace.timeline.visible[1]
+            march = api.workspace.visible_documents[1]
             runner.analyze.return_value = AnalysisResult(
                 (
                     Term(

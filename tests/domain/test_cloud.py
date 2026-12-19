@@ -1,7 +1,6 @@
 """验证成图失效、固定布局换色与版本校验。"""
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -29,7 +28,7 @@ def draw(work):
 
 @pytest.fixture
 def ready(work, result, font_path, make_article):
-    work.replace_articles((make_article("walk"),))
+    work.replace_documents((make_article("walk"),))
     work.accept_analysis(work.request(), result)
     work.set_layout(Layout(CloudSettings(font_path, 360, 180)))
     draw(work)
@@ -84,20 +83,20 @@ def test_input_changes_and_reanalysis_clear_output(ready, result, make_article):
     work.accept_analysis(work.request(), result)
     assert work.output is None
     draw(work)
-    item = work.articles[0]
-    work.append_articles((make_article("另一段", "另一篇.txt"),))
+    item = work.documents[0]
+    work.append_documents((make_article("另一段", "另一篇.txt"),))
     assert work.output is work.export_png is None
-    work.replace_articles((item,))
+    work.replace_documents((item,))
     assert work.output is None
 
 
 def test_period_changes_keep_cache_only(work, result, records, font_path):
-    work.load_records(Path("records.jsonl"), records)
+    work.replace_documents(records)
     work.set_period("month", "3")
     work.accept_analysis(work.request(), result)
     work.set_layout(Layout(CloudSettings(font_path, 360, 180)))
     output = draw(work)
-    period = work.timeline.period
+    period = work.scope
     work.set_dates(period.start, period.end)
     assert work.output is output and work.current_analysis is result
     work.set_period("month", "3")

@@ -1,4 +1,4 @@
-"""为逐行导入的原文分配标识，按当地时间稳定排序。"""
+"""规范化外部标识，按当地时间稳定排序。"""
 
 from datetime import date, time
 
@@ -10,23 +10,6 @@ def external_id(value: object) -> str | None:
     if type(value) is int or isinstance(value, float) and value.is_integer():
         return str(int(value))
     return value if isinstance(value, str) and value.strip() else None
-
-
-def record_id(value: object, line: int, used: set[str]) -> str:
-    """优先保留已有标识，重复或缺失时按行号生成稳定且唯一的标识。
-
-    >>> record_id(5.0, 2, set())
-    '5'
-    >>> record_id(5, 2, {"5", "line:2"})
-    '_line:2'
-    """
-    identifier = external_id(value)
-    if identifier is not None and identifier not in used:
-        return identifier
-    key = f"line:{line}"
-    while key in used:
-        key = "_" + key
-    return key
 
 
 def ordered_records(records: tuple[Document, ...]) -> tuple[Document, ...]:

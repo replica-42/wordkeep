@@ -18,8 +18,6 @@ from wordkeep.domain.sources import (
     ImportKind,
     external_id,
     normalize,
-    ordered_records,
-    record_id,
 )
 from wordkeep.engines.analysis import Post
 from wordkeep.infrastructure.imports import (
@@ -47,24 +45,21 @@ def import_kind(paths: Sequence[Path]) -> Literal["records", "articles"]:
 
 
 def read_records(path: Path) -> tuple[Document, ...]:
-    """按原文件行号确定唯一标识，再按本地时间稳定倒序排列。"""
+    """为每行分配独立的内部标识，保留原文件行号、外部标识和当地时间。"""
     records = []
     source = path.resolve()
-    used: set[str] = set()
     for row in iter_records(path):
         identifier = external_id(row.identifier)
-        key = record_id(identifier, row.line, used)
-        used.add(key)
         records.append(
             Document(
-                Post(key, row.text),
+                Post(uuid4().hex, row.text),
                 DocumentOrigin(source, line=row.line, external_id=identifier),
                 timestamp=DocumentTime(row.day, row.local_time, row.created_at),
             )
         )
     if not records:
         raise ValueError("文件中没有记录。")
-    return ordered_records(tuple(records))
+    return tuple(records)
 
 
 def read_articles(

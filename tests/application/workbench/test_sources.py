@@ -56,9 +56,9 @@ def test_cancel_append_and_reject_stale_replacement(api, tmp_path, control, sour
     assert api.import_review.batch.rows[0].kind == ImportKind.EXISTING
     assert api.accept_import([0]).reason == Reason.INVALID_ARGUMENT
     assert api.cancel_import() is request
-    assert api.workspace.articles[0].post.text == "walk books"
+    assert api.workspace.documents[0].post.text == "walk books"
     request = control.finish(api.import_files([source]), Status.WAITING)
-    api.workspace.replace_articles(())
+    api.workspace.replace_documents(())
     assert api.confirm_replace(True) is request
     assert (
         request.status == Status.BLOCKED and request.reason == Reason.REVISION_CHANGED
@@ -99,9 +99,9 @@ def test_save_before_switching_source_and_cancel_stale_review(
     assert api.accept_import() is change
     assert change.status == Status.SUCCEEDED
     assert api.preferences.word_lists.read().words.stopwords == {"walk"}
-    assert api.workspace.articles[0].post.text == "读书"
+    assert api.workspace.documents[0].post.text == "读书"
     awaiting = control.finish(api.import_files([file]), Status.WAITING)
-    api.workspace.replace_articles(())
+    api.workspace.replace_documents(())
     assert api.accept_import() is awaiting
     assert awaiting.reason == Reason.REVISION_CHANGED
     assert api.snapshot().source == "empty"
@@ -130,7 +130,7 @@ def test_file_append_remove_and_reimport(api, control, runner, tmp_path):
     assert api.snapshot().task is None
     runner.analyze.assert_not_called()
     control.finish(api.analyze())
-    initial = api.workspace.articles[0]
+    initial = api.workspace.documents[0]
     before = api.revision
     first.write_text("新版正文", encoding="utf-8")
     review = control.finish(
@@ -141,17 +141,17 @@ def test_file_append_remove_and_reimport(api, control, runner, tmp_path):
     assert api.revision == before and api.terms()
     assert api.accept_import() is review
     assert review.status == Status.SUCCEEDED
-    original, added = api.workspace.articles
+    original, added = api.workspace.documents
     assert original is initial and original.post.text == "walk walk"
     assert not api.terms() and added.post.text == "books books"
     control.finish(api.remove_article(original.post.id))
-    assert api.workspace.articles == (added,)
+    assert api.workspace.documents == (added,)
     assert first.read_text(encoding="utf-8") == "新版正文"
     assert api.remove_article(original.post.id).reason == Reason.INVALID_ARGUMENT
     control.finish(api.import_files([first], append=True))
-    assert api.workspace.articles[0] is added
-    assert api.workspace.articles[1].post.text == "新版正文"
-    assert api.workspace.articles[1].post.id != initial.post.id
+    assert api.workspace.documents[0] is added
+    assert api.workspace.documents[1].post.text == "新版正文"
+    assert api.workspace.documents[1].post.id != initial.post.id
     runner.analyze.assert_called_once()
 
 
@@ -184,7 +184,7 @@ def test_import_review_accepts_only_first_copy_and_other_new_text(
     assert api.import_review.batch.selected == {0, 2}
     assert api.accept_import([0, 1, 2]).reason == Reason.INVALID_ARGUMENT
     assert api.accept_import() is review and review.status == Status.SUCCEEDED
-    assert [a.title for a in api.workspace.articles] == ["0.txt", "2.txt"]
+    assert [a.title for a in api.workspace.documents] == ["0.txt", "2.txt"]
 
 
 def test_remove_last_article_only_confirms_source(api, control, tmp_path):
@@ -193,7 +193,7 @@ def test_remove_last_article_only_confirms_source(api, control, tmp_path):
     control.finish(api.import_files([path]))
     control.finish(api.analyze())
     control.finish(api.set_word_membership(["walk"], Membership.STOPWORDS))
-    key = api.workspace.articles[0].post.id
+    key = api.workspace.documents[0].post.id
     before = api.snapshot()
     prompt = api.remove_article(key)
     assert prompt.reason == Reason.CONFIRM_REPLACE

@@ -66,13 +66,6 @@ class DocumentScope:
 
     entries: tuple[Document, ...]
     terms: tuple[Term, ...]
-    record_prefix: str
-
-    def _id(self, entry: Document) -> str:
-        """文章沿用导入时的唯一标识，记录的行号和外部标识限定在本次导入内。"""
-        if entry.origin.line is None:
-            return entry.post.id
-        return self.record_prefix + entry.post.id
 
     def _info(
         self, entry: Document
@@ -80,7 +73,7 @@ class DocumentScope:
         """提取搜索和阅读共用的展示字段，保留正文中的换行。"""
         stamp = entry.timestamp
         return (
-            self._id(entry),
+            entry.post.id,
             entry.title,
             stamp.day.isoformat() if stamp else None,
             stamp.clock.isoformat() if stamp and stamp.clock is not None else None,
@@ -132,7 +125,7 @@ class DocumentScope:
         if offset < 0 or length < 1:
             raise ValueError("偏移量须非负，长度至少一个字符")
         for entry in self.entries:
-            if self._id(entry) == document_id:
+            if entry.post.id == document_id:
                 text = entry.post.text
                 end = offset + length
                 return DocumentText(

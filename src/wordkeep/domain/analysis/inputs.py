@@ -3,12 +3,9 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
-from wordkeep.domain.sources import AnalysisRange
+from wordkeep.domain.sources import AnalysisScope
 from wordkeep.domain.wordlists import WordListSnapshot
 from wordkeep.engines.analysis import AnalysisConfig, Post
-
-# 带日期的记录按范围识别，普通文章按集合版本识别。
-type AnalysisScope = AnalysisRange | int
 
 # Qt 的数字输入和 JSON 客户端都能精确表示的最大整数。
 MAX_MIN_OCCURRENCES = 2**53 - 1
@@ -49,9 +46,9 @@ class AnalysisInputs:
 
 @dataclass(frozen=True, slots=True)
 class AnalysisRequest:
-    """记录提交推理时的输入和版本，年度结果与主词频表各自校验范围。"""
+    """记录工作台标识和目标版本，年度结果与主词频表各自校验范围。"""
 
-    version: int
+    version: tuple[str, int]
     scope: AnalysisScope
     inputs: AnalysisInputs
     posts: tuple[Post, ...]

@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from wordkeep.domain.analysis import (
@@ -15,13 +16,17 @@ from wordkeep.domain.analysis import (
 from wordkeep.domain.cloud import Layout, TextMaskSettings
 from wordkeep.domain.sources import (
     AnalysisRange,
-    AnnualSummary,
     Document,
+    DocumentCollection,
+    Scope,
+    Selection,
     Timeline,
-    merge_articles,
+    select_period,
 )
 from wordkeep.engines.analysis import AnalysisResult, Term
 from wordkeep.engines.cloud import WordCloudResult
+
+type SourceKind = Literal["articles", "records", "mixed", "empty"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +35,7 @@ class Revision:
 
     workspace_id: str
     source: int
-    period: AnalysisRange | None
+    scope: AnalysisScope | None
     analysis: int
     layout: int
     image: int
@@ -43,16 +48,14 @@ class Workspace:
         """创建独享的分析缓存，按恢复的排版偏好初始化空白工作区。"""
         self._id = uuid4().hex
         self._cache = AnalysisCache()
-        self._timeline: Timeline | None = None
-        self._records_path: Path | None = None
-        self._articles: tuple[Document, ...] = ()
+        self._collection = DocumentCollection()
         self._source_version = 0
         self._inputs: AnalysisInputs | None = None
         self._analysis: AnalysisResult | None = None
         self._stale_reason: StaleReason | None = None
         self._review_result: AnalysisResult | None = None
         self._analysis_version = 0
-        self._generation = 0
+        self._review_version = 0
         self._layout = layout or Layout()
         self._layout_version = 0
         self._image_version = 0
@@ -64,126 +67,132 @@ class Workspace:
         return Revision(
             self._id,
             self._source_version,
-            self._timeline.period if self._timeline else None,
+            self.scope,
             self._analysis_version,
             self._layout_version,
             self._image_version,
         )
 
     @property
+    def documents(self) -> tuple[Document, ...]:
+        """全部原文，按当地时间倒序和无日期原文的导入顺序排列。"""
+        return self._collection.documents
+
+    @property
+    def visible_documents(self) -> tuple[Document, ...]:
+        """列表、查询和主分析共用的当前范围。"""
+        return self._collection.visible
+
+    @property
     def timeline(self) -> Timeline | None:
-        """仅带日期的记录具有时间线。"""
-        return self._timeline
+        """提供有日期原文的时间索引。"""
+        return self._collection.timeline
+
+    @property
+    def source(self) -> SourceKind:
+        """从导入来源派生清单类型，日期能力由时间索引决定。"""
+        if not self.documents:
+            return "empty"
+        if self._collection.article_count == len(self.documents):
+            return "articles"
+        return "mixed" if self._collection.article_count else "records"
 
     @property
     def records_path(self) -> Path | None:
-        """返回当前记录文件的路径，普通文章各自保留来源。"""
-        return self._records_path
+        """仅在全部原文来自同一份记录文件时提供其路径。"""
+        return self._collection.records_path
 
-    @property
-    def articles(self) -> tuple[Document, ...]:
-        """按导入顺序提供普通文章。"""
-        return self._articles
-
-    def _reset_source(self) -> None:
-        """切换来源前递增来源版本，清空时间线、文章和派生结果。"""
-        self._source_version += 1
-        self._timeline = None
-        self._records_path = None
-        self._articles = ()
-        self._invalidate_analysis()
-
-    def load_records(self, path: Path, records: tuple[Document, ...]) -> None:
-        """确认替换后载入带日期记录，重置筛选、年度和结果。"""
-        timeline = Timeline.start(records)
-        self._reset_source()
-        self._records_path = path
-        self._timeline = timeline
-
-    def replace_articles(self, articles: tuple[Document, ...]) -> None:
-        """接受整批替换。删除最后一篇并确认后用空元组回到首页。"""
-        items = merge_articles((), articles)
-        self._reset_source()
-        self._articles = items
-
-    def append_articles(self, articles: tuple[Document, ...]) -> None:
-        """追加新文件，保留已有文章的标识、内容和顺序。"""
-        if not articles:
+    def _install(self, updated: DocumentCollection) -> None:
+        """整批校验通过后切换原文版本，一次性清除缓存、分析和成图。"""
+        if updated is self._collection:
             return
-        if self._timeline:
-            raise ValueError("记录与文章不能混合追加")
-        if not self._articles:
-            self.replace_articles(articles)
-            return
-        self._change_articles(merge_articles(self._articles, articles))
-
-    def _change_articles(self, updated: tuple[Document, ...]) -> None:
-        """更新文章集合及其版本，同时使先前的分析失效。"""
-        self._articles = updated
+        self._collection = updated
         self._source_version += 1
         self._invalidate_analysis()
 
-    def remove_article(self, key: str) -> None:
-        """从本次分析中移除文件。最后一篇通过确认替换流程清空。"""
-        updated = tuple(a for a in self._articles if a.post.id != key)
-        if len(updated) == len(self._articles):
-            return
-        if not updated:
-            raise ValueError("移除最后一篇文章需要确认")
-        self._change_articles(updated)
+    def replace_documents(self, documents: tuple[Document, ...]) -> None:
+        """替换后选中全部原文。确认移除最后一篇后，传入空元组回到首页。"""
+        self._install(DocumentCollection.build(documents))
 
-    def _require_timeline(self) -> Timeline:
-        """返回当前记录时间线，缺少带日期的来源时抛出 ValueError。"""
-        if self._timeline is None:
-            raise ValueError("当前没有带日期的记录")
-        return self._timeline
-
-    def _set_range(self, updated: Timeline) -> None:
-        """选择方式改变但日期范围相同时，仍可使用当前词频和成图。"""
-        previous = self._require_timeline()
-        if previous.review.year != updated.review.year:
-            self._review_result = None
-        if previous.period != updated.period:
-            self._clear_analysis(StaleReason.PERIOD)
-        self._timeline = updated
-
-    def set_dates(self, start: date, end: date) -> None:
-        """按完整的起止日期筛选，清除先前的图表选择。"""
-        self._set_range(
-            replace(
-                self._require_timeline(),
-                period=AnalysisRange(start, end),
-                selection=None,
+    def append_documents(self, documents: tuple[Document, ...]) -> None:
+        """保留现有标识和筛选，追加不同来源的原文。"""
+        if documents:
+            self._install(
+                DocumentCollection.build(
+                    self.documents + documents, previous=self._collection
+                )
             )
-        )
 
-    def set_year(self, year: int | None) -> None:
-        """选择分析年份，传入 None 恢复整份文件。"""
-        self._set_range(self._require_timeline().set_year(year))
-
-    def set_review_year(self, year: int) -> None:
-        """只切换回顾年份，保持当前分析时段和主词频表。"""
-        timeline = self._require_timeline()
-        if year != timeline.review.year:
-            review = AnnualSummary.for_year(year, timeline.records)
-            self._set_range(replace(timeline, review=review))
-
-    def set_period(self, kind: str, key: str, *, year: int | None = None) -> None:
-        """一次切换回顾年份和分析时段，校验失败时保留原来的时间线和结果。"""
-        self._set_range(self._require_timeline().select(kind, key, year=year))
-
-    def clear_period(self) -> None:
-        """清除图表选择，回到选中时段所属的全年。"""
-        timeline = self._require_timeline()
-        if timeline.selection:
-            self.set_year(timeline.selection.period.start.year)
+    def remove_document(self, key: str) -> None:
+        """按内部标识从工作区移除原文，磁盘文件保持原样。"""
+        self._install(self._collection.remove(key))
 
     @property
     def scope(self) -> AnalysisScope | None:
-        """返回当前分析范围或普通文章集合版本。"""
-        if self._timeline:
-            return self._timeline.period
-        return self._source_version if self._articles else None
+        """当前范围为全部、无日期或指定日期和时段，空工作区返回 None。"""
+        return self._collection.scope
+
+    @property
+    def selection(self) -> Selection | None:
+        """返回当前图表选择，手动输入日期时为空。"""
+        focus = self._collection.focus
+        return focus if isinstance(focus, Selection) else None
+
+    @property
+    def review_year(self) -> int | None:
+        """读取回顾年份，保留年度统计的按需计算。"""
+        return self.timeline.year if self.timeline else None
+
+    def _require_timeline(self) -> Timeline:
+        """日期操作要求至少有一篇原文带日期。"""
+        if self.timeline is None:
+            raise ValueError("当前没有带日期的记录")
+        return self.timeline
+
+    def _set_range(self, updated: DocumentCollection) -> None:
+        """分别判断年度和主分析的有效性，同一时段切换选择方式时保留成图。"""
+        if self.review_year != (updated.timeline.year if updated.timeline else None):
+            self._set_review_result(None)
+        if self.scope != updated.scope:
+            self._clear_analysis(StaleReason.PERIOD)
+        self._collection = updated
+
+    def set_scope(self, scope: AnalysisScope) -> None:
+        """切换到全部、无日期或明确的日期范围，清除图表选择。"""
+        if isinstance(scope, AnalysisRange):
+            self._require_timeline()
+        self._set_range(self._collection.select(scope))
+
+    def set_dates(self, start: date, end: date) -> None:
+        """仅选中起止日期内的原文，包含首尾两天。"""
+        self.set_scope(AnalysisRange(start, end))
+
+    def set_year(self, year: int | None) -> None:
+        """选择分析年份，传入 None 恢复全部原文。"""
+        if year is None:
+            self.set_scope(Scope.ALL)
+            return
+        if year not in self._require_timeline().years:
+            raise ValueError("该年没有记录")
+        self.set_scope(AnalysisRange.year(year))
+
+    def set_review_year(self, year: int) -> None:
+        """只切换回顾年份，保持当前分析范围和主词频表。"""
+        timeline = self._require_timeline().for_year(year)
+        self._set_range(replace(self._collection, timeline=timeline))
+
+    def set_period(self, kind: str, key: str, *, year: int | None = None) -> None:
+        """一次切换回顾年份和图表时段，校验失败时保留原来的范围和结果。"""
+        timeline = self._require_timeline()
+        if year is not None:
+            timeline = timeline.for_year(year)
+        selection = select_period(timeline.year, kind, key)
+        self._set_range(replace(self._collection, timeline=timeline).select(selection))
+
+    def clear_period(self) -> None:
+        """清除图表选择，回到选中时段所属的全年。"""
+        if self.selection:
+            self.set_year(self.selection.period.start.year)
 
     @property
     def inputs(self) -> AnalysisInputs | None:
@@ -200,10 +209,14 @@ class Workspace:
         if reason is not None:
             self._invalidate_analysis(reason)
 
+    def _set_review_result(self, result: AnalysisResult | None) -> None:
+        """年度请求独立校验，切换主分析范围时保留正在计算的年度任务。"""
+        self._review_version += 1
+        self._review_result = result
+
     def _invalidate_analysis(self, reason: StaleReason | None = None) -> None:
         """来源或条件改变后，年度结果和所有时段的缓存一起失效。"""
-        self._generation += 1
-        self._review_result = None
+        self._set_review_result(None)
         self.clear_cache()
         self._clear_analysis(reason)
 
@@ -239,26 +252,31 @@ class Workspace:
         """年度回顾最多使用前 24 个关键词。"""
         return self._review_result.terms[:24] if self._review_result else ()
 
+    def _request_version(self, annual: bool) -> tuple[str, int]:
+        """原文或条件变更同时更新两类版本，切换范围和接收结果只更新对应版本。"""
+        return self._id, self._review_version if annual else self._analysis_version
+
     def request(self, *, annual: bool = False) -> AnalysisRequest:
         """捕获本次分析需要的有序正文、配置和范围，返回 AnalysisRequest。
 
         annual=True 时按回顾年份取全年记录。缺少分析设置、范围内没有原文，
-        或对普通文章请求年度分析时抛出 ValueError。
+        或在全部原文均无日期时请求年度分析，均抛出 ValueError。
         """
         if self._inputs is None:
             raise ValueError("未读取分析设置或词表")
-        scope = self.scope
         if annual:
             summary = self._require_timeline().review
-            scope = AnalysisRange.year(summary.year)
-            posts = tuple(r.post for r in summary.records)
-        elif self._timeline:
-            posts = tuple(r.post for r in self._timeline.visible)
+            scope: AnalysisScope | None = AnalysisRange.year(summary.year)
+            entries = summary.records
         else:
-            posts = tuple(a.post for a in self._articles)
-        if scope is None or not posts:
+            scope = self.scope
+            entries = self.visible_documents
+        if scope is None or not entries:
             raise ValueError("当前范围没有原文")
-        return AnalysisRequest(self._generation, scope, self._inputs, posts, annual)
+        posts = tuple(entry.post for entry in entries)
+        return AnalysisRequest(
+            self._request_version(annual), scope, self._inputs, posts, annual
+        )
 
     def matches(self, request: AnalysisRequest) -> bool:
         """检查输入版本、生效的分析条件、范围和有序原文是否仍与请求一致。
@@ -280,21 +298,21 @@ class Workspace:
         ...     DocumentOrigin(path, line=2),
         ...     timestamp=DocumentTime(date(2025, 6, 1)),
         ... )
-        >>> work.load_records(path, (march, june))
+        >>> work.replace_documents((march, june))
         >>> main, review = work.request(), work.request(annual=True)
         >>> work.set_period("month", "3")
         >>> work.matches(main), work.matches(review)
         (False, True)
         """
         if (
-            request.version != self._generation
+            request.version != self._request_version(request.annual)
             or request.inputs.change_reason(self._inputs) is not None
         ):
             return False
         if request.annual:
-            if not self._timeline:
+            if not self.timeline:
                 return False
-            scope: AnalysisScope | None = AnalysisRange.year(self._timeline.review.year)
+            scope: AnalysisScope | None = AnalysisRange.year(self.timeline.year)
         else:
             scope = self.scope
         return (
@@ -317,7 +335,7 @@ class Workspace:
         self._check_request(request)
         self._cache.remember(request.posts, result)
         if request.annual:
-            self._review_result = result
+            self._set_review_result(result)
             return
         self._analysis = result
         self._stale_reason = None
@@ -325,10 +343,10 @@ class Workspace:
         self._clear_output()
         if (
             self._review_result is not None
-            and self._timeline
-            and request.posts == tuple(r.post for r in self._timeline.review.records)
+            and self.timeline
+            and request.posts == tuple(r.post for r in self.timeline.review.records)
         ):
-            self._review_result = result
+            self._set_review_result(result)
 
     @property
     def layout(self) -> Layout:

@@ -6,8 +6,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from wordkeep.application.sources import DocumentScope
-from wordkeep.domain.sources import DocumentTime
+from wordkeep.application import Action, Reason
+from wordkeep.application.sources import DocumentScope, read_records
+from wordkeep.domain.sources import DocumentTime, Scope
 from wordkeep.engines.analysis import AnalysisResult, Term
 
 
@@ -15,7 +16,7 @@ def test_document_query_retains_title_and_time_together(make_article):
     """文件带有日期时仍按文件标识读取，检索结果能同时携带标题和时间。"""
     source = make_article("雨后散步", "日记.md")
     stamp = DocumentTime(date(2026, 3, 1), time(0))
-    docs = DocumentScope((replace(source, timestamp=stamp),), (), "record:")
+    docs = DocumentScope((replace(source, timestamp=stamp),), ())
     (hit,) = docs.search().documents
     assert hit.document_id == source.post.id
     assert (hit.title, hit.date, hit.time) == ("日记.md", "2026-03-01", "00:00:00")
@@ -38,7 +39,7 @@ def test_record_query_uses_scope_order_and_analysis_ids(loaded, runner, control)
     assert docs.search(".*").total == 0
     assert docs.search(offset=2).documents == ()
 
-    records = api.workspace.timeline.visible
+    records = api.workspace.visible_documents
     runner.analyze.return_value = AnalysisResult(
         (
             Term(
@@ -109,3 +110,91 @@ def test_replaced_records_with_same_line_numbers_have_distinct_ids(
     control.finish(loaded.import_files([path]))
     assert loaded.documents().read(old.document_id) is None
     assert loaded.documents().search().documents[0].excerpt == "另一条新内容"
+
+
+def test_mixed_sources_share_order_and_ids_across_queries_and_analysis(
+    api, tmp_path, make_article, control, runner
+):
+    """两份相同外部标识的记录与同正文文件保留独立的命中关系。"""
+    paths = [tmp_path / name for name in ("一.jsonl", "二.jsonl")]
+    for path in paths:
+        path.write_text(
+            '{"id":1,"created_at":"2025-05-01","text":"散步"}\n', encoding="utf-8"
+        )
+    first, second = (read_records(path)[0] for path in paths)
+    assert first.origin.external_id == second.origin.external_id == "1"
+    note = make_article("散步")
+    work = api.workspace
+    work.replace_documents((first,))
+    original = api.documents().search().documents[0]
+    work.append_documents((note, second))
+    state = api.snapshot()
+    assert state.source == "mixed" and state.scope is Scope.ALL
+    assert state.period is None and state.years == (2025,)
+    assert (state.total_count, state.scope_count) == (3, 3)
+    assert (state.dated_count, state.undated_count) == (2, 1)
+    assert state.unavailable(Action.ANALYZE) is state.unavailable(Action.REVIEW) is None
+    ids = [doc.post.id for doc in (first, second, note)]
+    assert len(set(ids)) == 3
+    page = api.documents().search()
+    assert page.documents[0] == original
+    assert [hit.document_id for hit in page.documents] == ids
+    term = Term("散步", 2, 2, frozenset(), (), post_ids=frozenset(ids[1:]))
+    runner.analyze.return_value = AnalysisResult((term,), 3, 3)
+    control.finish(api.analyze())
+    assert [post.id for post in runner.analyze.call_args.args[0]] == ids
+    assert api.documents().search(term="散步").documents == page.documents[1:]
+
+    control.finish(api.set_year(2025))
+    assert api.snapshot().scope_count == 2 and not api.terms()
+    assert api.documents().search().documents == page.documents[:2]
+    assert api.documents().read(note.post.id) is None
+    assert work.request().posts == work.request(annual=True).posts
+    work.set_scope(Scope.UNDATED)
+    assert api.snapshot().scope_count == 1 and api.snapshot().period is None
+    assert api.documents().search().documents == (page.documents[-1],)
+    assert api.documents().read(original.document_id) is None
+    assert work.request().posts == (note.post,)
+    control.finish(api.set_year(None))
+    assert api.documents().search() == page
+
+    work.remove_document(second.post.id)
+    work.append_documents(read_records(paths[1]))
+    assert api.documents().read(second.post.id) is None
+    restored = api.documents().search().documents
+    assert restored[0] == original and restored[2] == page.documents[2]
+    assert restored[1].document_id not in ids
+
+
+def test_stale_analysis_and_export_after_out_of_range_append(
+    analyzed, control, tmp_path, make_article
+):
+    """追加发生在当前时段之外时，旧词频、成图和待交付的分析仍随来源失效。"""
+    api = analyzed
+    work = api.workspace
+    control.finish(api.set_year(2026))
+    control.finish(api.analyze())
+    control.finish(api.generate_cloud())
+    before = api.snapshot()
+    output = work.output
+    assert before.exportable and output is not None
+    work.append_documents((make_article("随笔"),))
+    after = api.snapshot()
+    assert after.scope == before.scope and after.scope_count == before.scope_count
+    assert after.total_count == before.total_count + 1
+    assert work.export_png is None and not api.terms()
+    with pytest.raises(ValueError, match="成图输入已变化"):
+        work.accept_output(before.revision, output)
+    target = tmp_path / "过期.png"
+    assert (
+        api.export_png(target, expected=before.version).reason
+        == Reason.REVISION_CHANGED
+    )
+    assert not target.exists()
+    op = api.analyze()
+    control.run()
+    work.append_documents((make_article("随笔二", "二.txt"),))
+    control.deliver()
+    assert op.reason == Reason.REVISION_CHANGED
+    assert work.current_analysis is None and work.lookup(work.request()) is None
+    assert api.set_year(None, expected=after.version).reason == Reason.REVISION_CHANGED

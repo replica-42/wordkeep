@@ -63,7 +63,7 @@ def test_defaults_and_legacy_paths_are_ignored(tmp_path):
 def test_legacy_batch_setting_does_not_invalidate_results(make_article, tmp_path):
     prefs = Preferences(tmp_path)
     work = open_workspace(prefs)
-    work.replace_articles((make_article("散步"),))
+    work.replace_documents((make_article("散步"),))
     result = AnalysisResult((), 1, 1)
     work.accept_analysis(work.request(), result)
     revision = work.revision
@@ -94,7 +94,7 @@ def test_invalid_settings_preserve_config(tmp_path, value):
 def test_unreadable_inputs_disable_previous_results(make_article, tmp_path):
     prefs = Preferences(tmp_path)
     work = open_workspace(prefs)
-    work.replace_articles((make_article("正文"),))
+    work.replace_documents((make_article("正文"),))
     work.accept_analysis(work.request(), AnalysisResult((), 1, 1))
     prefs.config_path.write_bytes(b'{"analysis":[]}')
     with pytest.raises(ValueError):
@@ -145,7 +145,7 @@ def test_save_restart_restores_only_applied_text_mask(
             CloudSettings(font_path, 900, 600, 80, "summer", 2), render_mask(applied)
         )
     )
-    work.replace_articles((make_article("正文"),))
+    work.replace_documents((make_article("正文"),))
     store = WorkspaceStore(tmp_path)
     store.save(SavedLayout.capture(work))
     assert {p.name for p in store.directory.iterdir()} == {"cloud.json", "mask.json"}
@@ -154,7 +154,7 @@ def test_save_restart_restores_only_applied_text_mask(
     (store.directory / "text_mask.json").write_text(json.dumps(draft), encoding="utf-8")
     reopened = open_workspace(Preferences(tmp_path))
     assert reopened.layout == work.layout and reopened.mask_defaults() == applied
-    assert not reopened.articles and reopened.output is None
+    assert not reopened.documents and reopened.output is None
     image = tmp_path / "形状.png"
     Image.new("RGB", (250, 150)).save(image)
     reopened.set_layout(Layout(reopened.layout.settings, read_mask(image)))

@@ -22,7 +22,7 @@ def test_save_or_external_conflict_invalidates_export(
 ):
     preferences = Preferences(tmp_path)
     work = open_workspace(preferences)
-    work.append_articles((make_article("walk walk"),))
+    work.append_documents((make_article("walk walk"),))
     result = AnalysisResult((Term("walk", 2, 1, frozenset(), ()),), 1, 1)
     work.accept_analysis(work.request(), result)
     work.set_layout(Layout(CloudSettings(font_path, 300, 200)))
@@ -48,7 +48,7 @@ def test_save_or_external_conflict_invalidates_export(
 def test_editor_draft_does_not_invalidate_results_until_saved(make_article, tmp_path):
     prefs = Preferences(tmp_path)
     work = open_workspace(prefs)
-    work.replace_articles((make_article("词语"),))
+    work.replace_documents((make_article("词语"),))
     result = AnalysisResult((), 1, 1)
     work.accept_analysis(work.request(), result)
     editor = WordListEditor(work, prefs, Membership.DICTIONARY)
@@ -82,7 +82,7 @@ def test_resource_defaults_preserve_manual_choices(tmp_path, font_path):
 def test_configuration_changed_before_batch_save(make_article, tmp_path):
     preferences = Preferences(tmp_path)
     work = open_workspace(preferences)
-    work.append_articles((make_article("散步"),))
+    work.append_documents((make_article("散步"),))
     work.accept_analysis(work.request(), AnalysisResult((), 1, 1))
     before = work.inputs
     after = before.lists.with_membership("散步", Membership.DICTIONARY)

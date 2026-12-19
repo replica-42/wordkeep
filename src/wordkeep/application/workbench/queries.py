@@ -10,9 +10,9 @@ from typing import Literal
 from wordkeep.application.tasks import Reason, Status, Task, TaskRunner
 from wordkeep.domain.analysis import StaleReason
 from wordkeep.domain.cloud import TextMaskSettings
-from wordkeep.domain.sources import AnalysisRange, Selection
+from wordkeep.domain.sources import AnalysisRange, AnalysisScope, Scope, Selection
 from wordkeep.domain.wordlists import Membership
-from wordkeep.domain.workspace import Revision, Workspace
+from wordkeep.domain.workspace import Revision, SourceKind, Workspace
 from wordkeep.engines.analysis import Term
 
 type TermField = Literal["word", "occurrences", "document_count"]
@@ -126,9 +126,11 @@ class Snapshot:
     """从当前工作区和任务一次性取得的不可变状态。"""
 
     revision: Revision
-    source: Literal["articles", "records", "empty"]
+    source: SourceKind
     filename: str
     total_count: int
+    dated_count: int
+    date_bounds: AnalysisRange | None
     scope_count: int
     years: tuple[int, ...]
     selection: Selection | None
@@ -159,9 +161,23 @@ class Snapshot:
         return self.output is not None
 
     @property
+    def scope(self) -> AnalysisScope | None:
+        """提供与版本校验一致的当前范围。"""
+        return self.revision.scope
+
+    @property
+    def undated_count(self) -> int:
+        """返回全部原文中没有日期的篇数。"""
+        return self.total_count - self.dated_count
+
+    @property
     def period(self) -> AnalysisRange | None:
-        """返回带日期记录的当前分析范围。"""
-        return self.revision.period
+        """日期输入框显示明确的时段，全部原文都有日期时也可展示其跨度。"""
+        if isinstance(self.scope, AnalysisRange):
+            return self.scope
+        if self.scope is Scope.ALL and not self.undated_count:
+            return self.date_bounds
+        return None
 
     @property
     def exportable(self) -> bool:
@@ -169,11 +185,9 @@ class Snapshot:
         return self.unavailable(Action.EXPORT) is None
 
     def _analysis_reason(self) -> Reason | None:
-        """区分尚未导入、日期无效和有效范围内没有记录三种情况。"""
+        """区分尚未导入和当前范围内没有原文。"""
         if self.source == "empty":
             return Reason.NO_SOURCE
-        if self.source == "records" and self.period is None:
-            return Reason.INVALID_PERIOD
         return None if self.scope_count else Reason.EMPTY_SCOPE
 
     def unavailable(
@@ -218,7 +232,7 @@ class Snapshot:
         ):
             return None
         if action in (Action.PERIOD, Action.REVIEW):
-            return None if self.source == "records" else Reason.NO_SOURCE
+            return None if self.dated_count else Reason.NO_SOURCE
         if action == Action.ANALYZE:
             return self._analysis_reason()
         if self.stale_reason:
@@ -275,12 +289,16 @@ def snapshot(
     date_draft: DateDraft | None = None,
 ) -> Snapshot:
     """按同一份领域状态派生来源、分析、排版、任务与确认信息。"""
-    timeline, articles = work.timeline, work.articles
-    filename = work.records_path.name if work.records_path else ""
-    if articles:
-        filename = (
-            articles[0].label if len(articles) == 1 else f"{len(articles):,} 篇文章"
-        )
+    timeline, documents = work.timeline, work.documents
+    entries = work.visible_documents
+    total = len(documents)
+    source = work.source
+    if source == "articles":
+        filename = documents[0].label if total == 1 else f"{total:,} 篇文章"
+    elif source == "records":
+        filename = work.records_path.name if work.records_path else f"{total:,} 条记录"
+    else:
+        filename = f"{total:,} 篇原文" if documents else ""
     settings, mask = work.layout.settings, work.layout.mask
     confirmation = jobs.current.reason if jobs.current else None
     if confirmation is None and interaction.confirming_settings:
@@ -290,20 +308,21 @@ def snapshot(
     config = work.inputs.config if work.inputs else None
     hint = ""
     if config and analysis is not None and not analysis.terms:
-        entries = timeline.visible if timeline else articles
         hint = _empty_hint(
             (len(entry.post.text) for entry in entries), config.min_occurrences
         )
     output = work.output
     return Snapshot(
         revision=work.revision,
-        source="records" if timeline else "articles" if articles else "empty",
+        source=source,
         filename=filename,
-        total_count=len(timeline.records) if timeline else len(articles),
-        scope_count=len(timeline.visible) if timeline else len(articles),
+        total_count=total,
+        dated_count=len(timeline.records) if timeline else 0,
+        date_bounds=timeline.bounds if timeline else None,
+        scope_count=len(entries),
         years=timeline.years if timeline else (),
-        review_year=timeline.review.year if timeline else None,
-        selection=timeline.selection if timeline else None,
+        review_year=work.review_year,
+        selection=work.selection,
         word_lists=WordListSummary(len(lists.dictionary), len(lists.stopwords))
         if lists
         else None,

@@ -89,16 +89,10 @@ class WorkbenchAPI:
         )
 
     def documents(self) -> DocumentScope:
-        """捕获当前时段的记录或已导入的文章，共用有效分析中的词语命中关系。"""
+        """捕获当前范围的有序原文和词语命中关系。"""
         work = self.workspace
-        entries = work.timeline.visible if work.timeline else work.articles
         analysis = work.current_analysis
-        revision = work.revision
-        return DocumentScope(
-            entries,
-            analysis.terms if analysis else (),
-            f"{revision.workspace_id}:{revision.source}:",
-        )
+        return DocumentScope(work.visible_documents, analysis.terms if analysis else ())
 
     def terms(
         self,
@@ -291,7 +285,7 @@ class WorkbenchAPI:
         返回的 Operation 区分无效时段与时段内没有记录两种情况。
         """
         timeline = self.workspace.timeline
-        switch_year = year is not None and timeline and year != timeline.review.year
+        switch_year = year is not None and timeline and year != timeline.year
         return self._period(
             lambda: self.workspace.set_period(kind, key, year=year),
             expected,

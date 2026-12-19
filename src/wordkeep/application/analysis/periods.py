@@ -15,13 +15,17 @@ def change_period(
     notify_if_unchanged: bool = False,
 ) -> Operation:
     """执行一次时段或回顾年份变更，时间轴变化或结束同范围的草稿时通知宿主。"""
-    previous = workspace.timeline
+    previous = (workspace.scope, workspace.selection, workspace.review_year)
     try:
         change()
     except EmptyPeriodError:
         return Operation.blocked(Reason.EMPTY_SCOPE)
     except TypeError, ValueError:
         return Operation.blocked(Reason.INVALID_PERIOD)
-    if notify_if_unchanged or previous != workspace.timeline:
+    if notify_if_unchanged or previous != (
+        workspace.scope,
+        workspace.selection,
+        workspace.review_year,
+    ):
         jobs.changed.emit()
     return Operation()

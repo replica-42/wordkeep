@@ -38,15 +38,15 @@ class SourceCommands:
             def install(records: tuple[Document, ...]) -> Reason | None:
                 """当前已有文章时先请求替换确认，确认后再载入记录。"""
                 return self.confirmation.prepare_replacement(
-                    lambda: w.load_records(first, records),
-                    ask=bool(w.articles)
-                    or (confirm_replace and w.timeline is not None),
+                    lambda: w.replace_documents(records),
+                    ask=w.source in ("articles", "mixed")
+                    or (confirm_replace and bool(w.documents)),
                 )
 
             return self._jobs.start("import", lambda *_: read_records(first), install)
 
-        append = append and bool(w.articles)
-        current = w.articles if append else ()
+        append = append and w.source == "articles"
+        current = w.documents if append else ()
         single = (
             len(paths) == 1
             and not first.is_dir()
@@ -74,10 +74,10 @@ class SourceCommands:
     def remove(self, key: str) -> Operation:
         """按标识移除文章，移除最后一篇前请求确认。"""
         w = self._work
-        if not any(a.post.id == key for a in w.articles):
+        if not any(a.post.id == key and a.origin.line is None for a in w.documents):
             return Operation.blocked(Reason.INVALID_ARGUMENT)
-        if len(w.articles) == 1:
+        if len(w.documents) == 1:
             return self.confirmation.remove_last()
-        w.remove_article(key)
+        w.remove_document(key)
         self._jobs.changed.emit()
         return Operation()
