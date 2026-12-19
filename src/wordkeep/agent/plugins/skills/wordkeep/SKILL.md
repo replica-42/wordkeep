@@ -10,6 +10,7 @@ description: 使用拾言 Wordkeep 分析词频、回查原文、调整词表、
 ## 接续工作台
 
 - 先调用 `get_state`，核对当前文件、分析范围、已有结果和任务。用户说“这张”“现在的配色”时，沿用窗口里的选择。只检查连接时，报告当前篇数和范围即可。
+- 用户说“这篇”“选中的词”时，每轮重新读取 `get_state`。阅读和选词可以在 `version` 不变时切换。用 `focus.document_id` 调用 `read_document`，用 `focus.words` 获取当前高亮、回查或勾选的词。仅返回 `focus.word_count` 时请用户减少勾选或说出词语。缺少对应字段时请用户指明对象。写入词表前核对用户同意的具体词语。
 - 以工具声明为准。需要 `expected_version` 时，传入上一步返回的 `version`。收到 `revision_changed` 时重读状态，核对用户刚做的操作。收到 `waiting` 时请用户在拾言窗口确认，随后重新读取状态。
 - 文件使用本机绝对路径。向现有内容添加文件时，显式调用 `import_files` 并传 `mode="append"`。默认的 `replace` 会替换全部内容，仅在用户要求替换或工作台为空时使用。
 - 移除整份来源时，用 `list_files` 核对路径和受影响的篇数，再用 `remove_file`。这会移除该文件在全部范围内的原文，保留磁盘文件。移除单篇用 `remove_article` 和搜索结果中的 `document_id`。

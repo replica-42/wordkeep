@@ -57,6 +57,10 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 > 找出提到「书店」的记录，按日期列出原文片段。再读一下最近那条记录的全文，告诉我当时在读什么。
 
+> 看我现在打开的这篇文章，帮我概括一下师傅为什么把钟拨慢。
+
+> 我勾选的几个词分别出现了多少次，覆盖多少篇？请预览把它们加入停用词后的变化，先别保存。
+
 > 选中 2026 年 3 月的记录，分析后用加粗的「拾言」做文字蒙版。先给我看轮廓，再用实际词频生成一张词云给我看。
 
 > 我手动换好了配色，请把当前这版导出到桌面，文件名用「三月.png」。如果重名，保留原文件并换个名字。
@@ -69,7 +73,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 | 工具 | 校验 | 参数和结果 |
 | --- | --- | --- |
-| `get_state` | 查询 | 当前素材、范围、分析设置、分析结果、工作台错误、词表摘要、排版、成图、任务和受限原因。传 `options=true` 还会列出字体和调色盘名称。 |
+| `get_state` | 查询 | 当前素材、范围、分析设置、分析结果、工作台错误、词表摘要、排版、成图、任务和受限原因。有当前原文或词语时附上 `focus`。传 `options=true` 还会列出字体和调色盘名称。 |
 | `import_files` | 版本 | `paths` 为本机绝对路径数组。可混选 JSONL、NDJSON、TXT、MD、DOC、DOCX、ZIP 和文件夹。文件夹与 ZIP 递归读取普通文章。默认 `mode="replace"` 替换全部，`mode="append"` 追加并保留范围。 |
 | `list_files` | 查询 | 列出工作区全部来源，按文件名和路径排序。每项含文件名 `name`、绝对路径 `path` 和剩余篇数 `document_count`。返回文件总数 `total` 和下一页起点 `next_offset`，可传 `expected_version` 核对版本。 |
 | `remove_file` | 版本 | 传 `list_files` 返回的 `path`。在窗口确认后移除这个文件的所有原文，包括筛选范围外的内容。ZIP 整包移除，文件夹内的普通文档按文件移除。磁盘原件保留。 |
@@ -79,7 +83,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 | `analyze` | 版本 | 分析当前范围，复用有效结果。`analysis="empty"` 表示已分析，符合筛选条件的词数为零。`empty_hint` 给出当前次数要求和短文本提示。 |
 | `list_terms` | 查询 | `query` 过滤词语，`sort_by` 可选 `occurrences`、`document_count`、`word`。默认按出现次数降序，`ascending=true` 改为升序。返回出现次数、覆盖篇数和词表归属。 |
 | `search_documents` | 查询 | `query` 在正文中查找字面子串，忽略大小写。也可以传 `term` 查询词频表中某个词实际命中的文档。省略条件时浏览当前范围。`offset` 按篇计，`limit` 默认 20，范围 1–100。 |
-| `read_document` | 查询 | 传搜索结果中的 `document_id` 读取导入时的正文。`offset` 从 0 开始，`length` 默认 4000 个字符，范围 1–20000。 |
+| `read_document` | 查询 | 传 `get_state.focus` 或搜索结果中的 `document_id` 读取导入时的正文。`offset` 从 0 开始，`length` 默认 4000 个字符，范围 1–20000。 |
 | `get_word_lists` | 查询 | 用 `kind="dictionary"` 或 `"stopwords"` 分页读取一张全局词表，或传 `words` 数组查指定词的归属。导入前也可用。 |
 | `set_word_membership` | 版本 | `words` 数组和 `target` 指定归属，可选 `dictionary`、`stopwords`、`normal`。默认预查，明确同意后传 `apply=true` 保存。生效词条变化后重新分析。 |
 | `set_layout` | 版本 | 每次传一个 `key` 和 `value`。可选 `width`、`height`、`max_words`、`scale`、`font`、`colormap`。单独换色保留排版。蒙版决定画布尺寸。 |
@@ -107,6 +111,8 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 将这一项的 `path` 和清单的 `version` 分别传给 `remove_file` 的 `path` 和 `expected_version`。收到 `waiting` 后等用户在窗口确认或取消，再调用 `list_files` 查看剩余文件。只需移除其中一篇时，用 `search_documents` 查询标识，再调用 `remove_article`。
 
 ## 从词频回到原文
+
+用户说「这篇」时，重新调用 `get_state`，用 `focus.document_id` 读取当前全文。用户说「选中的词」时，读取 `focus.words`。单选取当前高亮词，包括自动高亮的首词。多选按勾选顺序返回，最多 8 个。只看到 `focus.word_count` 时，请用户减少勾选或直接给出词语。每次切换文章或选词后都需要重新读取，即便 `version` 保持不变。
 
 导入后就可以用 `search_documents(query="书店")` 找出正文含「书店」的文档。核对词频表的覆盖篇数时，先分析，再用 `search_documents(term="书店")` 查询实际分词命中的文档。两个条件每次选一个。
 
