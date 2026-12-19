@@ -29,7 +29,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 > 先看当前窗口打开了什么。导入素材文件夹里的《游记.docx》，分析后列出出现最多的 20 个词。先给我看建议排除的词，等我确认后再改词表。
 
-> 把「日记.jsonl」和「随笔.md」一起追加到当前窗口。等我勾选确认后，先统计全部内容，再单独列出无日期文章里的高频词。
+> 把「日记.jsonl」和「随笔.md」一起追加到当前窗口。等我勾选确认后，先统计全部内容，再单独列出无日期原文里的高频词。
 
 > 找出提到「书店」的记录，按日期列出原文片段。再读一下最近那条记录的全文，告诉我当时在读什么。
 
@@ -67,6 +67,8 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 ## 一起分析日记和文章
 
+记录文件逐行读取日期，允许省略日期字段。普通文章优先使用 Markdown 文档头的 `date`，其次取文件名开头的 `YYYY-MM-DD`。参阅[导入示例](Usage.md#1-导入内容并分析词频)。一份 JSONL 内也能同时包含有日期和无日期的原文，此时 `source="records"`，日期覆盖情况由 `dated_count` 和 `undated_count` 给出。
+
 1. 调用 `get_state`，用返回的版本调用 `import_files(paths=["日记.jsonl", "随笔.md"], mode="append", expected_version=…)`。遇到 `waiting` 时让用户在窗口选择文件，确认后重新读取状态。
 2. `source="mixed"` 表示同时有记录和普通文章。`total_count`、`dated_count`、`undated_count` 分别是总篇数、有日期篇数、无日期篇数。`scope_count` 是当前分析篇数。追加直接成功时，`outside_scope_count` 表示这一批在当前范围外的新增篇数。
 3. 一起统计时调用 `set_scope(kind="all", expected_version=…)`，只分析无日期原文可用 `kind="undated"`。每次切换后用新版本调用 `analyze` 和 `list_terms`。
@@ -76,7 +78,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 导入后就可以用 `search_documents(query="书店")` 找出正文含「书店」的文档。核对词频表的覆盖篇数时，先分析，再用 `search_documents(term="书店")` 查询实际分词命中的文档。两个条件每次选一个。
 
-搜索结果中，`total` 是命中篇数，`documents` 中每篇只出现一次，包含标识、文章标题或记录日期、正文长度和片段。有日期的原文按当地时间倒序排列，无日期的原文按导入顺序排在后面。用 `read_document` 和对应的 `document_id` 可以分段读完原文，保留换行。
+搜索结果中，`total` 是命中篇数，`documents` 中每篇只出现一次，包含标识、标题、日期、时刻、正文长度和片段。`title`、`date`、`time` 分别可为 `null`。有日期的原文按当地时间倒序排列，无日期的原文按导入顺序排在后面。用 `read_document` 和对应的 `document_id` 可以分段读完原文，保留换行。
 
 搜索和阅读都可以把 `next_offset` 传给下一次调用的 `offset`，值为空时已到末尾。可以同时传 `expected_version` 核对上一次返回的 `version`。切换时段或替换文件后，若收到 `document_not_found`，请在当前范围重新搜索。查询保留窗口里的选中词和阅读位置。
 

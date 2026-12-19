@@ -2,7 +2,7 @@
 
 目标是让一篇文章、一条日记和一条带时间的消息都用 `Document` 表示。工作区只维护一份原文集合，时间精度决定可用的统计，导入来源决定解析和重复判断。Qt 和 MCP 继续操作同一个工作台。
 
-**前三步已完成。** 两条导入路径共用 [Document](../src/wordkeep/domain/sources/document.py) 和[有序原文集合](../src/wordkeep/domain/sources/collection.py)。Qt 与 MCP 均支持混合导入、跨来源追加、筛选和按标识移除。第四步将支持从文件名和 Markdown 元数据读取日期，以及导入缺少日期的 JSONL 记录。
+**四步已完成。** 两条导入路径共用 [Document](../src/wordkeep/domain/sources/document.py) 和[有序原文集合](../src/wordkeep/domain/sources/collection.py)。Qt 与 MCP 均支持混合导入、跨来源追加、筛选和按标识移除。普通文章可从文件名和 Markdown 元数据读取日期，JSONL 和 NDJSON 逐行提供可选日期。
 
 ## 实施顺序
 
@@ -27,6 +27,13 @@
 - `DocumentTime` 区分只有日期、带具体时刻两种精度，保留原始时间文本。没有日期的原文将整个时间字段留空。日期和小时沿用原文当地时间，只有日期的原文不计入午夜。
 - 解析器负责文件格式，应用层组装文档并处理导入确认，领域层维护集合与范围。Qt 和 MCP 从工作台快照读取总篇数、日期覆盖情况和可用操作，避免另存一份模式标志。
 
+## 日期来源
+
+- [日期解析](../src/wordkeep/infrastructure/imports/dates.py)校验完整日期或 ISO 日期时间，保留输入中的当地日期、可选时钟和时区偏移。应用层只在有日期时创建 `DocumentTime`。
+- [普通文章](../src/wordkeep/infrastructure/imports/articles.py)优先使用 Markdown 文档头的顶层 `date`。缺少该字段时，读取 TXT、MD、DOC、DOCX 文件名开头的 `YYYY-MM-DD`，目录和 ZIP 内按每篇文章的文件名处理。无效的显式日期会在对应文件上提示。文件修改时间和正文中的日期不参与推断。
+- [逐行记录](../src/wordkeep/infrastructure/imports/records.py)优先使用有效的 `created_at`，其次使用有效的 `create_at`。两者都省略时归入无日期。已提供日期字段且没有有效值时，提示文件和行号。记录文件名不参与单行日期判断。
+- `source` 只说明导入来源。即使 `source="records"`，也可只有部分行带日期。筛选、日历和小时统计按每篇原文的时间精度决定。
+
 ## 范围与交互
 
 | 选择 | 主分析、原文和词频的范围 |
@@ -49,4 +56,4 @@
 - 第一步已通过[导入测试](../tests/application/test_article_import.py)，同一 ZIP 中有 2,001 篇原文，其中一篇长 8,000,001 个字符，导入后再追加一篇。[窗口测试](../tests/e2e/test_workflows.py)验证从 2,001 篇清单中选取最后一篇。[日期测试](../tests/domain/test_timeline.py)覆盖无日期、仅日期和明确午夜。超出字节限制、读取取消、同名 ZIP 成员、重复正文与重复外部标识均沿用现有处理规则。
 - 第二步通过[工作区测试](../tests/domain/test_workspace.py)覆盖跨年混合、移除回退、范围切换和缓存复用。[原文查询测试](../tests/application/workbench/test_documents.py)核对跨文件重复外部标识、列表与词频命中顺序、重新导入、迟到任务以及成图和导出版本。
 - 第三步通过[工作台导入测试](../tests/application/workbench/test_sources.py)核对按文件勾选、重复来源和移除后重导。[端到端测试](../tests/e2e/test_agent.py)让 Qt 窗口与 MCP 客户端交替操作，核对混合追加、无日期筛选、命中顺序、年度统计、移除回退和取消确认。
-- 第四步覆盖日期冲突、闰日、时区偏移、缺失值及无效格式，核对整理指令和实际导入结果。
+- 第四步通过[文章导入](../tests/application/test_article_import.py)和[逐行记录](../tests/application/test_record_import.py)测试覆盖日期冲突、闰日、时区偏移、缺失值与无效格式。[窗口流程](../tests/e2e/test_workflows.py)将复制指令中的三行 JSONL 样例交给导入器。[Qt 与 MCP 测试](../tests/e2e/test_agent.py)核对两端的日期、原文顺序和按小时筛选结果。

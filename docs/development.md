@@ -46,7 +46,7 @@ with TemporaryDirectory() as directory:
         api.shutdown()
 ```
 
-默认在调用线程执行。桌面宿主可传入 `dispatch` 将进度和完成回调排回工作台所属线程，通过 `api.changed.connect(callback)` 订阅变化。导入遇到 `WAITING` 时，按 `reason` 处理文章清单或来源替换，沿用同一任务号。退出前调用 `request_close()` 取消运行中的任务并释放资源。
+默认在调用线程执行。桌面宿主可传入 `dispatch` 将进度和完成回调排回工作台所属线程，通过 `api.changed.connect(callback)` 订阅变化。导入遇到 `WAITING` 时，按 `reason` 处理文件清单、来源替换或最后一篇原文的移除，沿用同一任务号。退出前调用 `request_close()` 取消运行中的任务并释放资源。
 
 `api.terms()` 默认按出现次数降序返回词频，次数相同的词按词语升序排列。传入 `sort_by="document_count"` 可按篇数降序查询，传入 `ascending=True` 可改为升序。每次查询先筛选、再排序、最后分页，工作台只读取本次传入的排序参数。工作台通过命中标识回查原文，跳过例句采集。
 
@@ -56,11 +56,13 @@ with TemporaryDirectory() as directory:
 
 ## 工作区与用户数据
 
-[工作区](../src/wordkeep/domain/workspace/__init__.py)统一维护原文、分析时段、回顾年份、词表快照、分析结果和成图。[导入模块](../src/wordkeep/application/sources/__init__.py)将[本地文件](../src/wordkeep/infrastructure/imports/)解析得到的字段组装成有序记录或文章清单，调用方确认后再替换或追加。传给分词引擎的每篇原文只包含标识和正文。
+[工作区](../src/wordkeep/domain/workspace/__init__.py)统一维护原文、分析时段、回顾年份、词表快照、分析结果和成图。[导入模块](../src/wordkeep/application/sources/__init__.py)将[本地文件](../src/wordkeep/infrastructure/imports/)解析得到的字段组装成按文件分组的导入清单，调用方确认后再替换或追加。传给分词引擎的每篇原文只包含标识和正文。
 
 工作台通过 [`open_workspace(preferences)`](../src/wordkeep/application/workbench/__init__.py) 恢复排版和分析设置。[Preferences](../src/wordkeep/application/settings/__init__.py) 默认使用桌面版用户目录。开发和测试时可传入临时目录，隔离 `config.json`、`wordlists/` 和 `workspace/`。
 
-普通文章从文件导入。用 `api.import_files(paths, append=True)` 追加新文件。导入清单会标明已有文件及正文相同的副本，只允许选择新增文章。用 `api.remove_article(key)` 移除文章，原文件保持不变。需要使用修改后的文件时，先移除该篇再重新导入。
+用 `api.import_files(paths, append=True)` 追加文章和记录。普通文章按来源与正文去重。记录文件按路径和行号跳过已在工作区的记录。用 `api.remove_document(key)` 按内部标识移除当前范围的原文，原文件保持不变。
+
+文章和记录的日期均可选。Markdown 顶层 `date` 优先于文件名日期，JSONL 逐行提供日期。通过 `api.snapshot()` 读取 `dated_count` 和 `undated_count`。从 `wordkeep.domain.sources` 导入 `Scope` 后，可用 `api.set_scope(Scope.UNDATED)` 只选无日期原文，用 `api.set_scope(Scope.ALL)` 恢复全部。
 
 工作区独享最近八组分析结果，蒙版预览的布局缓存由应用层单独管理。跨会话恢复普通排版和已应用的文字蒙版。预览比例、分栏比例、表头排序与未应用的蒙版文字由界面临时维护。
 
@@ -77,7 +79,7 @@ with TemporaryDirectory() as directory:
 
 | 子包 | 职责 |
 | --- | --- |
-| [imports](../src/wordkeep/infrastructure/imports/__init__.py) | 解析用户选择的带日期记录、普通文章、压缩包和图片 |
+| [imports](../src/wordkeep/infrastructure/imports/__init__.py) | 解析用户选择的记录、文章、压缩包和图片 |
 | [storage](../src/wordkeep/infrastructure/storage/__init__.py) | 读写配置、词表、工作区分区和字体目录缓存，提供文件锁和原子写入 |
 | [system](../src/wordkeep/infrastructure/system/__init__.py) | 定位用户目录、发现和匹配系统字体、查询可用内存 |
 | [models](../src/wordkeep/infrastructure/models/__init__.py) | 定位模型文件、校验资源清单、加载推理图和分词器 |
