@@ -1,16 +1,19 @@
-"""管理当前窗口的本机连接和令牌。"""
+"""管理当前窗口的本机连接、令牌和插件导出。"""
 
 import json
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
+from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
 from wordkeep.agent.access import AgentSettings
 from wordkeep.agent.connection import Connection
+from wordkeep.agent.plugins import Package, install_prompt
 from wordkeep.application import WorkbenchAPI
-from wordkeep.qt.adapters import Dispatcher, app_version
+from wordkeep.infrastructure.storage import atomic_write
+from wordkeep.qt.adapters import Dispatcher, app_version, destination, export_path
 from wordkeep.qt.viewmodels.studio import CloudStudio
 
 
@@ -131,4 +134,31 @@ class AgentConnection(QObject):
             value = json.dumps({"mcpServers": {"wordkeep": entry}}, indent=2)
         QGuiApplication.clipboard().setText(value)
         self._notice = "已复制连接配置。" if config else "已复制访问令牌。"
+        self.changed.emit()
+
+    @Slot()
+    def copyInstallPrompt(self) -> None:
+        """复制客户端安装指令，保留当前连接的实际地址。"""
+        if self._running and self._connection is not None:
+            QGuiApplication.clipboard().setText(install_prompt(self._connection.url))
+            self._notice = "已复制安装指令，可粘贴给本机 Agent。"
+            self.changed.emit()
+
+    @Slot(str, result=QUrl)
+    def packageDestination(self, kind: str) -> QUrl:
+        """为选定的插件或技能提供默认保存路径。"""
+        return destination(Package(kind).filename(app_version()))
+
+    @Slot(str, QUrl)
+    def exportPackage(self, kind: str, url: QUrl) -> None:
+        """从应用只读资源导出 ZIP，连接关闭时同样可用。"""
+        if not url.isLocalFile():
+            return
+        try:
+            path = export_path(Path(url.toLocalFile()), ".zip")
+            atomic_write(path, Package(kind).build(app_version()))
+        except (OSError, ValueError) as error:
+            self._notice = f"安装包导出失败。{error}"
+        else:
+            self._notice = f"已导出 · {path.name}"
         self.changed.emit()

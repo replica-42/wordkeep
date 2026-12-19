@@ -5,6 +5,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import httpx
 import pytest
@@ -42,6 +43,26 @@ def running(ui):
     assert not ui.work.agent.state["error"], ui.work.agent.state["error"]
 
 
+def test_export_agent_packages(tmp_path):
+    """关闭连接时从同一菜单导出三种格式，保留连接偏好。"""
+    with launch(application(), tmp_path, "agent-packages") as ui:
+        ui.click("openSettings")
+        ui.click("settingsSection4")
+        assert not ui.item("copyInstallPrompt").isVisible()
+        for name, member in (
+            ("exportPortablePlugin", "plugin.json"),
+            ("exportClaudePlugin", ".claude-plugin/plugin.json"),
+            ("exportStandaloneSkill", "wordkeep/SKILL.md"),
+        ):
+            ui.click("exportAgentPackage")
+            ui.checkpoint(name)
+            path = ui.file(name, "agentPackageFile", f"{name}.zip")
+            with ZipFile(path) as package:
+                assert member in package.namelist()
+            assert path.name in ui.work.agent.state["notice"]
+        assert not (tmp_path / "profile/agent.json").exists()
+
+
 @pytest.mark.integration
 def test_connected_window(tmp_path, model_home):
     """从客户端导入、分析、成图，手动换色后核对版本与导出，重启后拒绝旧请求。"""
@@ -68,6 +89,10 @@ def test_connected_window(tmp_path, model_home):
         running(ui)
         ui.checkpoint("connection")
         with patch("wordkeep.qt.viewmodels.agent.QGuiApplication") as gui:
+            ui.click("copyInstallPrompt")
+            prompt = gui.clipboard.return_value.setText.call_args.args[0]
+            assert agent.state["url"] in prompt and "get_state" in prompt
+            assert AgentSettings.load(tmp_path / "profile").token not in prompt
             ui.click("copyAgentConfig")
             config = json.loads(gui.clipboard.return_value.setText.call_args.args[0])[
                 "mcpServers"

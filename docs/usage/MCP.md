@@ -2,11 +2,29 @@
 
 Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙版，自己在窗口里换色，再让它导出你选好的那一版。
 
+## 安装插件或技能
+
+打开 **设置 → Agent 连接 → 导出安装包**。连接关闭时也可以导出。已有拾言 MCP 连接的用户只需安装通用技能，原有连接继续使用。
+
+| 客户端 | 选择的安装包 | 安装方式 |
+| --- | --- | --- |
+| [Codex](https://developers.openai.com/plugins/build/plugins) | Agent Plugins | 将 ZIP 解压到 `wordkeep` 目录，按本地插件市场的方式添加该目录并安装 |
+| [Antigravity](https://antigravity.google/docs/plugins/) | Agent Plugins | 将 ZIP 解压到用户插件目录 `~/.gemini/config/plugins/wordkeep/` |
+| [Claude Code](https://code.claude.com/docs/en/plugins/install) | Claude 插件 | 解压到独立目录，加入本地插件市场。临时试用可用 `claude --plugin-dir <解压目录>` |
+| [Qoder](https://docs.qoder.com/zh/qoder/plugins) | Claude 插件 | 在「扩展 → 插件 → 添加插件 → 导入插件」中选择 ZIP |
+| [千问办公](https://help.aliyun.com/zh/qwenwork/expert-kit) | Claude 插件 | 在「专家套件 → 添加 → 上传套件」中选择 ZIP |
+| [WorkBuddy](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market) | 通用技能 | 在「添加技能 → 上传技能」中选择技能包，另行添加自定义连接器 |
+| [DeepSeek Harness（DSH）](https://deepseek-harness.github.io/deepseek-harness/reference/subsystems/skills) | 通用技能 | 将 ZIP 中的 `wordkeep` 文件夹放入用户技能目录，或项目的 `.dsh/skills/`，另行添加 MCP 连接 |
+
+插件包含[拾言技能](../../src/wordkeep/agent/plugins/skills/wordkeep/SKILL.md)和本机服务地址。独立技能也能指导助手整理词云素材。要直接操作当前窗口，请按下面的步骤配置连接。
+
 ## 首次连接
 
 1. 打开 **设置 → Agent 连接**，点击 **启用连接**。连接默认关闭。启用后，拾言随窗口启动本机服务，最小化时继续运行，关闭窗口时停止。
-2. 点击 **复制 MCP 配置**，粘贴到支持 Streamable HTTP 和自定义请求头的客户端。配置包含访问令牌，请只交给你信任的客户端。已配置其他服务器时，把 `wordkeep` 一项合并到原有的 `mcpServers` 中。
-3. 返回工作台，让 Agent 读取当前状态。设置页或确认框打开时，受限操作和原因会列在 `unavailable` 中。
+2. 若插件已列出 `wordkeep` 服务，点击 **复制令牌**，在客户端为这个服务填写下方的认证请求头。若客户端只允许为自定义连接设置请求头，使用通用技能和 **复制 MCP 配置**，将配置粘贴到客户端的 MCP 设置。已有其他服务器时，只合并 `wordkeep` 一项。
+3. 返回工作台，告诉助手「调用拾言的 get_state，告诉我当前有多少篇原文」。核对篇数和当前范围即可。设置页或确认框打开时，受限操作和原因会列在 `unavailable` 中。
+
+也可以将 **复制安装指令** 的内容发给能读取本机文件的助手。它会从随应用分发的目录安装技能，并指导你配置 MCP。安装包和安装指令均不含令牌。**复制 MCP 配置** 的内容含有令牌，只粘贴到受信任的客户端配置中。
 
 客户端若单独填写各项，地址为 `http://127.0.0.1:17942/mcp`，请求头名为 `Authorization`，值为 `Bearer ` 加上 **复制令牌** 得到的内容，中间有一个空格。复制出来的 JSON 结构如下。
 

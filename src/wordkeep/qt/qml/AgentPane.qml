@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
 ScrollView {
@@ -10,6 +11,23 @@ ScrollView {
     contentWidth: availableWidth
     clip: true
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+    function choosePackage(kind) {
+        packageFile.kind = kind;
+        packageFile.selectedFile = agent.packageDestination(kind);
+        packageFile.open();
+    }
+
+    FileDialog {
+        id: packageFile
+        objectName: "agentPackageFile"
+        property string kind
+        title: "导出插件或技能"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["ZIP 压缩包 (*.zip)"]
+        defaultSuffix: "zip"
+        onAccepted: pane.agent.exportPackage(kind, selectedFile)
+    }
 
     ColumnLayout {
         width: Math.min(pane.availableWidth, 720)
@@ -69,7 +87,72 @@ ScrollView {
         Label {
             visible: pane.info.running
             Layout.fillWidth: true
-            text: pane.info.notice || "配置内含访问令牌，请只粘贴到受信任的客户端。重置后旧令牌立即失效。"
+            text: "配置内含访问令牌，请只粘贴到受信任的客户端。重置后旧令牌立即失效。"
+            color: Theme.muted
+            font.pixelSize: Theme.metaSize
+            wrapMode: Text.Wrap
+        }
+        Divider {
+            Layout.fillWidth: true
+            Layout.topMargin: 8
+            Layout.bottomMargin: 6
+        }
+        Label {
+            text: "插件与技能"
+            color: Theme.green
+            font.family: pane.readingFamily
+            font.pixelSize: Theme.sectionSize
+            font.bold: true
+        }
+        Label {
+            Layout.fillWidth: true
+            text: "插件包含技能和本机服务地址，访问令牌需在客户端填写。已有拾言连接时，只需安装通用技能。"
+            wrapMode: Text.Wrap
+            color: Theme.ink
+            lineHeight: 1.25
+        }
+        RowLayout {
+            spacing: 8
+            ActionButton {
+                id: exportButton
+                objectName: "exportAgentPackage"
+                text: "导出安装包"
+                icon.source: "../assets/arrow-down.svg"
+                LayoutMirroring.enabled: true
+                onClicked: packageMenu.open()
+                ActionMenu {
+                    id: packageMenu
+                    width: 318
+                    y: exportButton.height + 4
+                    Action {
+                        objectName: "exportPortablePlugin"
+                        text: "Codex、Antigravity · 插件"
+                        onTriggered: pane.choosePackage("agent-plugins")
+                    }
+                    Action {
+                        objectName: "exportClaudePlugin"
+                        text: "Claude Code、Qoder、千问办公 · 插件"
+                        onTriggered: pane.choosePackage("claude")
+                    }
+                    Action {
+                        objectName: "exportStandaloneSkill"
+                        text: "WorkBuddy、DSH 等 · 通用技能"
+                        onTriggered: pane.choosePackage("skill")
+                    }
+                }
+            }
+            ActionButton {
+                objectName: "copyInstallPrompt"
+                text: "复制安装指令"
+                visible: pane.info.running
+                onClicked: pane.agent.copyInstallPrompt()
+            }
+        }
+        Label {
+            visible: text.length > 0
+            Layout.fillWidth: true
+            text: pane.info.notice
+            textFormat: Text.PlainText
             color: Theme.muted
             font.pixelSize: Theme.metaSize
             wrapMode: Text.Wrap
