@@ -23,7 +23,7 @@
 | 词云 | `cloud` 推导画布与排版参数 | `cloud` 恢复排版、预览蒙版、生成、换色和导出图片 |
 | 设置与词表 | `wordlists` 维护归属与词表快照，`analysis` 固定本次分析条件 | `settings` 读写偏好、处理词表保存冲突、同步分析条件 |
 
-[原文模型](../src/wordkeep/domain/sources/document.py)由普通文件和逐行记录共用。`DocumentOrigin` 保留文件路径与 ZIP 成员名或记录行号，`DocumentTime` 保留当地日期和可选时刻。`Post` 继续作为分词输入。[DocumentCollection](../src/wordkeep/domain/sources/collection.py) 统一校验、排列和筛选原文。列表、查询和主分析共用 `Workspace.visible_documents`，年度统计只读取时间索引中的原文。[导入解析器](../src/wordkeep/infrastructure/imports/)读取逐行日期、Markdown 头部或文件名日期，应用层将可选的 `SourceTime` 转成 `DocumentTime`。Qt 和 MCP 共用按文件分组的导入清单。两端通过同一工作台追加、筛选和移除原文。[原文模型统一计划](document-refactor.md)记录各阶段的接口与验收条件。
+[导入解析器](../src/wordkeep/infrastructure/imports/__init__.py)从文件中提取正文和可选时间。[导入与查询](../src/wordkeep/application/sources/__init__.py)按文件组织清单，为每篇原文分配独立标识。[原文集合](../src/wordkeep/domain/sources/__init__.py)统一维护顺序、筛选和时间索引。[工作区](../src/wordkeep/domain/workspace/__init__.py)用同一份有序原文校验分析请求和缓存。Qt 和 MCP 通过[工作台](../src/wordkeep/application/workbench/__init__.py)读取范围与计数，共用追加、筛选和移除操作。
 
 `application.tasks` 管理任务号、进度、取消和结果投递。以导入为例，`sources` 保存待确认的清单，`tasks` 保留原任务号。用户确认后，`sources` 核对来源版本并将选中的内容提交给 `Workspace`。
 

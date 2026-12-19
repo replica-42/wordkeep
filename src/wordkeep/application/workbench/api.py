@@ -80,7 +80,7 @@ class WorkbenchAPI:
 
     @property
     def import_review(self) -> ImportReview | None:
-        """当前待确认的文章清单及追加方式。"""
+        """当前待确认的文件清单及追加方式。"""
         return self._work.sources.confirmation.review
 
     def snapshot(self) -> Snapshot:
@@ -213,17 +213,18 @@ class WorkbenchAPI:
     def accept_import(
         self, selected: Iterable[int] | None = None, *, task_id: str | None = None
     ) -> Operation:
-        """按导入清单中从 0 开始的行号选择新文章，省略 selected 时导入全部可用项。
+        """按导入清单中从 0 开始的行号选择文件，省略 selected 时导入全部可用项。
 
-        传入 task_id 可限定要确认的导入任务。选中至少一行可用文章后，按
-        清单的 append 标志追加或替换文章，返回原导入操作的结果。
+        至少选择一个可用文件。每个记录文件占一行，选中后导入其中全部可用记录。
+        传入 task_id 可限定要确认的导入任务。按清单的 append 标志追加或替换原文，
+        返回原导入操作的结果。
         """
         return self._work.sources.confirmation.accept(selected, task_id)
 
     def confirm_replace(
         self, accepted: bool, *, task_id: str | None = None
     ) -> Operation:
-        """确认切换来源或移除最后一篇文章。"""
+        """确认替换全部内容或移除工作区最后一篇原文。"""
         return self._work.sources.confirmation.replace(accepted, task_id)
 
     def cancel_import(self, task_id: str | None = None) -> Operation:
@@ -256,7 +257,7 @@ class WorkbenchAPI:
         )
 
     def edit_dates(self, start: str, end: str, *, submit: bool = True) -> Operation:
-        """统一接收输入框草稿和提交。仅将有效的起止日期应用到当前记录。"""
+        """接收日期草稿，提交时将有效的起止日期应用到当前原文集合。"""
         if reason := self.unavailable(Action.PERIOD):
             return Operation.blocked(reason)
         if submit:
@@ -280,7 +281,7 @@ class WorkbenchAPI:
 
         kind 为 "month" 时，key 是月份字符串，如 "3"。选日用 "day" 和
         "2025-03-01" 这样的日期，选小时用 "hour" 和 "0" 到 "23"。
-        返回的 Operation 区分无效时段与时段内没有记录两种情况。
+        返回的 Operation 区分无效时段与时段内没有原文两种情况。
         """
         timeline = self.workspace.timeline
         switch_year = year is not None and timeline and year != timeline.year

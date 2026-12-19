@@ -1,15 +1,19 @@
 """组装工作台，统一命令、查询和退出流程。
 
-WorkbenchAPI 将导入、分析和成图命令绑定到同一个工作区与任务执行器。
-snapshot() 返回 Snapshot，unavailable(Action) 返回阻止原因或 None。
-Interaction 描述设置页和对话框占用。edit_dates 接收日期输入，快照中的
-DateDraft 记录未提交的起止日期。快照的 scope、scope_count 对应当前范围，
-dated_count 和 undated_count 按全部原文统计。快照还提供年份、图表选择、词表摘要
+Qt 与 MCP 通过同一个 WorkbenchAPI 读写当前工作区，共用任务执行器。snapshot()
+返回 Snapshot，unavailable(Action) 返回阻止原因或 None。Interaction 描述设置页和
+对话框占用。edit_dates 接收日期输入，DateDraft 记录未提交的起止日期。
+
+快照的 total_count、dated_count 和 undated_count 统计整个集合，scope_count 只统计
+当前范围。scope 表示实际筛选，period 供日期控件展示。全部原文都有日期时，选择
+全部内容也会显示最早和最晚日期。尚未导入时日期操作返回 NO_SOURCE，已导入且
+全部无日期时返回 EMPTY_SCOPE。快照还提供年份、图表选择、词表摘要
 WordListSummary、排版 Layout 和成图信息 Output。传入 expected=快照.version
 可核对工作台、内容和回顾选择。任务号在工作台重开后失效。
 documents() 返回当前范围的只读原文查询，search 按关键词或命中关系分页，
 read 通过搜索结果的 document_id 分段读取。每次请求重新获取当前范围。
 set_scope 选择全部或无日期，remove_document 按标识移除当前范围内的原文。
+移除工作区最后一篇原文需要窗口确认。移除仅改变工作区，保留磁盘上的文件。
 set_analysis_settings 保存最少出现次数，
 AnalysisSettings 给出当前次数和词长下限。empty_hint 给出分析无词时的提示。
 terms() 返回含归属的 TermCount，sort_by 和 ascending 只用于当前查询。

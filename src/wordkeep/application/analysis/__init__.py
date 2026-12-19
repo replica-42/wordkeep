@@ -1,7 +1,8 @@
 """切换分析时段，调度主词频与年度关键词计算。
 
 change_period 接收工作区、任务执行器和无参时段变更函数，返回 Operation。
-时段有效且没有原文时返回阻止原因 EMPTY_SCOPE，参数无效时返回 INVALID_PERIOD。
+图表时段或无日期筛选没有匹配原文时返回 EMPTY_SCOPE，参数无效时返回 INVALID_PERIOD。
+手动设置起止日期允许空范围，提交分析时再检查该范围是否有原文。
 范围、图表选择或回顾年份变化时通知宿主刷新。提交日期草稿时传 notify_if_unchanged=True，
 即使时段相同也通知宿主结束编辑。
 AnalysisCommands.analyze(annual=...) 同步输入，按范围复用已有结果或启动分析。

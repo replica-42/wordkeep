@@ -52,11 +52,11 @@ Agent 宿主 ── HTTP /mcp ── wordkeep.agent ── Qt 线程投递 ─�
 | `get_state` | 返回版本、来源类型与数量、年份和范围、分析设置与状态、空结果提示、工作台错误、词表摘要、排版与已应用的蒙版、成图、任务及操作受限原因。可按需附带配色和字体选项。默认省略正文和完整路径。 |
 | `import_files` | 路径数组可以混选普通文章与记录文件。追加保留选中范围，文件清单和替换确认交给用户处理。 |
 | `remove_article` | 按 `search_documents` 返回的 `document_id` 移除当前范围内的一篇文章或一条记录，保留磁盘文件。最后一篇由窗口确认。 |
-| `set_scope` | `all` 包括无日期原文，`undated` 只选无日期。全年、月份、日期、小时或起止日期只过滤有日期的原文。月和小时显式指定年份，日期范围包含首尾两天。 |
+| `set_scope` | `all` 包括无日期原文，`undated` 只选无日期。全年、月份、日期和起止日期只筛选带日期的原文，小时筛选还要求有具体时刻。月和小时显式指定年份，日期范围包含首尾两天。 |
 | `set_analysis_settings` | 保存正整数 `min_occurrences`，Qt 与 MCP 共用设置文件、版本和结果失效规则。 |
 | `analyze` | 分析当前范围，复用有效结果。区分尚未分析、结果已过期、分析后没有符合条件的词。 |
 | `list_terms` | 按关键词和分页查询词语、出现次数、覆盖篇数及生效归属。保留界面的搜索条件、排序和选中项。 |
-| `search_documents` | 在当前范围按正文子串或分词命中关系查找原文。返回匹配总篇数和一页文档标识、日期或标题及原文片段。 |
+| `search_documents` | 在当前范围按正文子串或分词命中关系查找原文。返回匹配总数和一页结果，每项含文档标识、原文片段，以及可为空的标题、日期和时刻。 |
 | `read_document` | 按搜索结果的文档标识、字符偏移和长度分段返回正文。 |
 | `get_word_lists` | 分页查看个人词典或停用词，或按指定词语查询生效归属。未导入、未分析时也可读取。 |
 | `set_word_membership` | 为一批词指定目标归属，支持预查变更。确认提交后返回新增、移出、未变化的词和分析是否过期。 |
@@ -70,6 +70,8 @@ Agent 宿主 ── HTTP /mcp ── wordkeep.agent ── Qt 线程投递 ─�
 ### 查询原文
 
 启用连接后，Agent 可直接读取当前范围内已导入的正文。文件夹授权用于导入、图片蒙版与导出。`get_state` 保持精简，只有主动查询才返回片段或正文。
+
+按日期筛选前读取 `get_state` 的 `dated_count`。尚未导入原文时，`set_scope` 返回 `no_source`。已导入且全部无日期时，日期筛选返回 `empty_scope`，原范围保持不变，仍可按 `all` 或 `undated` 分析。手动设定起止日期时，已有带日期原文的工作区允许选择空区间，此时 `scope_count` 为 0，`analyze` 返回 `empty_scope`。
 
 [原文查询](../src/wordkeep/application/sources/documents.py)通过 `WorkbenchAPI.documents()` 读取当前分析范围的有序原文。窗口与 MCP 按同一组分词命中标识筛选文档并截取片段。每篇原文在导入时分配独立的内部标识，追加与筛选时保持稳定，移除后重新导入会获得新标识。记录的外部标识和文件行号保留在导入来源中。检索在后台执行，返回前重新核对版本。分页位置由调用方传入，界面保留当前的选中词和阅读位置。
 
@@ -114,7 +116,7 @@ Agent 宿主 ── HTTP /mcp ── wordkeep.agent ── Qt 线程投递 ─�
 
 - **版本校验。** [Snapshot.version](../src/wordkeep/application/workbench/queries.py) 由 `Revision`、回顾年份和图表选择派生。接入层将 `expected_version` 与当前快照的版本摘要比对，取消任务单独核对任务标识。桌面端在同一次调度中校验版本、检查可用性并提交命令。版本不符返回 `revision_changed`。任务进度、搜索和滚动位置不影响版本。
 - **任务交接。** 耗时命令订阅 `Operation.changed`，异步等待完成或用户确认。支持时转发进度。等待期间允许查询状态和取消，冲突的操作返回 `busy`。导入清单等待用户勾选时返回 `waiting` 和原因。用户处理后重新读取状态。
-- **取消任务。** 复用[主窗口「取消」和 Esc](../src/wordkeep/qt/qml/Main.qml)对应的 [TaskRunner.cancel](../src/wordkeep/application/tasks/runner.py)。仅运行中的文章读取、当前范围分词、年度关键词分析和词云生成可取消。四项都沿用任务停止信号。[词云调度器](../src/wordkeep/application/cloud/runner.py)收到信号后终止本次生成进程，保留上次有效成图。收到取消请求后先进入 `cancelling`，任务结束才报告 `cancelled`。导入清单的取消由确认流程处理。
+- **取消任务。** 复用[主窗口「取消」和 Esc](../src/wordkeep/qt/qml/Main.qml)对应的 [TaskRunner.cancel](../src/wordkeep/application/tasks/runner.py)。读取原文时的导入与追加、当前范围分词、年度关键词分析和词云生成都响应任务停止信号。[词云调度器](../src/wordkeep/application/cloud/runner.py)收到信号后终止本次生成进程，保留上次有效成图。收到取消请求后先进入 `cancelling`，任务结束才报告 `cancelled`。导入清单的取消由确认流程处理。
 - **连接中断。** [取消 MCP 请求](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation)或断线停止本次等待，已提交的工作台任务由用户或 `cancel_task` 控制。重连后先读状态。
 - **返回结果。** 按 [MCP 工具约定](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)提供结构化结果和简短说明。受阻或失败时标记 `isError`，附原因码。等待选择、分析结果为空各自保留业务含义。
 
@@ -132,7 +134,7 @@ Qt 和 Python 共用同一份 [WorkbenchAPI](../src/wordkeep/application/workben
 
 ## 接入测试
 
-[客户端测试](../tests/agent/test_mcp.py)通过本机 HTTP 调用全部 17 个工具，覆盖授权、进度、断线、取消、原文查询、文章移除、分析设置、空结果、错误详情、词表、两类蒙版及导出。[Qt 端到端测试](../tests/e2e/test_agent.py)从设置页启用连接，使用真实模型生成词云，手动换色后校验导出内容，重开窗口核对版本变更。混合导入用例覆盖两端交替追加、筛选、按标识查看命中、移除和取消确认。
+[客户端测试](../tests/agent/test_mcp.py)通过本机 HTTP 调用全部 17 个工具，覆盖授权、进度、断线、取消、原文查询与移除、分析设置、空结果、错误详情、词表、两类蒙版及导出。[Qt 端到端测试](../tests/e2e/test_agent.py)从设置页启用连接，使用真实模型生成词云，手动换色后校验导出内容，重开窗口核对版本变更。混合导入用例覆盖两端交替追加、筛选、按标识查看命中、移除和取消确认。
 
 ## 后续计划
 

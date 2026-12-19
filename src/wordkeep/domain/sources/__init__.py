@@ -4,7 +4,9 @@
     Document(post, origin, title=None, timestamp=None, location="") 持有正文、
     来源、可选标题、可选时间和展示路径。DocumentOrigin 保存实际路径、ZIP 成员名
     或行号、外部标识。DocumentTime(day, clock=None, raw="") 保留日期精度与原文时间。
-    无日期时 timestamp 为 None，只有日期时 clock 为 None。
+    正文和内部标识只存于 Post，分词引擎直接读取 Post。无日期时 timestamp 为 None，
+    只有日期时 clock 为 None。日历统计所有带日期的原文，小时统计只计明确的时刻，
+    包括明确写出的午夜。日期与小时都按原文当地时间计算。
 
 导入清单
     normalize 统一换行并检查空白和二进制内容。
@@ -26,12 +28,27 @@
 集合与范围
     DocumentCollection.build(items) 校验内部标识、普通文件来源和正文。documents
     包含全部原文，visible 按 Scope.ALL、Scope.UNDATED 或 AnalysisRange 筛选。
-    时间索引 Timeline 只收录有日期的原文，按需计算年份、日期跨度和年度统计。
+    有日期的原文按当地时间倒序排列，同一时刻保留导入顺序。无日期的原文按导入顺序
+    排在其后。Timeline 只引用有日期的原文，按需计算年份、日期跨度和年度统计。
+    Scope.ALL 包含无日期原文，Scope.UNDATED 只选无日期原文。日期范围包含首尾日期，
+    即使覆盖最早到最晚的日期，也只选带日期的原文。按小时筛选还要求有具体时刻。
 
     >>> collection = DocumentCollection.build((note,))
     >>> collection.scope is Scope.ALL and collection.timeline is None
     True
     >>> collection.select(Scope.UNDATED).visible == (note,)
+    True
+    >>> from datetime import date
+    >>> day = date(2026, 3, 1)
+    >>> entry = Document(
+    ...     Post("2", "清晨读书"),
+    ...     DocumentOrigin(Path("日记.jsonl"), line=1),
+    ...     timestamp=DocumentTime(day),
+    ... )
+    >>> mixed = DocumentCollection.build((note, entry))
+    >>> mixed.visible == (entry, note)
+    True
+    >>> mixed.select(AnalysisRange(day, day)).visible == (entry,)
     True
 
 时间与年度

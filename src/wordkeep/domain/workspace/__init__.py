@@ -3,17 +3,21 @@
 Workspace(layout=...) 接收初始排版。用 configure(inputs) 同步分析设置和词表，
 再用 replace_documents(documents) 替换全部原文，append_documents(documents)
 追加原文，remove_document(key) 按内部标识移除一篇。documents 是有序原文元组，
-visible_documents 是当前筛选结果。source 根据原文来源返回 SourceKind，
-时间索引 timeline 只包含有日期的原文。
+列表、检索和主分析共用 visible_documents 的顺序和标识。source 只区分导入来源，
+时间筛选和年度统计取决于 timeline 中有日期的原文。
 
-set_scope(scope) 可选 Scope.ALL、Scope.UNDATED 或 AnalysisRange。
-set_year(None) 回到全部内容。只切换回顾年份使用 set_review_year(year)。
+替换后默认选择全部内容和最新回顾年份。追加保留当前筛选，移除后筛选结果为空时
+回到全部。增删时保留仍有原文的回顾年份，否则选择剩余的最新年份。
+set_scope(scope) 可选 Scope.ALL、Scope.UNDATED 或 AnalysisRange。set_year(None)
+回到全部内容。只切换回顾年份使用 set_review_year(year)。
 
 set_period(kind, key, year=...) 同时设置回顾年份和分析时段，省略年份时沿用当前回顾。
 request() 生成当前分析范围的请求，request(annual=True) 取回顾年份的所有记录。
 lookup(request) 查找可复用的结果，accept_analysis(request, result) 校验并提交。
-每次提交结果后用新的请求查询。主分析与年度分析分别校验工作台标识和版本。
-分析条件变化时清除失效结果，stale_reason 给出需要重算的原因。
+主分析与年度分析分别校验工作台标识、版本、范围和有序输入。切换主分析范围保留
+年度请求，只切换回顾年份保留主分析。已提交的结果可按相同的有序输入复用。
+增删、替换原文或改变生效的分析条件时，两类请求和缓存一起失效，成图随之清空。
+stale_reason 给出当前分析需要重算的原因。
 
 set_layout(layout) 更新排版，mask_defaults() 从已应用的蒙版或当前画布取得
 文字参数。revision 返回不可变的 Revision，包含工作台标识、来源、范围、分析、排版和图片
