@@ -22,6 +22,7 @@ class Action(StrEnum):
     """工作台操作类别，供命令和界面共用可用性判断。"""
 
     IMPORT = "import"
+    REMOVE_ARTICLE = "remove_article"
     REVIEW = "review"
     WORDS = "words"
     WORD_LIST = "word_list"
@@ -184,6 +185,8 @@ class Snapshot:
             Action.EXPORT,
         ):
             return Reason.INVALID_PERIOD
+        if action == Action.REMOVE_ARTICLE:
+            return None if self.source == "articles" else Reason.NO_ARTICLES
         if action == Action.WORD_LIST:
             return None if self.word_lists is not None else Reason.NO_WORD_LISTS
         if action in (Action.IMPORT, Action.LAYOUT, Action.MASK):

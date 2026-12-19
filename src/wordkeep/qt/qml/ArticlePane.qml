@@ -145,7 +145,7 @@ ColumnLayout {
                     objectName: "removeArticle" + row.index
                     square: true
                     flat: true
-                    enabled: !pane.busy
+                    enabled: pane.api.state.canRemoveArticle
                     icon.source: "../assets/minus-circle.svg"
                     Accessible.name: "移除 " + row.modelData.title
                     ToolTip.visible: hovered
@@ -190,7 +190,7 @@ ColumnLayout {
                 objectName: "removeCurrentArticle"
                 square: true
                 flat: true
-                enabled: !pane.busy
+                enabled: pane.api.state.canRemoveArticle
                 icon.source: "../assets/minus-circle.svg"
                 Accessible.name: "移除文章"
                 ToolTip.visible: hovered

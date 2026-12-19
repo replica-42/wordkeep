@@ -210,7 +210,7 @@ class WorkbenchAPI:
 
     def remove_article(self, key: str, *, expected: Expected = None) -> Operation:
         """按原文标识移除文章，最后一篇需要确认。"""
-        if reason := self.unavailable(Action.IMPORT, expected=expected):
+        if reason := self.unavailable(Action.REMOVE_ARTICLE, expected=expected):
             return Operation.blocked(reason)
         return self._work.sources.remove(key)
 

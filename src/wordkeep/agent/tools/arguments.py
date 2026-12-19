@@ -44,6 +44,16 @@ class ImportFiles(Change):
     mode: Literal["replace", "append"] = "replace"
 
 
+class RemoveArticle(Change):
+    """从当前工作台移除一篇普通文章，保留磁盘上的原文件。
+
+    document_id 来自 search_documents。最后一篇由用户在窗口确认。
+    移除后重新分析。带日期记录仅支持按时段筛选。
+    """
+
+    document_id: Text
+
+
 class SetScope(Change):
     """设置带日期记录的分析范围。
 
@@ -219,6 +229,7 @@ class CancelTask(Arguments):
 TOOLS: dict[str, type[Arguments]] = {
     "get_state": ReadState,
     "import_files": ImportFiles,
+    "remove_article": RemoveArticle,
     "set_scope": SetScope,
     "analyze": Analyze,
     "list_terms": ListTerms,

@@ -213,6 +213,7 @@ class Workbench(Reading):
             fileHint=self.represented_file or snapshot.filename,
             canAnalyze=count is None and snapshot.unavailable(Action.ANALYZE) is None,
             canImport=snapshot.unavailable(Action.IMPORT) is None,
+            canRemoveArticle=snapshot.unavailable(Action.REMOVE_ARTICLE) is None,
             canGenerate=snapshot.unavailable(Action.GENERATE) is None,
             canLayout=snapshot.unavailable(Action.LAYOUT) is None,
             canExport=snapshot.exportable,

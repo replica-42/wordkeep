@@ -24,6 +24,7 @@ TOOLS = {
     "search_documents",
     "read_document",
     "set_scope",
+    "remove_article",
     "set_layout",
     "import_files",
     "get_word_lists",
@@ -638,5 +639,39 @@ def test_originals_in_current_scope(tmp_path, font_path):
             )
             listed = await call(session, "search_documents")
             assert listed["documents"] == second["documents"]
+
+    asyncio.run(exercise())
+
+
+def test_remove_article_by_document_id(tmp_path, font_path):
+    """按检索所得标识移除文章，保留源文件并拒绝过期请求。"""
+
+    async def exercise():
+        async with host(tmp_path, font_path) as (_, _, _, session):
+            state = await call(session, "get_state")
+            files = {"散步.txt": "清晨散步", "读书.md": "午后读书"}
+            for name, body in files.items():
+                (tmp_path / "source" / name).write_text(body, encoding="utf-8")
+                state = await call(
+                    session,
+                    "import_files",
+                    paths=[name],
+                    mode="append",
+                    expected_version=state["version"],
+                )
+            assert state["total_count"] == 2
+            await call(session, "analyze", expected_version=state["version"])
+            hits = await call(session, "search_documents", query="读书")
+            args = dict(
+                document_id=hits["documents"][0]["document_id"],
+                expected_version=hits["version"],
+            )
+            removed = await call(session, "remove_article", **args)
+            assert removed["total_count"] == 1 and removed["term_count"] is None
+            await call(session, "remove_article", **args, error="revision_changed")
+            remaining = await call(session, "search_documents")
+            assert remaining["documents"][0]["title"] == "散步.txt"
+            for name, body in files.items():
+                assert (tmp_path / "source" / name).read_text(encoding="utf-8") == body
 
     asyncio.run(exercise())

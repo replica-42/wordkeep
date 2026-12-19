@@ -319,6 +319,8 @@ class Commands:
             op = api.import_files(
                 paths, append=append, confirm_replace=True, expected=state.version
             )
+        elif isinstance(request, args.RemoveArticle):
+            op = api.remove_article(request.document_id, expected=state.version)
         elif isinstance(request, args.SetScope):
             op = scope(api, request)
         elif isinstance(request, args.Analyze):
