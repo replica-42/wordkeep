@@ -7,7 +7,7 @@
 | 层 | 负责的工作 | 子包 |
 | --- | --- | --- |
 | [qt](../src/wordkeep/qt/__init__.py) | 启动桌面应用，管理窗口、系统交互、界面绑定和预览 | `shell`、`viewmodels`、`adapters` |
-| [agent](../src/wordkeep/agent/__init__.py) | 校验本机客户端和文件访问权限，通过 MCP 调用当前工作台 | `connection`、`tools`、`access` |
+| [agent](../src/wordkeep/agent/__init__.py) | 校验本机客户端令牌和工具参数，通过 MCP 调用当前工作台 | `connection`、`tools`、`access` |
 | [application](../src/wordkeep/application/__init__.py) | 组织一次用户操作，协调文件、计算、确认和结果提交 | `workbench`、`sources`、`analysis`、`cloud`、`settings`、`tasks` |
 | [domain](../src/wordkeep/domain/__init__.py) | 定义业务规则，维护当前状态、版本和结果有效性 | `workspace`、`sources`、`analysis`、`cloud`、`wordlists` |
 | [engines](../src/wordkeep/engines/__init__.py) | 根据给定输入计算词频、布局和图像，管理计算所需的运行器 | `analysis`、`cloud` |
@@ -23,13 +23,13 @@
 | 词云 | `cloud` 推导画布与排版参数 | `cloud` 恢复排版、预览蒙版、生成、换色和导出图片 |
 | 设置与词表 | `wordlists` 维护归属与词表快照，`analysis` 固定本次分析条件 | `settings` 读写偏好、处理词表保存冲突、同步分析条件 |
 
-[导入解析器](../src/wordkeep/infrastructure/imports/__init__.py)从文件中提取正文和可选时间。[导入与查询](../src/wordkeep/application/sources/__init__.py)按文件组织清单，为每篇原文分配独立标识。[原文集合](../src/wordkeep/domain/sources/__init__.py)统一维护顺序、筛选和时间索引。[工作区](../src/wordkeep/domain/workspace/__init__.py)用同一份有序原文校验分析请求和缓存。Qt 和 MCP 通过[工作台](../src/wordkeep/application/workbench/__init__.py)读取范围与计数，共用追加、筛选和移除操作。
+[导入解析器](../src/wordkeep/infrastructure/imports/__init__.py)从文件中提取正文和可选时间。[导入与查询](../src/wordkeep/application/sources/__init__.py)按文件组织清单，为每篇原文分配独立标识。[原文集合](../src/wordkeep/domain/sources/__init__.py)统一维护顺序、筛选和时间索引。[工作区](../src/wordkeep/domain/workspace/__init__.py)用同一份有序原文校验分析请求和缓存。Qt 和 MCP 通过[工作台](../src/wordkeep/application/workbench/__init__.py)读取范围与计数，共用追加、筛选和逐篇移除操作。文件页和 MCP 的 `list_files` 通过 `WorkbenchAPI.files()` 读取同一份清单，由 `Workspace.file_counts` 按 `DocumentOrigin.path` 汇总所有原文。整份移除时按来源版本确认，工作区一次性更新集合和分析结果。
 
 `application.tasks` 管理任务号、进度、取消和结果投递。以导入为例，`sources` 保存待确认的清单，`tasks` 保留原任务号。用户确认后，`sources` 核对来源版本并将选中的内容提交给 `Workspace`。
 
 正式生成词云或重新排版时，[词云调度器](../src/wordkeep/application/cloud/runner.py)从后台线程启动一次性进程，只传入词频、排版参数和蒙版。子进程返回 PNG 和布局，工作台核对版本后再接收。取消或关闭窗口时，调度器终止本次生成进程。分词与词云进程共用 `infrastructure.system.watch_parent_exit` 监听父进程退出。固定布局换色、蒙版预览和文件导出沿用原有执行方式。
 
-词频表的改词操作一次提交一批词。存储层在同一把锁内核对两张表并写入，工作区同步保存后的词表。整表编辑的草稿只属于设置页的 `WordListEditor`。文件已更改时保留编辑内容，提示重新加载后再编辑。保存和分析是两个独立命令。
+词频表的改词操作一次提交一批词。存储层在同一把锁内核对两张表并写入，工作区同步保存后的词表。整表编辑时，`WordListEditor` 只保留当前页的输入，保存后回到只读，取消或离开时丢弃输入。文件已更改时保留编辑内容，提示重新加载后再编辑。保存和分析是两个独立命令。
 
 `Workspace` 只展示当前范围的分析和成图。原文、分析参数或生效词条变更时，同时清除主词频、年度关键词、分析缓存和成图。主分析和年度分析分别校验工作台标识和版本。切换分析范围保留年度任务、年度结果和缓存，切换回顾年份保留主分析结果。仅调整排版时保留词频，单独换色时将原布局交给本次换色任务。
 
@@ -62,7 +62,7 @@ from wordkeep.domain.sources.document import Document
 
 每个窗口通过一个 `WorkbenchAPI` 读写工作区。QML 把用户操作交给槽函数，工作台通过 `changed` 发送变化通知。视图按来源、时段、分析、布局和图片版本更新对应的控件。程序调用和鼠标操作共用同一份状态。年度图表再次点击选中的时段时，视图调用 `clear_period()`。程序通过 `set_period(kind, key, year=...)` 一次选择年份和时段，重复提交保持选中。
 
-`Interaction` 将设置页和弹窗占用同步给工作台。设置页保留当前分区的一份草稿和一次确认，保存、放弃或取消后统一处理切页和退出。Qt 和 MCP 都通过 `set_analysis_settings` 修改最少出现次数。日期输入由 `WorkbenchAPI.edit_dates` 暂存，`Snapshot.date_draft` 只对当前来源有效。界面和命令共用 `Snapshot.unavailable` 判断操作条件。跨入口写入和导出可传 `expected=snapshot.version`，工作台在同一次调用中核对实例、内容修订及回顾选择。任务号也包含工作台实例标识，确认和取消时原样传回。
+`Interaction` 将设置页和弹窗占用同步给工作台。分析设置与日志级别修改后，切页和退出共用保存确认。词表只在主动保存时处理移词与冲突确认。Qt 和 MCP 都通过 `set_analysis_settings` 修改最少出现次数。日期输入由 `WorkbenchAPI.edit_dates` 暂存，`Snapshot.date_draft` 只对当前来源有效。界面和命令共用 `Snapshot.unavailable` 判断操作条件。跨入口写入和导出可传 `expected=snapshot.version`，工作台在同一次调用中核对实例、内容修订及回顾选择。任务号也包含工作台实例标识，确认和取消时原样传回。
 
 `Dispatcher.post` 把后台结果投递回 Qt 所属线程。文字蒙版只在点击预览时试排，确认应用后才进入工作区。分享卡使用领域层的统计与摘句校验，由 Qt 完成字体测量和绘制。
 
@@ -82,7 +82,6 @@ from wordkeep.domain.sources.document import Document
 | `qt.shell` | `viewmodels`、`adapters` |
 | `qt.viewmodels` | `adapters` |
 | `agent.connection` | `tools`、`access` |
-| `agent.tools` | `access` |
 | `application.workbench` | `sources`、`analysis`、`cloud`、`settings`、`tasks` |
 | `application.analysis` | `settings`、`tasks` |
 | `application.sources`、`application.cloud` | `tasks` |

@@ -21,8 +21,8 @@ uv run --no-sync python -m pytest -q -ra
 | `tests/architecture src/wordkeep tools` | 公开接口、依赖方向、独立导入和文档示例 |
 | `tests/engines tests/infrastructure` | 计算引擎、推理资源、文件解析和存储 |
 | `tests/domain tests/application` | 业务规则、状态、任务与工作台命令 |
-| `tests/agent` | MCP 客户端握手、17 个工具、原文检索与续读、文章移除、分析设置与空结果提示、目录授权、冲突、断线重连与取消 |
-| `tests/qt tests/e2e` | 桌面启动、窗口、原文阅读、词表、成图、年度回顾与设置 |
+| `tests/agent` | MCP 客户端握手、19 个工具、原文检索与续读、逐篇和整份移除、分析设置与空结果提示、绝对路径与旧配置兼容、冲突、断线重连与取消 |
+| `tests/qt tests/e2e` | 桌面启动、窗口、文件管理、原文阅读、词表检索与编辑、成图、年度回顾与设置 |
 | `tests/tools` | 模型准备、打包文件清单、安装标识与许可 |
 
 ## 验证本机 MCP 连接
