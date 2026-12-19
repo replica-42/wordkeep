@@ -86,6 +86,7 @@ Item {
 
         function test_openLicenses_data() {
             return [{ tag: "compact", width: 900, height: 660 },
+                    { tag: "compact-wide-text", width: 900, height: 660, versionWidth: 545 },
                     { tag: "wide", width: 1440, height: 1000 }]
         }
 
@@ -97,8 +98,19 @@ Item {
             tryCompare(settings, "width", row.width - 24)
             tryCompare(settings, "height", row.height)
             verify(waitForPolish(root.Window.window))
+            const version = findChild(settings, "aboutVersion")
+            if (row.versionWidth) {
+                // 在本机复现 Windows 离屏环境的版本行宽度，保留真实版本和平台文案。
+                const extra = Math.max(0, row.versionWidth - version.implicitWidth)
+                version.font.letterSpacing += extra / version.text.length
+                verify(waitForPolish(root.Window.window))
+            }
             const button = findChild(settings, "openLicenses")
             verify(button && button.visible && button.enabled, "开源许可入口")
+            const right = button.mapToItem(settings, button.width, 0).x
+            verify(right <= settings.width, "许可按钮右边界 " + right + " 超出设置区域 " + settings.width)
+            if (row.versionWidth)
+                verify(version.lineCount > 1 && !version.truncated, "较宽的版本信息应完整换行")
             clicks.target = button
             verify(clicks.valid)
             clicks.clear()

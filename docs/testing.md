@@ -41,7 +41,7 @@ uv run --no-sync python -m pytest -q -ra
 
 超时只给未完成的操作设置退出上限。用例按信号、状态或输出内容判断结果。[同步规则检查](../tests/architecture/test_qt_waits.py)会报告 Python 和 QML 桌面测试中的固定延时调用。
 
-以「关于 → 开源许可」为例，先单独核对本地许可文件和支持链接，再在组件中按紧凑、宽屏两种尺寸验证鼠标实际点中按钮、弹窗打开、正文切换和关闭。可单独运行以下检查。
+以「关于 → 开源许可」为例，先单独核对本地许可文件和支持链接，再在紧凑、宽屏两种尺寸下验证按钮完整显示、鼠标点击、弹窗打开、正文切换和关闭。紧凑窗口还会模拟 Windows 离屏环境中较宽的版本信息，检查文字能否完整换行。可单独运行以下检查。
 
 ```sh
 uv run --no-sync python -m pytest -v tests/qt/test_window.py -k 'local_licenses or about'

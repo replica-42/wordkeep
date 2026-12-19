@@ -41,6 +41,7 @@ ScrollView {
                 Layout.preferredHeight: 88
             }
             ColumnLayout {
+                Layout.fillWidth: true
                 spacing: 6
                 RowLayout {
                     spacing: 10
@@ -60,7 +61,10 @@ ScrollView {
                 }
                 Label {
                     objectName: "aboutVersion"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     text: "版本 " + pane.info.version + "   ·   " + pane.info.platform
+                    wrapMode: Text.Wrap
                     font.pixelSize: Theme.bodySize
                     color: Theme.ink
                 }
@@ -70,7 +74,6 @@ ScrollView {
                     font.pixelSize: Theme.metaSize
                 }
             }
-            Item { Layout.fillWidth: true }
             ColumnLayout {
                 spacing: 8
                 Label {
