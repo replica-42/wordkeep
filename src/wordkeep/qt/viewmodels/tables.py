@@ -7,11 +7,11 @@ from typing import Any
 
 from wordkeep.application import TermCount, WorkbenchAPI
 from wordkeep.application.sources import excerpt, term_documents
-from wordkeep.domain.sources import Article, Record
+from wordkeep.domain.sources import Document
 from wordkeep.domain.wordlists import Membership
 from wordkeep.engines.analysis import Term
 
-type Documents = tuple[Record, ...] | tuple[Article, ...]
+type Documents = tuple[Document, ...]
 
 
 def highlight(text: str, word: str) -> str:
@@ -36,7 +36,7 @@ def example_html(term: Term, posts: Documents) -> str:
     for entry in islice(term_documents(posts, term), 3):
         body = entry.post.text
         text = excerpt(body, body.find(term.text))
-        label = entry.title if isinstance(entry, Article) else str(entry.day)
+        label = entry.label
         stamp = f'<span style="color:#68716e;font-size:12px">{escape(label)}</span>'
         excerpts.append(
             '<p style="margin-top:0;margin-bottom:9px;line-height:132%">'
@@ -96,7 +96,7 @@ class DetailModels:
 
     def __init__(self, api: WorkbenchAPI) -> None:
         """为当前工作台设置默认排序和空查询。"""
-        self.posts = Page[Record]()
+        self.posts = Page[Document]()
         self.terms = Page[TermCount]()
 
         self.api = api
@@ -131,7 +131,7 @@ class DetailModels:
             self.selected = self.terms.rows[0].word if self.terms.rows else ""
 
     @staticmethod
-    def post_page(posts: Page[Record], word: str = "") -> dict[str, Any]:
+    def post_page(posts: Page[Document], word: str = "") -> dict[str, Any]:
         """准备记录页，指定关键词时高亮所有命中。"""
         start = posts.index * PAGE_SIZE
         count = len(posts.rows)
@@ -142,8 +142,8 @@ class DetailModels:
             count=count,
             rows=[
                 dict(
-                    day=str(p.day),
-                    timestamp=p.created_at,
+                    day=str(p.require_time().day),
+                    timestamp=p.require_time().display,
                     text=p.post.text,
                     marked=highlight(p.post.text, word)
                     if word
@@ -190,7 +190,7 @@ class DetailModels:
         term = self.current
         if term is None:
             return dict(word="", counts="", docs=0, examples="")
-        article = bool(self.term_sources and isinstance(self.term_sources[0], Article))
+        article = bool(self.api.workspace.articles)
         counts = f"{term.occurrences:,} 次"
         if not article or len(self.term_sources) > 1:
             unit = "篇文章" if article else "条记录"

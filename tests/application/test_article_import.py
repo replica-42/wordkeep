@@ -13,7 +13,7 @@ from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
 from wordkeep.application.sources import read_articles
-from wordkeep.domain.sources import ImportKind, merge_articles
+from wordkeep.domain.sources import Document, DocumentOrigin, ImportKind, merge_articles
 from wordkeep.infrastructure.imports import extract
 
 
@@ -218,6 +218,9 @@ print('旧稿')
         self.assertEqual(len(batch.selected), 2001)
         items = merge_articles((), batch.pick(batch.selected))
         longest = max(items, key=lambda item: len(item.post.text))
+        self.assertIsInstance(longest, Document)
+        self.assertIsNone(longest.timestamp)
+        self.assertEqual(longest.origin, DocumentOrigin(archive.resolve(), "长文.txt"))
         self.assertEqual(len(longest.post.text), 8_000_001)
         extra = self.root / "补充.txt"
         extra.write_text("补充", encoding="utf-8")

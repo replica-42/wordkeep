@@ -11,11 +11,14 @@ annual=True 时取回顾年份的全部记录。分批和并发由分词运行�
 >>> from datetime import date
 >>> from pathlib import Path
 >>> from wordkeep.application.tasks import Reason, TaskRunner
->>> from wordkeep.domain.sources import Record
+>>> from wordkeep.domain.sources import Document, DocumentOrigin, DocumentTime
 >>> from wordkeep.domain.workspace import Workspace
 >>> from wordkeep.engines.analysis import Post
 >>> work, jobs = Workspace(), TaskRunner()
->>> record = Record(Post("1", "夜读"), "2025-03-01", date(2025, 3, 1))
+>>> origin = DocumentOrigin(Path("记录.jsonl"), line=1)
+>>> record = Document(
+...     Post("1", "夜读"), origin, timestamp=DocumentTime(date(2025, 3, 1))
+... )
 >>> work.load_records(Path("记录.jsonl"), (record,))
 >>> previous = work.timeline
 >>> result = change_period(work, jobs, lambda: work.set_period("month", "4"))

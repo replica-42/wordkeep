@@ -179,7 +179,7 @@ class Workbench(Reading):
         if w.records_path:
             return str(w.records_path)
         if len(w.articles) == 1:
-            return str(w.articles[0].source[0])
+            return str(w.articles[0].origin.path)
         return ""
 
     @Property(dict, notify=changed)

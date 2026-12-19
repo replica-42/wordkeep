@@ -1,12 +1,43 @@
 """验证按本地时间统计、图表筛选与摘句来源。"""
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, time
 
 import pytest
 
-from wordkeep.domain.sources import AnalysisRange, AnnualSummary
+from wordkeep.domain.sources import AnalysisRange, AnnualSummary, DocumentTime
 from wordkeep.engines.analysis import Post, Term
+
+
+def test_date_precision_is_independent_of_document_origin(make_article):
+    """同一文件来源类型可以表示无日期、仅日期或明确的午夜时刻。"""
+    day = date(2026, 3, 1)
+    undated = make_article("随笔")
+    dated = replace(make_article("旅行", "旅行.md"), timestamp=DocumentTime(day))
+    midnight = replace(
+        make_article("夜读", "夜读.txt"), timestamp=DocumentTime(day, time(0))
+    )
+    entries = (undated, dated, midnight)
+    period = AnalysisRange(day, day)
+    assert [doc for doc in entries if period.includes(doc)] == [dated, midnight]
+    hour = replace(period, hour=0)
+    assert [doc for doc in entries if hour.includes(doc)] == [midnight]
+    annual = AnnualSummary.for_year(day.year, entries)
+    assert annual.records == (dated, midnight)
+    assert annual.months[2] == 2 and annual.hours[0] == sum(annual.hours) == 1
+    assert annual.excerpts()[0].select() == ("旅行", day)
+
+
+def test_invalid_replacement_preserves_source(work, records, make_article, tmp_path):
+    """原文共用模型后，现有两个导入入口仍各自校验来源与日期。"""
+    article = make_article("随笔")
+    work.replace_articles((article,))
+    before = work.revision
+    with pytest.raises(ValueError, match="缺少日期"):
+        work.load_records(tmp_path / "记录.jsonl", (article,))
+    with pytest.raises(ValueError, match="逐行记录"):
+        work.append_articles((records[0],))
+    assert work.revision == before and work.articles == (article,)
 
 
 def test_leap_year_counts_hours_and_heatmap(records):

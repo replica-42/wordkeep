@@ -9,12 +9,14 @@ from typing import Literal
 from uuid import uuid4
 
 from wordkeep.domain.sources import (
-    Article,
     ArticleIndex,
     Batch,
     Candidate,
+    Document,
+    DocumentOrigin,
+    DocumentTime,
     ImportKind,
-    Record,
+    external_id,
     normalize,
     ordered_records,
     record_id,
@@ -44,15 +46,21 @@ def import_kind(paths: Sequence[Path]) -> Literal["records", "articles"]:
     return "articles"
 
 
-def read_records(path: Path) -> tuple[Record, ...]:
+def read_records(path: Path) -> tuple[Document, ...]:
     """按原文件行号确定唯一标识，再按本地时间稳定倒序排列。"""
     records = []
+    source = path.resolve()
     used: set[str] = set()
     for row in iter_records(path):
-        key = record_id(row.identifier, row.line, used)
+        identifier = external_id(row.identifier)
+        key = record_id(identifier, row.line, used)
         used.add(key)
         records.append(
-            Record(Post(key, row.text), row.created_at, row.day, row.local_time)
+            Document(
+                Post(key, row.text),
+                DocumentOrigin(source, line=row.line, external_id=identifier),
+                timestamp=DocumentTime(row.day, row.local_time, row.created_at),
+            )
         )
     if not records:
         raise ValueError("文件中没有记录。")
@@ -61,7 +69,7 @@ def read_records(path: Path) -> tuple[Record, ...]:
 
 def read_articles(
     paths: Sequence[Path],
-    current: tuple[Article, ...],
+    current: tuple[Document, ...],
     cancel: Event,
     progress: Callable[[int, int], None],
 ) -> Batch:
@@ -77,7 +85,7 @@ def read_articles(
                 progress(i, len(files))
                 if cancel.is_set():
                     raise CancelledError
-            source = entry.source
+            source = DocumentOrigin(*entry.source)
             if source in index:
                 rows.append(Candidate.existing(entry.name, entry.location))
                 continue
@@ -90,8 +98,11 @@ def read_articles(
                     )
                 )
             else:
-                article = Article(
-                    Post(uuid4().hex, body), entry.name, entry.location, source
+                article = Document(
+                    Post(uuid4().hex, body),
+                    source,
+                    title=entry.name,
+                    location=entry.location,
                 )
                 rows.append(index.classify(article))
             if reader.bytes_read > MAX_BATCH:

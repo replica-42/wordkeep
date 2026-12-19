@@ -6,7 +6,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from wordkeep.application import Status, WorkbenchAPI
 from wordkeep.application.sources import term_documents
-from wordkeep.domain.sources import Record
+from wordkeep.domain.sources import Document
 from wordkeep.domain.wordlists import Membership
 from wordkeep.engines.analysis import Term
 from wordkeep.qt.adapters import calendar, keyword_layout, narrative
@@ -32,7 +32,7 @@ class Reading(QObject):
         self.details = DetailModels(api)
         self.reading: Term | None = None
         self.keyword: Term | None = None
-        self.matches = Page[Record]()
+        self.matches = Page[Document]()
         self._calendar: dict[str, Any] = {}
         self._layout = keyword_layout(())
 
@@ -182,7 +182,7 @@ class Reading(QObject):
             else:
                 self._articles.read_term(term)
 
-    def _read_posts(self, term: Term, posts: tuple[Record, ...]) -> None:
+    def _read_posts(self, term: Term, posts: tuple[Document, ...]) -> None:
         """按命中标识过滤记录，保留原文顺序并刷新阅读视图。"""
         self.reading = term
         self.matches.replace(tuple(term_documents(posts, term)))

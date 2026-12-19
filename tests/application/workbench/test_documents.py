@@ -1,10 +1,25 @@
 """验证原文范围、词频命中关系及分段阅读与工作台的一致性。"""
 
+from dataclasses import replace
+from datetime import date, time
 from unittest.mock import Mock
 
 import pytest
 
+from wordkeep.application.sources import DocumentScope
+from wordkeep.domain.sources import DocumentTime
 from wordkeep.engines.analysis import AnalysisResult, Term
+
+
+def test_document_query_retains_title_and_time_together(make_article):
+    """文件带有日期时仍按文件标识读取，检索结果能同时携带标题和时间。"""
+    source = make_article("雨后散步", "日记.md")
+    stamp = DocumentTime(date(2026, 3, 1), time(0))
+    docs = DocumentScope((replace(source, timestamp=stamp),), (), "record:")
+    (hit,) = docs.search().documents
+    assert hit.document_id == source.post.id
+    assert (hit.title, hit.date, hit.time) == ("日记.md", "2026-03-01", "00:00:00")
+    assert docs.read(hit.document_id).text == source.post.text
 
 
 def test_record_query_uses_scope_order_and_analysis_ids(loaded, runner, control):

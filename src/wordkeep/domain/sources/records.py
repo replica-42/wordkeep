@@ -1,19 +1,15 @@
-"""带时间记录的原始时间、唯一标识和本地日期。"""
+"""为逐行导入的原文分配标识，按当地时间稳定排序。"""
 
-from dataclasses import dataclass
 from datetime import date, time
 
-from wordkeep.engines.analysis import Post
+from wordkeep.domain.sources.document import Document
 
 
-@dataclass(frozen=True, slots=True)
-class Record:
-    """保留作者写下的时间。只有日期时，local_time 为空，区别于午夜。"""
-
-    post: Post
-    created_at: str
-    day: date
-    local_time: time | None = None
+def external_id(value: object) -> str | None:
+    """将可用的外部标识统一为字符串，保留重复值供定位来源。"""
+    if type(value) is int or isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return value if isinstance(value, str) and value.strip() else None
 
 
 def record_id(value: object, line: int, used: set[str]) -> str:
@@ -24,18 +20,21 @@ def record_id(value: object, line: int, used: set[str]) -> str:
     >>> record_id(5, 2, {"5", "line:2"})
     '_line:2'
     """
-    if type(value) is int or isinstance(value, float) and value.is_integer():
-        value = str(int(value))
-    if isinstance(value, str) and value.strip() and value not in used:
-        return value
+    identifier = external_id(value)
+    if identifier is not None and identifier not in used:
+        return identifier
     key = f"line:{line}"
     while key in used:
         key = "_" + key
     return key
 
 
-def ordered_records(records: tuple[Record, ...]) -> tuple[Record, ...]:
-    """按记录的本地日期和时钟倒序排列，时间相同的行保留输入顺序。"""
-    return tuple(
-        sorted(records, key=lambda r: (r.day, r.local_time or time.min), reverse=True)
-    )
+def ordered_records(records: tuple[Document, ...]) -> tuple[Document, ...]:
+    """按当地日期和时刻倒序排列，时间相同的行保留输入顺序。"""
+
+    def local_key(document: Document) -> tuple[date, time]:
+        """只有日期的原文按当天零点排序，统计时仍保留原始精度。"""
+        stamp = document.require_time()
+        return stamp.day, stamp.clock or time.min
+
+    return tuple(sorted(records, key=local_key, reverse=True))

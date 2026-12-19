@@ -279,7 +279,7 @@ def snapshot(
     filename = work.records_path.name if work.records_path else ""
     if articles:
         filename = (
-            articles[0].title if len(articles) == 1 else f"{len(articles):,} 篇文章"
+            articles[0].label if len(articles) == 1 else f"{len(articles):,} 篇文章"
         )
     settings, mask = work.layout.settings, work.layout.mask
     confirmation = jobs.current.reason if jobs.current else None

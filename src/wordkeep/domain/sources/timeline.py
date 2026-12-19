@@ -7,7 +7,8 @@ from functools import cached_property
 from typing import Literal
 
 from wordkeep.domain.sources.annual import AnnualSummary
-from wordkeep.domain.sources.records import Record, ordered_records
+from wordkeep.domain.sources.document import Document
+from wordkeep.domain.sources.records import ordered_records
 
 
 class EmptyPeriodError(ValueError):
@@ -36,23 +37,31 @@ class AnalysisRange:
         """返回指定年份的全年范围，可限制到每天的同一小时。"""
         return cls(date(year, 1, 1), date(year, 12, 31), hour)
 
-    def includes(self, record: Record) -> bool:
+    def includes(self, record: Document) -> bool:
         """判断记录是否落在所选日期和时段内，首尾两天都计入范围。
 
         只有日期的记录参与按天筛选。按小时筛选时，午夜需要明确的时钟。
 
         >>> from datetime import time
+        >>> from pathlib import Path
+        >>> from wordkeep.domain.sources import DocumentOrigin, DocumentTime
         >>> from wordkeep.engines.analysis import Post
         >>> post, day = Post("1", "夜读"), date(2025, 1, 1)
         >>> midnight = AnalysisRange.year(2025, hour=0)
-        >>> midnight.includes(Record(post, "2025-01-01", day))
+        >>> origin = DocumentOrigin(Path("札记.txt"))
+        >>> midnight.includes(Document(post, origin))
         False
-        >>> midnight.includes(Record(post, "2025-01-01T00:00", day, time(0)))
+        >>> midnight.includes(Document(post, origin, timestamp=DocumentTime(day)))
+        False
+        >>> clock = DocumentTime(day, time(0))
+        >>> midnight.includes(Document(post, origin, timestamp=clock))
         True
         """
-        return self.start <= record.day <= self.end and (
-            self.hour is None
-            or (record.local_time is not None and record.local_time.hour == self.hour)
+        stamp = record.timestamp
+        if stamp is None or not self.start <= stamp.day <= self.end:
+            return False
+        return self.hour is None or (
+            stamp.clock is not None and stamp.clock.hour == self.hour
         )
 
 
@@ -91,31 +100,33 @@ def select_period(year: int, kind: str, key: str) -> Selection:
 class Timeline:
     """按时间倒序的整份记录。分析范围与正在浏览的年度可以独立变化。"""
 
-    records: tuple[Record, ...]
+    records: tuple[Document, ...]
     period: AnalysisRange
     review: AnnualSummary
     selection: Selection | None = None
 
     @classmethod
-    def start(cls, records: tuple[Record, ...]) -> Timeline:
+    def start(cls, records: tuple[Document, ...]) -> Timeline:
         """每次导入都展示全部记录，默认回顾记录中最新的年份。"""
         if not records or len({r.post.id for r in records}) != len(records):
             raise ValueError("记录不能为空或包含重复标识")
         records = ordered_records(records)
         return cls(
             records,
-            AnalysisRange(records[-1].day, records[0].day),
-            AnnualSummary.for_year(records[0].day.year, records),
+            AnalysisRange(
+                records[-1].require_time().day, records[0].require_time().day
+            ),
+            AnnualSummary.for_year(records[0].require_time().day.year, records),
         )
 
     @cached_property
     def years(self) -> tuple[int, ...]:
         """按由近到远的顺序列出有记录的年份。"""
-        return tuple(dict.fromkeys(r.day.year for r in self.records))
+        return tuple(dict.fromkeys(r.require_time().day.year for r in self.records))
 
     # 每次进度通知都可能读取范围篇数。同一条不可变时间线只筛选一次。
     @cached_property
-    def visible(self) -> tuple[Record, ...]:
+    def visible(self) -> tuple[Document, ...]:
         """返回分析范围内的记录，顺序与原文列表一致。"""
         return tuple(r for r in self.records if self.period.includes(r))
 
@@ -126,7 +137,9 @@ class Timeline:
         period = (
             AnalysisRange.year(year)
             if year is not None
-            else AnalysisRange(self.records[-1].day, self.records[0].day)
+            else AnalysisRange(
+                self.records[-1].require_time().day, self.records[0].require_time().day
+            )
         )
         return replace(self, period=period, selection=None)
 

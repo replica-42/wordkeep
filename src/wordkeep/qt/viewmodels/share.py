@@ -55,9 +55,9 @@ class ShareCard(QObject):
         return [
             dict(
                 text=x.record.post.text,
-                day=str(x.record.day),
+                day=str(x.record.require_time().day),
                 quote=x.suggestion,
-                label=f"{x.record.day}　{x.suggestion[:30]}",
+                label=f"{x.record.require_time().day}　{x.suggestion[:30]}",
             )
             for x in self.share_choices
         ]

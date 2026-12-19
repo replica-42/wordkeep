@@ -5,6 +5,7 @@ import json
 import pytest
 
 from wordkeep.application.sources import import_kind, read_records
+from wordkeep.domain.sources import Document, DocumentOrigin
 
 
 def test_time_body_and_unique_fallback_ids(tmp_path):
@@ -29,7 +30,15 @@ def test_time_body_and_unique_fallback_ids(tmp_path):
     assert all(r.post.text == "朋友散步" for r in records)
     assert records[1].post.id == "_line:2"
     assert records[7].post.id == str(2**64)
-    assert records[-1].local_time is None
+    assert records[-1].require_time().clock is None
+    assert all(isinstance(r, Document) for r in records)
+    assert records[0].origin == DocumentOrigin(
+        path.resolve(), line=1, external_id="line:2"
+    )
+    assert records[3].origin == DocumentOrigin(
+        path.resolve(), line=4, external_id="line:2"
+    )
+    assert records[6].origin.external_id is None
 
 
 @pytest.mark.parametrize(
@@ -73,11 +82,15 @@ def test_local_clock_and_equal_times(tmp_path):
         encoding="utf-8",
     )
     records = read_records(path)
-    assert [r.created_at for r in records] == [
+    assert [r.require_time().display for r in records] == [
         times[i] for i in (3, 1, 4, 2, 0, 6, 5, 7)
     ]
-    assert str(records[0].day) == "2026-03-11"
-    assert [r.post.id for r in records if r.local_time and r.local_time.hour == 0] == [
+    assert str(records[0].require_time().day) == "2026-03-11"
+    assert [
+        r.post.id
+        for r in records
+        if r.timestamp and r.timestamp.clock and r.timestamp.clock.hour == 0
+    ] == [
         "3",
         "7",
     ]

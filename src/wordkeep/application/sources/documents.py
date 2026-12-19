@@ -4,13 +4,11 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from wordkeep.domain.sources import Article, Record
+from wordkeep.domain.sources import Document
 from wordkeep.engines.analysis import Term
 
-type Document = Article | Record
 
-
-def term_documents[T: Document](entries: Sequence[T], term: Term) -> Iterator[T]:
+def term_documents(entries: Sequence[Document], term: Term) -> Iterator[Document]:
     """按原文顺序逐篇返回分词命中的文档，同篇多次出现只返回一次。"""
     return (entry for entry in entries if entry.post.id in term.post_ids)
 
@@ -27,7 +25,7 @@ def excerpt(text: str, position: int, *, before: int = 32, size: int = 96) -> st
 
 @dataclass(frozen=True, slots=True)
 class DocumentInfo:
-    """文章提供标题，带日期记录提供本地日期和可选时间。长度按字符计算。"""
+    """标题、日期与时刻按原文已有信息提供，长度按字符计算。"""
 
     document_id: str
     title: str | None
@@ -66,13 +64,13 @@ class DocumentText(DocumentInfo):
 class DocumentScope:
     """一次查询使用的不可变原文和词频引用，可交给后台线程搜索。"""
 
-    entries: tuple[Record, ...] | tuple[Article, ...]
+    entries: tuple[Document, ...]
     terms: tuple[Term, ...]
     record_prefix: str
 
     def _id(self, entry: Document) -> str:
         """文章沿用导入时的唯一标识，记录的行号和外部标识限定在本次导入内。"""
-        if isinstance(entry, Article):
+        if entry.origin.line is None:
             return entry.post.id
         return self.record_prefix + entry.post.id
 
@@ -80,11 +78,14 @@ class DocumentScope:
         self, entry: Document
     ) -> tuple[str, str | None, str | None, str | None, int]:
         """提取搜索和阅读共用的展示字段，保留正文中的换行。"""
-        length = len(entry.post.text)
-        if isinstance(entry, Article):
-            return self._id(entry), entry.title, None, None, length
-        clock = entry.local_time.isoformat() if entry.local_time else None
-        return self._id(entry), None, entry.day.isoformat(), clock, length
+        stamp = entry.timestamp
+        return (
+            self._id(entry),
+            entry.title,
+            stamp.day.isoformat() if stamp else None,
+            stamp.clock.isoformat() if stamp and stamp.clock is not None else None,
+            len(entry.post.text),
+        )
 
     def _matches(self, query: str, term: str | None) -> Iterator[tuple[Document, int]]:
         """正文搜索按字面匹配，精确词语查询只使用分词结果里的文档标识。"""

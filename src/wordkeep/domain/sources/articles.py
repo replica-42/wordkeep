@@ -3,23 +3,9 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
 from types import MappingProxyType
 
-from wordkeep.engines.analysis import Post
-
-# 普通文件的成员名为空，ZIP 内同名但目录不同的文章各有独立来源。
-type FileSource = tuple[Path, str]
-
-
-@dataclass(frozen=True, slots=True)
-class Article:
-    """保存导入时的正文、文件名、展示路径和文件来源。分词只使用 post。"""
-
-    post: Post
-    title: str
-    location: str
-    source: FileSource
+from wordkeep.domain.sources.document import Document, DocumentOrigin
 
 
 def normalize(text: str) -> str:
@@ -37,11 +23,13 @@ def normalize(text: str) -> str:
 
 
 def merge_articles(
-    current: tuple[Article, ...], additions: Iterable[Article]
-) -> tuple[Article, ...]:
+    current: tuple[Document, ...], additions: Iterable[Document]
+) -> tuple[Document, ...]:
     """按原顺序追加文件，整批校验原文标识、文件来源和正文。"""
     result = (*current, *additions)
-    if len({a.source for a in result}) != len(result):
+    if any(a.origin.line is not None for a in result):
+        raise ValueError("逐行记录请通过记录文件导入。")
+    if len({a.origin for a in result}) != len(result):
         raise ValueError("文件已导入，请先移除再添加。")
     if len({a.post.id for a in result}) != len(result):
         raise ValueError("文章标识重复。")
@@ -65,7 +53,7 @@ class Candidate:
 
     title: str
     location: str
-    article: Article | None
+    article: Document | None
     kind: ImportKind
     detail: str = ""
 
@@ -93,7 +81,7 @@ class Batch:
             i for i, row in enumerate(self.rows) if row.article is not None
         )
 
-    def pick(self, selected: Iterable[int]) -> tuple[Article, ...]:
+    def pick(self, selected: Iterable[int]) -> tuple[Document, ...]:
         """按扫描顺序取出本次选中的可用文章，工作区负责校验合计容量。"""
         indices = set(selected)
         return tuple(
@@ -106,28 +94,28 @@ class Batch:
 class ArticleIndex:
     """在一次扫描内区分已有来源和不同来源的重复正文。"""
 
-    def __init__(self, current: tuple[Article, ...]) -> None:
+    def __init__(self, current: tuple[Document, ...]) -> None:
         """追加时索引现有文章，替换时从空集合开始。"""
-        self._sources = {a.source for a in current}
-        self._titles = {a.post.text: a.title for a in current}
+        self._sources = {a.origin for a in current}
+        self._titles = {a.post.text: a.label for a in current}
 
-    def __contains__(self, source: FileSource) -> bool:
+    def __contains__(self, source: DocumentOrigin) -> bool:
         """读取文件前检查路径和 ZIP 成员名，跳过已导入的来源。"""
         return source in self._sources
 
-    def classify(self, article: Article) -> Candidate:
+    def classify(self, article: Document) -> Candidate:
         """记录本次扫描的文件，标明正文相同的另一份文件名。"""
-        if article.source in self:
-            return Candidate.existing(article.title, article.location)
-        self._sources.add(article.source)
+        if article.origin in self:
+            return Candidate.existing(article.label, article.location)
+        self._sources.add(article.origin)
         match = self._titles.get(article.post.text)
         if match is not None:
             return Candidate(
-                article.title,
+                article.label,
                 article.location,
                 None,
                 ImportKind.DUPLICATE,
                 f"正文与「{match}」相同",
             )
-        self._titles[article.post.text] = article.title
-        return Candidate(article.title, article.location, article, ImportKind.NEW)
+        self._titles[article.post.text] = article.label
+        return Candidate(article.label, article.location, article, ImportKind.NEW)

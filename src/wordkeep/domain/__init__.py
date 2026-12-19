@@ -7,7 +7,7 @@
 
 原文与时段
     workspace.Workspace 是每个工作台唯一的可写业务状态。load_records 接收
-    来源路径和有序的 Record，支持日期筛选、年度统计和原文摘句。普通文章
+    来源路径和带日期的 Document，支持日期筛选、年度统计和原文摘句。普通文件
     使用 replace_articles 或 append_articles，按文件来源和正文判断重复。
 
 分析与缓存
@@ -29,12 +29,13 @@
     >>> from wordkeep.domain.workspace import Workspace
     >>> from wordkeep.domain.analysis import AnalysisInputs
     >>> from pathlib import Path
-    >>> from wordkeep.domain.sources import Article
+    >>> from wordkeep.domain.sources import Document, DocumentOrigin
     >>> from wordkeep.engines.analysis import AnalysisResult, Post
     >>> work = Workspace()
     >>> work.configure(AnalysisInputs())
     >>> post = Post("1", "今天读书。")
-    >>> work.append_articles((Article(post, "随笔.txt", "", (Path("随笔.txt"), "")),))
+    >>> note = Document(post, DocumentOrigin(Path("随笔.txt")), title="随笔.txt")
+    >>> work.append_articles((note,))
     >>> request = work.request()
     >>> work.lookup(request) is None
     True

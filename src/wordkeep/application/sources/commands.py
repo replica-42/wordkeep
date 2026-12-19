@@ -9,7 +9,7 @@ from wordkeep.application.sources.imports import (
     read_records,
 )
 from wordkeep.application.tasks import Operation, Reason, TaskRunner
-from wordkeep.domain.sources import Batch, Record
+from wordkeep.domain.sources import Batch, Document
 from wordkeep.domain.workspace import Workspace
 
 
@@ -35,7 +35,7 @@ class SourceCommands:
         first = paths[0]
         if kind == "records":
 
-            def install(records: tuple[Record, ...]) -> Reason | None:
+            def install(records: tuple[Document, ...]) -> Reason | None:
                 """当前已有文章时先请求替换确认，确认后再载入记录。"""
                 return self.confirmation.prepare_replacement(
                     lambda: w.load_records(first, records),

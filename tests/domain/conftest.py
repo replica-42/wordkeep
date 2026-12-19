@@ -1,11 +1,12 @@
 """工作区测试共用的空白环境和跨年记录。"""
 
 from datetime import date, time
+from pathlib import Path
 
 import pytest
 
 from wordkeep.domain.analysis import AnalysisInputs
-from wordkeep.domain.sources import Record
+from wordkeep.domain.sources import Document, DocumentOrigin, DocumentTime
 from wordkeep.domain.workspace import Workspace
 from wordkeep.engines.analysis import AnalysisResult, Post, Term
 
@@ -19,21 +20,15 @@ def work():
 
 @pytest.fixture
 def records():
+    def note(line, key, text, day, clock=None):
+        origin = DocumentOrigin(Path("记录.jsonl"), line=line)
+        return Document(Post(key, text), origin, timestamp=DocumentTime(day, clock))
+
     return (
-        Record(Post("a", "去书店看书。"), "2024-02-29", date(2024, 2, 29)),
-        Record(
-            Post("b", "散步。"),
-            "2024-02-29T00:15:00+08:00",
-            date(2024, 2, 29),
-            time(0, 15),
-        ),
-        Record(
-            Post("c", "散步。去书店。"),
-            "2024-03-01T23:30",
-            date(2024, 3, 1),
-            time(23, 30),
-        ),
-        Record(Post("d", "看书。"), "2023-10-01", date(2023, 10, 1)),
+        note(1, "a", "去书店看书。", date(2024, 2, 29)),
+        note(2, "b", "散步。", date(2024, 2, 29), time(0, 15)),
+        note(3, "c", "散步。去书店。", date(2024, 3, 1), time(23, 30)),
+        note(4, "d", "看书。", date(2023, 10, 1)),
     )
 
 

@@ -6,7 +6,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from wordkeep.application import ImportReview, Reason, WorkbenchAPI
 from wordkeep.application.sources import excerpt, term_documents
-from wordkeep.domain.sources import Article, Batch
+from wordkeep.domain.sources import Batch, Document
 from wordkeep.engines.analysis import Term
 from wordkeep.qt.viewmodels.tables import Page, highlight
 
@@ -26,16 +26,16 @@ class Articles(QObject):
         self.api = api
         self.review: ImportReview | None = None
         self.selected: set[int] = set()
-        self.listing = Page[Article]()
-        self.matches = Page[Article]()
+        self.listing = Page[Document]()
+        self.matches = Page[Document]()
         self.term: Term | None = None
-        self.opened: Article | None = None
+        self.opened: Document | None = None
         self.query = ""
         self.prompt: dict[str, Any] = {}
         self._confirmation: Reason | None = None
 
     @property
-    def items(self) -> tuple[Article, ...]:
+    def items(self) -> tuple[Document, ...]:
         """返回工作区中按导入顺序排列的文章。"""
         return self.api.workspace.articles
 
@@ -188,7 +188,7 @@ class Articles(QObject):
         query = self.query.strip().casefold()
         self.listing.replace(
             tuple(
-                a for a in self.items if query in f"{a.title} {a.location}".casefold()
+                a for a in self.items if query in f"{a.label} {a.location}".casefold()
             )
         )
         self.pageChanged.emit()
@@ -219,7 +219,7 @@ class Articles(QObject):
             rows.append(
                 dict(
                     key=item.post.id,
-                    title=item.title,
+                    title=item.label,
                     location=item.location,
                     excerpt=highlight(snippet, self.term.text) if self.term else "",
                 )
@@ -231,7 +231,7 @@ class Articles(QObject):
             label=f"共 {len(page.rows):,} 篇",
         )
 
-    def _document(self) -> Article | None:
+    def _document(self) -> Document | None:
         """优先返回正在阅读的文章，只有一篇时自动选中它。"""
         return self.opened or (self.items[0] if len(self.items) == 1 else None)
 
@@ -242,7 +242,7 @@ class Articles(QObject):
         word = self.term.text if self.term else ""
         text = item.post.text if item else ""
         return dict(
-            title=item.title if item else "",
+            title=item.label if item else "",
             location=item.location if item else "",
             key=item.post.id if item else "",
             text=highlight(text, word) if word else "",

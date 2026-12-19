@@ -1,6 +1,12 @@
-"""维护普通文章与带日期记录的身份、选择范围和年度统计。
+"""统一保存原文、来源和可选时间，维护文件清单、选择范围和年度统计。
 
-文章
+原文
+    Document(post, origin, title=None, timestamp=None, location="") 持有正文、
+    来源、可选标题、可选时间和展示路径。DocumentOrigin 保存实际路径、ZIP 成员名
+    或行号、外部标识。DocumentTime(day, clock=None, raw="") 保留日期精度与原文时间。
+    无日期时 timestamp 为 None，只有日期时 clock 为 None。
+
+普通文件
     normalize 统一换行并检查空白和二进制内容。
     ArticleIndex.classify 返回 Candidate，用 ImportKind 区分新增、已有来源和
     重复正文。读取失败的行标记为 ERROR。Batch.selected 给出可选行号，从 0
@@ -8,8 +14,8 @@
 
     >>> from pathlib import Path
     >>> from wordkeep.engines.analysis import Post
-    >>> note = Article(Post("1", "雨后散步"), "随笔.txt", "", (Path("随笔.txt"), ""))
-    >>> other = Article(Post("2", "雨后散步"), "摘抄.txt", "", (Path("摘抄.txt"), ""))
+    >>> note = Document(Post("1", "雨后散步"), DocumentOrigin(Path("随笔.txt")))
+    >>> other = Document(Post("2", "雨后散步"), DocumentOrigin(Path("摘抄.txt")))
     >>> index = ArticleIndex((note,))
     >>> index.classify(note).kind is ImportKind.EXISTING
     True
@@ -17,7 +23,7 @@
     True
 
 记录
-    record_id 生成唯一标识，ordered_records 按原文时间倒序排列 Record。
+    external_id 规范化外部标识，record_id 分配唯一标识，ordered_records 按当地时间排序。
     Timeline.start(records) 默认展示全部原文，回顾最新年份。visible 给出当前
     AnalysisRange 内的记录。select_period(year, kind, key) 将图表选择转为
     Selection。Timeline.select(kind, key, year=...) 生成同时更新回顾年份和时段的
@@ -28,7 +34,6 @@
 
 from wordkeep.domain.sources.annual import AnnualSummary, CalendarDay, Excerpt
 from wordkeep.domain.sources.articles import (
-    Article,
     ArticleIndex,
     Batch,
     Candidate,
@@ -36,7 +41,8 @@ from wordkeep.domain.sources.articles import (
     merge_articles,
     normalize,
 )
-from wordkeep.domain.sources.records import Record, ordered_records, record_id
+from wordkeep.domain.sources.document import Document, DocumentOrigin, DocumentTime
+from wordkeep.domain.sources.records import external_id, ordered_records, record_id
 from wordkeep.domain.sources.timeline import (
     AnalysisRange,
     EmptyPeriodError,
@@ -48,17 +54,19 @@ from wordkeep.domain.sources.timeline import (
 __all__ = [
     "AnalysisRange",
     "AnnualSummary",
-    "Article",
     "ArticleIndex",
     "Batch",
     "CalendarDay",
     "Candidate",
+    "Document",
+    "DocumentOrigin",
+    "DocumentTime",
     "EmptyPeriodError",
     "Excerpt",
     "ImportKind",
-    "Record",
     "Selection",
     "Timeline",
+    "external_id",
     "merge_articles",
     "normalize",
     "ordered_records",

@@ -107,8 +107,8 @@ def scope_state(timeline: Timeline | None, draft: DateDraft | None) -> dict[str,
         scopeCount=f"{count:,}",
         fullFile=bool(posts)
         and not selection
-        and start == str(posts[-1].day)
-        and end == str(posts[0].day),
+        and start == str(posts[-1].require_time().day)
+        and end == str(posts[0].require_time().day),
         scopeLabel=scope,
         start=start,
         end=end,

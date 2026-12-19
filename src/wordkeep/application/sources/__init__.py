@@ -1,8 +1,9 @@
 """导入带日期的记录和普通文章，处理追加、替换和移除。
 
 import_kind(paths) 区分单份记录和普通文章。read_records(path) 按行号补齐
-标识，返回时间倒序的 Record 元组。read_articles(paths, current, cancel,
+标识，返回时间倒序的 Document 元组。read_articles(paths, current, cancel,
 progress) 对照已有文章返回 Batch，按当前文件序号和总数报告进度。
+两者都使用 Document 存放正文与来源，普通文件导入时 timestamp 为空。
 SourceCommands.load 返回 Operation。需要选择文章时由 ImportReview 提供
 清单和追加方式，确认后按原任务号及来源版本提交。
 追加时跳过已在列表中的文件。正文相同的文章只保留第一篇，清单标明跳过原因。

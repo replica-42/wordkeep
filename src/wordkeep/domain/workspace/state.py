@@ -16,8 +16,7 @@ from wordkeep.domain.cloud import Layout, TextMaskSettings
 from wordkeep.domain.sources import (
     AnalysisRange,
     AnnualSummary,
-    Article,
-    Record,
+    Document,
     Timeline,
     merge_articles,
 )
@@ -46,7 +45,7 @@ class Workspace:
         self._cache = AnalysisCache()
         self._timeline: Timeline | None = None
         self._records_path: Path | None = None
-        self._articles: tuple[Article, ...] = ()
+        self._articles: tuple[Document, ...] = ()
         self._source_version = 0
         self._inputs: AnalysisInputs | None = None
         self._analysis: AnalysisResult | None = None
@@ -82,7 +81,7 @@ class Workspace:
         return self._records_path
 
     @property
-    def articles(self) -> tuple[Article, ...]:
+    def articles(self) -> tuple[Document, ...]:
         """按导入顺序提供普通文章。"""
         return self._articles
 
@@ -94,20 +93,20 @@ class Workspace:
         self._articles = ()
         self._invalidate_analysis()
 
-    def load_records(self, path: Path, records: tuple[Record, ...]) -> None:
+    def load_records(self, path: Path, records: tuple[Document, ...]) -> None:
         """确认替换后载入带日期记录，重置筛选、年度和结果。"""
         timeline = Timeline.start(records)
         self._reset_source()
         self._records_path = path
         self._timeline = timeline
 
-    def replace_articles(self, articles: tuple[Article, ...]) -> None:
+    def replace_articles(self, articles: tuple[Document, ...]) -> None:
         """接受整批替换。删除最后一篇并确认后用空元组回到首页。"""
         items = merge_articles((), articles)
         self._reset_source()
         self._articles = items
 
-    def append_articles(self, articles: tuple[Article, ...]) -> None:
+    def append_articles(self, articles: tuple[Document, ...]) -> None:
         """追加新文件，保留已有文章的标识、内容和顺序。"""
         if not articles:
             return
@@ -118,7 +117,7 @@ class Workspace:
             return
         self._change_articles(merge_articles(self._articles, articles))
 
-    def _change_articles(self, updated: tuple[Article, ...]) -> None:
+    def _change_articles(self, updated: tuple[Document, ...]) -> None:
         """更新文章集合及其版本，同时使先前的分析失效。"""
         self._articles = updated
         self._source_version += 1
@@ -269,9 +268,19 @@ class Workspace:
         >>> from wordkeep.engines.analysis import Post
         >>> work = Workspace()
         >>> work.configure(AnalysisInputs())
-        >>> march = Record(Post("1", "踏青"), "2025-03-01", date(2025, 3, 1))
-        >>> june = Record(Post("2", "看海"), "2025-06-01", date(2025, 6, 1))
-        >>> work.load_records(Path("记录.jsonl"), (march, june))
+        >>> from wordkeep.domain.sources import DocumentOrigin, DocumentTime
+        >>> path = Path("记录.jsonl")
+        >>> march = Document(
+        ...     Post("1", "踏青"),
+        ...     DocumentOrigin(path, line=1),
+        ...     timestamp=DocumentTime(date(2025, 3, 1)),
+        ... )
+        >>> june = Document(
+        ...     Post("2", "看海"),
+        ...     DocumentOrigin(path, line=2),
+        ...     timestamp=DocumentTime(date(2025, 6, 1)),
+        ... )
+        >>> work.load_records(path, (march, june))
         >>> main, review = work.request(), work.request(annual=True)
         >>> work.set_period("month", "3")
         >>> work.matches(main), work.matches(review)

@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from wordkeep.domain.sources.records import Record
+from wordkeep.domain.sources.document import Document
 from wordkeep.engines.analysis import Term
 
 
@@ -37,35 +37,50 @@ class AnnualSummary:
     """单一回顾年份的原文和分布。月份从一月开始，小时从零点开始。"""
 
     year: int
-    records: tuple[Record, ...]
+    records: tuple[Document, ...]
     months: tuple[int, ...]
     hours: tuple[int, ...]
     days: tuple[CalendarDay, ...]
 
     @classmethod
-    def for_year(cls, year: int, records: tuple[Record, ...]) -> AnnualSummary:
+    def for_year(cls, year: int, records: tuple[Document, ...]) -> AnnualSummary:
         """汇总指定年份，日期和月份包含所有记录，小时只计有时钟的记录。
 
         >>> from datetime import time
+        >>> from pathlib import Path
+        >>> from wordkeep.domain.sources import DocumentOrigin, DocumentTime
         >>> from wordkeep.engines.analysis import Post
         >>> day = date(2024, 2, 29)
-        >>> morning = Record(Post("1", "早读"), "2024-02-29T07:00", day, time(7))
-        >>> note = Record(Post("2", "散步"), "2024-02-29", day)
+        >>> path = Path("日记.jsonl")
+        >>> morning = Document(
+        ...     Post("1", "早读"),
+        ...     DocumentOrigin(path, line=1),
+        ...     timestamp=DocumentTime(day, time(7)),
+        ... )
+        >>> note = Document(
+        ...     Post("2", "散步"),
+        ...     DocumentOrigin(path, line=2),
+        ...     timestamp=DocumentTime(day),
+        ... )
         >>> review = AnnualSummary.for_year(2024, (morning, note))
         >>> len(review.days), review.active_days, review.months[1], sum(review.hours)
         (366, 1, 2, 1)
         """
-        entries = tuple(r for r in records if r.day.year == year)
-        if not entries:
-            raise ValueError("该年没有记录")
+        entries = []
         months = [0] * 12
         hours = [0] * 24
         counts: Counter[date] = Counter()
-        for entry in entries:
-            counts[entry.day] += 1
-            months[entry.day.month - 1] += 1
-            if entry.local_time is not None:
-                hours[entry.local_time.hour] += 1
+        for entry in records:
+            stamp = entry.timestamp
+            if stamp is None or stamp.day.year != year:
+                continue
+            entries.append(entry)
+            counts[stamp.day] += 1
+            months[stamp.day.month - 1] += 1
+            if stamp.clock is not None:
+                hours[stamp.clock.hour] += 1
+        if not entries:
+            raise ValueError("该年没有记录")
         peak = max(counts.values())
         start = date(year, 1, 1)
         days = []
@@ -77,7 +92,7 @@ class AnnualSummary:
             days.append(
                 CalendarDay(day, column, row, count, (4 * count + peak - 1) // peak)
             )
-        return cls(year, entries, tuple(months), tuple(hours), tuple(days))
+        return cls(year, tuple(entries), tuple(months), tuple(hours), tuple(days))
 
     @property
     def active_days(self) -> int:
@@ -125,7 +140,7 @@ def _suggest(text: str, word: str) -> str:
 class Excerpt:
     """分享卡摘句候选，日期始终来自同一条原文。"""
 
-    record: Record
+    record: Document
     suggestion: str
 
     def select(
@@ -135,8 +150,15 @@ class Excerpt:
 
         返回摘句与原文日期，show_date=False 时日期为 None。
 
+        >>> from pathlib import Path
+        >>> from wordkeep.domain.sources import DocumentOrigin, DocumentTime
         >>> from wordkeep.engines.analysis import Post
-        >>> note = Record(Post("1", "雨后散步。"), "2025-03-01", date(2025, 3, 1))
+        >>> origin = DocumentOrigin(Path("日记.jsonl"), line=1)
+        >>> note = Document(
+        ...     Post("1", "雨后散步。"),
+        ...     origin,
+        ...     timestamp=DocumentTime(date(2025, 3, 1)),
+        ... )
         >>> (excerpt,) = AnnualSummary.for_year(2025, (note,)).excerpts()
         >>> excerpt.select("散步", show_date=False)
         ('散步', None)
@@ -148,4 +170,4 @@ class Excerpt:
         text = quote.strip() or self.suggestion
         if text not in self.record.post.text or len(text) > 72:
             raise ValueError("请从原文中选择不超过 72 个字。")
-        return text, self.record.day if show_date else None
+        return text, self.record.require_time().day if show_date else None

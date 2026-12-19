@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from wordkeep.application.tasks import Operation, Reason, Status, TaskRunner
-from wordkeep.domain.sources import Article, Batch
+from wordkeep.domain.sources import Batch, Document
 from wordkeep.domain.workspace import Workspace
 
 
@@ -42,7 +42,7 @@ class ImportConfirmation:
         self._commit = lambda: self._work.replace_articles(())
         return self._jobs.prompt("remove", Reason.CONFIRM_REPLACE)
 
-    def install(self, items: tuple[Article, ...], append: bool) -> None:
+    def install(self, items: tuple[Document, ...], append: bool) -> None:
         """按已确认的导入方式追加或替换文章。"""
         if append:
             self._work.append_articles(items)

@@ -9,11 +9,11 @@ import pytest
 @pytest.fixture
 def make_article(tmp_path):
     """按文件名构造文章快照，文件解析由导入测试单独验证。"""
-    from wordkeep.domain.sources import Article
+    from wordkeep.domain.sources import Document, DocumentOrigin
     from wordkeep.engines.analysis import Post
 
     def create(text, name="随笔.txt"):
-        return Article(Post(name, text), name, "", (tmp_path / name, ""))
+        return Document(Post(name, text), DocumentOrigin(tmp_path / name), title=name)
 
     return create
 
