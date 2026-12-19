@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickItem
 
@@ -28,7 +28,9 @@ def check_window():
     QGuiApplication.exit(0)
 
 def run():
-    QTimer.singleShot(0,check_window)
+    window = next(w for w in QGuiApplication.topLevelWindows() if w.isVisible())
+    window.afterFrameEnd.connect(check_window, Qt.QueuedConnection)
+    window.update()
     return event_loop()
 
 with (

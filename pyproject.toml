@@ -36,6 +36,7 @@ dev = [
     "mypy>=2.5.0",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
+    "pytest-qt>=4.5,<5",
     "ruff>=0.17.8",
 ]
 packaging = [
@@ -50,6 +51,7 @@ model-export = [
 ]
 
 [tool.pytest.ini_options]
+qt_api = "pyside6"
 addopts = [
     "--import-mode=importlib",
     "--doctest-modules",

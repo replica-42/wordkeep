@@ -6,6 +6,14 @@ from pathlib import Path
 import pytest
 
 
+@pytest.fixture(scope="session")
+def qapp():
+    """让 pytest-qt 和 Qt Quick 共用一个配置好的 QGuiApplication。"""
+    from tests.qt.ui import application
+
+    return application()
+
+
 @pytest.fixture
 def make_article(tmp_path):
     """按文件名构造文章快照，文件解析由导入测试单独验证。"""

@@ -8,17 +8,18 @@ import pytest
 from PySide6.QtCore import QObject, Qt, QUrl
 from PySide6.QtTest import QTest
 
-from tests.e2e.ui import application, launch
-from wordkeep.application import Reason, Status
+from tests.qt.ui import launch
+from wordkeep.application import Preferences, Reason, Status, WorkbenchAPI
 from wordkeep.domain.cloud import TextMaskSettings
 from wordkeep.domain.wordlists import Membership
 from wordkeep.qt.adapters import license_files
+from wordkeep.qt.viewmodels.settings import SettingsSession
 
 
 @pytest.fixture
-def ui(tmp_path, request):
+def ui(tmp_path, request, qtbot):
     """每个测试创建独立的用户目录和主窗口。"""
-    with launch(application(), tmp_path, request.node.name) as window:
+    with launch(qtbot, tmp_path, request.node.name) as window:
         yield window
 
 
@@ -36,14 +37,14 @@ def test_document_rows_resize_after_import_and_removal(ui):
     ui.work.api.import_files([diary, note])
     ui.ready()
     ui.click("acceptImport")
-    ui.window.resize(900, 660)
+    ui.resize(900, 660)
     ui.click("openArticle0")
     assert ui.work.documents.document["plain"] == "沿海边散步。"
     updates = []
     ui.work.documents.pageChanged.connect(
         lambda: updates.append(ui.work.documents.page)
     )
-    ui.window.resize(1440, 1000)
+    ui.resize(1440, 1000)
     ui.click("removeCurrentArticle")
     assert len(updates) == 1
     assert ui.work.documents.document["plain"] == "傍晚去书店。"
@@ -93,22 +94,6 @@ def test_file_tab_removes_all_documents_across_dates(ui):
     ui.click("articlePromptSave")
     assert not ui.work.imports.files and not ui.work.state["filename"]
     assert note.is_file() and diary.is_file()
-
-
-def test_minimum_help_on_hover(ui):
-    """悬停时说明跨篇累加和两种词表的处理。"""
-    ui.click("openSettings")
-    help_button = ui.item("minimumHelp")
-    tooltip = ui.window.findChild(QObject, "minimumTooltip")
-    assert not tooltip.property("visible")
-    QTest.mouseMove(
-        ui.window, help_button.mapToScene(help_button.boundingRect().center()).toPoint()
-    )
-    ui.wait(lambda: tooltip.property("visible"), "显示最少出现次数说明")
-    assert "两篇里各出现一次" in tooltip.property("text")
-    assert "个人词典" in tooltip.property("text") and "停用词" in tooltip.property(
-        "text"
-    )
 
 
 def test_settings_conflict_and_word_edit(ui):
@@ -336,9 +321,38 @@ def test_mac_instance_forwards_activation(ui):
         activate.assert_called_once()
 
 
-def test_local_licenses():
-    """关于页列出的许可均可直接从根项目读取。"""
-    assert all(p.read_text(encoding="utf-8").strip() for p in license_files().values())
+def test_local_licenses(tmp_path):
+    """关于页列出的每份许可都应返回对应文件的完整正文。"""
+    api = WorkbenchAPI(Preferences(tmp_path))
+    parent = QObject()
+    try:
+        session = SettingsSession(api, parent)
+        files = license_files()
+        assert session.aboutInfo()["licenses"] == list(files)
+        for name, path in files.items():
+            expected = path.read_text(encoding="utf-8").strip()
+            assert expected and session.licenseText(name) == expected
+    finally:
+        api.shutdown()
+
+
+def test_about_and_support_links(ui):
+    """检查关于页版本和紧凑窗口中的支持链接。"""
+    ui.work.openSettings(5)
+    info = ui.work.settings.aboutInfo()
+    version = ui.item("aboutVersion").property("text")
+    assert info["version"] in version
+    assert info["platform"] in version
+    ui.checkpoint("about")
+    ui.resize(900, 660)
+    with patch("wordkeep.qt.viewmodels.settings.QDesktopServices") as desktop:
+        desktop.openUrl.return_value = True
+        for link in info["links"]:
+            ui.click("support-" + link["key"])
+            desktop.openUrl.assert_called_with(QUrl(link["url"]))
+    ui.checkpoint("compact")
+    ui.click("backFromSettings")
+    assert not ui.work.state["settings"]
 
 
 def test_incomplete_dates_return_to_current_range(ui):

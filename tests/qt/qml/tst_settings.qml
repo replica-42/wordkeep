@@ -1,0 +1,146 @@
+import QtQuick
+import QtQuick.Controls
+import QtTest
+import "../../../src/wordkeep/qt/qml" as WK
+
+Item {
+    id: root
+    width: 1440
+    height: 1000
+
+    WK.SettingsPane {
+        id: settings
+        x: 12
+        width: root.Window.window ? root.Window.window.width - 24 : root.width - 24
+        height: root.Window.window ? root.Window.window.height : root.height
+        session: workbench.settings
+        agent: workbench.agent
+        readingFamily: workbench.readingFamily
+    }
+    WK.WordPrompt {
+        id: prompt
+        objectName: "wordPrompt"
+        prompt: workbench.settings.state.prompt
+        readingFamily: workbench.readingFamily
+        onChoice: action => workbench.settings.resolvePrompt(action)
+    }
+    SignalSpy { id: clicks; signalName: "clicked" }
+    SignalSpy { id: choices; target: prompt; signalName: "choice" }
+
+    TestCase {
+        name: "Settings"
+        when: windowShown
+
+        function initTestCase() {
+            workbench.openSettings(0)
+        }
+
+        function init() {
+            root.Window.window.width = 1440
+            root.Window.window.height = 1000
+            choices.clear()
+            testHost.resetSettings()
+            compare(settings.settings.section, 0)
+            verify(waitForPolish(root.Window.window))
+        }
+
+        function cleanup() {
+            testHost.captureFailure()
+            clicks.target = null
+        }
+
+        function test_minimumHelp() {
+            const button = findChild(settings, "minimumHelp")
+            const tip = findChild(settings, "minimumTooltip")
+            mouseMove(root, 0, 0)
+            tryCompare(tip, "visible", false)
+            mouseMove(button)
+            tryCompare(tip, "visible", true)
+            verify(tip.text.includes("两篇里各出现一次"))
+            verify(tip.text.includes("个人词典") && tip.text.includes("停用词"))
+        }
+
+        function test_leaveWithChanges() {
+            const minimum = findChild(settings, "minimumOccurrences")
+            mouseClick(minimum)
+            keyClick(Qt.Key_Up)
+            verify(settings.settings.dirty)
+            const about = findChild(settings, "settingsSection5")
+            mouseClick(about)
+            tryCompare(prompt, "opened", true)
+            verify(waitForPolish(root.Window.window))
+            mouseClick(findChild(prompt, "wordPromptCancel"))
+            compare(choices.count, 1)
+            compare(choices.signalArguments[0][0], "cancel")
+            tryCompare(prompt, "visible", false)
+            verify(settings.settings.dirty)
+            mouseClick(about)
+            tryCompare(prompt, "opened", true)
+            verify(waitForPolish(root.Window.window))
+            mouseClick(findChild(prompt, "wordPromptOther"))
+            compare(choices.count, 2)
+            compare(choices.signalArguments[1][0], "discard")
+            tryCompare(settings, "showingAbout", true)
+            verify(!findChild(settings, "saveSettings").visible)
+        }
+
+        function test_openLicenses_data() {
+            return [{ tag: "compact", width: 900, height: 660 },
+                    { tag: "wide", width: 1440, height: 1000 }]
+        }
+
+        function test_openLicenses(row) {
+            mouseClick(findChild(settings, "settingsSection5"))
+            tryCompare(settings, "showingAbout", true)
+            root.Window.window.width = row.width
+            root.Window.window.height = row.height
+            tryCompare(settings, "width", row.width - 24)
+            tryCompare(settings, "height", row.height)
+            verify(waitForPolish(root.Window.window))
+            const button = findChild(settings, "openLicenses")
+            verify(button && button.visible && button.enabled, "开源许可入口")
+            clicks.target = button
+            verify(clicks.valid)
+            clicks.clear()
+            mouseClick(button)
+            compare(clicks.count, 1, "许可按钮收到鼠标点击")
+            tryCompare(settings, "licenseOpen", true)
+            const text = findChild(settings, "licenseText")
+            tryCompare(text, "visible", true)
+            verify(waitForPolish(root.Window.window))
+            verify(text.text.includes("MIT License"))
+            compare(text.text, workbench.settings.licenseText("拾言 Wordkeep · MIT"))
+            mouseClick(findChild(settings, "closeLicenses"))
+            tryCompare(settings, "licenseOpen", false)
+            verify(!text.visible)
+            mouseClick(button)
+            compare(clicks.count, 2, "关闭后可再次打开许可")
+            tryCompare(text, "visible", true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(settings, "licenseOpen", false)
+        }
+
+        function test_selectLicenseAndEscape() {
+            workbench.settings.navigate(5)
+            verify(waitForPolish(root.Window.window))
+            mouseClick(findChild(settings, "openLicenses"))
+            tryCompare(settings, "licenseOpen", true)
+            verify(waitForPolish(root.Window.window))
+            const text = findChild(settings, "licenseText")
+            const choice = findChild(settings, "licenseChoice")
+            mouseClick(choice)
+            tryCompare(choice.popup, "opened", true)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryCompare(choice.popup, "visible", false)
+            compare(choice.currentText, "Qt for Python")
+            verify(text.text.includes("PySide6"))
+            keyClick(Qt.Key_Down)
+            verify(text.text.includes("GNU LESSER GENERAL PUBLIC LICENSE"))
+            keyClick(Qt.Key_Escape)
+            tryCompare(settings, "licenseOpen", false)
+            verify(workbench.state.settings)
+        }
+    }
+}

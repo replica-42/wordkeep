@@ -5,15 +5,15 @@ import socket
 import sys
 import traceback
 from contextlib import contextmanager
-from functools import cache
 from pathlib import Path
-from time import monotonic, sleep
+from time import monotonic
 
 from PySide6.QtCore import (
     QCoreApplication,
     QEvent,
     QObject,
     QPoint,
+    QSize,
     QStandardPaths,
     Qt,
     QUrl,
@@ -21,7 +21,8 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QGuiApplication, QKeyEvent
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
+from pytestqt.exceptions import TimeoutError as QtTimeout
 
 import wordkeep.qt
 from wordkeep.agent.access import AgentSettings
@@ -32,7 +33,6 @@ QML = Path(wordkeep.qt.__file__).with_name("qml")
 ARTIFACTS = Path(os.environ.get("WORDKEEP_E2E_ARTIFACTS", "build/e2e")).resolve()
 
 
-@cache
 def application():
     """创建使用非原生对话框的测试应用。"""
     visible = os.environ.get("WORDKEEP_E2E_VISIBLE") == "1"
@@ -57,13 +57,14 @@ def available_port():
 
 
 @contextmanager
-def launch(app, root: Path, name: str):
+def launch(qtbot, root: Path, name: str):
     """在隔离目录中打开窗口，失败时保存操作步骤和截图。"""
+    app = QGuiApplication.instance()
     profile = root / "profile"
     if not (profile / "agent.json").exists():
         AgentSettings(port=available_port()).save(profile)
     desktop = Desktop(app, Preferences(profile), QML)
-    ui = Window(desktop, root, name)
+    ui = Window(qtbot, desktop, root, name)
     try:
         ui.step("打开工作台")
         if not desktop.open_window():
@@ -87,15 +88,14 @@ def launch(app, root: Path, name: str):
 class Window:
     """为 Qt Quick 主窗口提供可见控件定位和用户输入。"""
 
-    def __init__(self, desktop, root, name):
+    def __init__(self, qtbot, desktop, root, name):
         """绑定桌面宿主并设置本次测试的现场目录。"""
+        self.qtbot = qtbot
         self.desktop = desktop
         self.root = root
         self.artifacts = ARTIFACTS / name
         self.steps = []
         self.start = monotonic()
-        default = "350" if os.environ.get("WORDKEEP_E2E_VISIBLE") == "1" else "0"
-        self.delay = int(os.environ.get("WORDKEEP_E2E_DELAY_MS", default))
 
     @property
     def window(self):
@@ -126,7 +126,7 @@ class Window:
     def failure(self, trace):
         """保存失败时的状态和异常。"""
         self.artifacts.mkdir(parents=True, exist_ok=True)
-        if self.window:
+        if self.window and self.work:
             self.step(
                 f"状态 {self.work.state['status']}  错误 {self.work.state['error']}"
             )
@@ -139,17 +139,34 @@ class Window:
         print(f"\n失败现场 {log}", file=sys.stderr)
 
     def wait(self, condition, description, timeout=10):
-        """处理 Qt 事件，直到指定条件满足或工作台报告错误。"""
-        deadline = monotonic() + timeout
-        while True:
-            if self.work.state["error"]:
-                raise AssertionError(self.work.state["error"])
-            if condition():
-                return
-            if monotonic() >= deadline:
-                raise AssertionError(f"{description}超时 · {self.work.state['status']}")
-            QCoreApplication.processEvents()
-            sleep(0.01)
+        """交给 pytest-qt 等待跨对象的状态条件，业务错误立即中止。"""
+        self.step(description)
+
+        def finished():
+            return bool((self.work and self.work.state["error"]) or condition())
+
+        try:
+            self.qtbot.waitUntil(finished, timeout=timeout * 1000)
+        except QtTimeout as error:
+            raise AssertionError(f"{description}超时") from error
+        if self.work and self.work.state["error"]:
+            raise AssertionError(self.work.state["error"])
+
+    def frame(self):
+        """在读取布局坐标前确认 Qt 已提交这一帧。"""
+        window = self.window
+        with self.qtbot.waitSignal(window.afterFrameEnd):
+            window.update()
+
+    def resize(self, width, height):
+        """确认内容区域已采用目标尺寸，并完成该尺寸下的布局。"""
+        size = QSize(width, height)
+        self.window.resize(size)
+        self.wait(
+            lambda: self.window.contentItem().size().toSize() == size,
+            f"窗口调整至 {width} × {height}",
+        )
+        self.frame()
 
     def ready(self):
         """等待前台任务与所有预览交付完成。"""
@@ -176,23 +193,26 @@ class Window:
     def click(self, name):
         """等待控件可用后点击其中心。"""
         self.step(f"点击 {name}")
+        self.frame()
         item = self.item(name)
         self.wait(lambda: item.isVisible() and item.isEnabled(), f"等待 {name} 可用")
-        QTest.qWait(max(20, self.delay))
         pos = item.mapToScene(item.boundingRect().center()).toPoint()
         if not self.window.contentItem().boundingRect().contains(pos):
             raise AssertionError(f"{name} 位于窗口之外 {pos}")
+        # 点击仍经过窗口命中测试。输入框等没有 clicked 信号的控件由用例核对结果。
+        clicked = QSignalSpy(item.clicked) if hasattr(item, "clicked") else None
+        self.step(f"{name} 窗口坐标 ({pos.x()}, {pos.y()})")
         QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, pos)
-        QTest.qWait(20)
+        if clicked is not None and clicked.count() != 1:
+            raise AssertionError(f"{name} 收到 {clicked.count()} 次点击，预期 1 次")
 
     def key(self, name, key, text=""):
-        # 文件选择器关闭后可能仍持有系统焦点，将按键直接交给目标控件。
         """向目标控件投递一次完整按键。"""
+        # 文件选择器关闭后可能仍持有系统焦点，将按键直接交给目标控件。
         item = self.item(name)
         self.step(f"{name} 按键 {key.name}")
         for event in (QEvent.KeyPress, QEvent.KeyRelease):
             QCoreApplication.sendEvent(item, QKeyEvent(event, key, Qt.NoModifier, text))
-        QTest.qWait(20)
 
     def choose(self, name, prefix):
         """按名称选择下拉选项。"""
@@ -228,7 +248,6 @@ class Window:
             if button not in ("importPosts", "appendFile", "replaceFiles"):
                 dialog.selectedFileChanged.disconnect(select)
         self.step(f"确认文件 {filename}")
-        QTest.qWait(self.delay)
         if dialog.property("selectedFile") != url:
             raise AssertionError(f"文件选择错误 {dialog.property('selectedFile')}")
         dialog.accept()

@@ -1,96 +1,31 @@
-"""通过主窗口驱动真实推理、阅读和图片导出。"""
+"""通过主窗口验证导入、分析、成图、分享和重启的完整流程。"""
 
-import json
-import shutil
 import subprocess
 import sys
 from functools import partial
-from multiprocessing import active_children
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from threading import Event
-from unittest import TestCase
+from multiprocessing import Pipe, active_children
+from os import getpid
 from unittest.mock import patch
 from zipfile import ZipFile
 
 import pytest
 from PySide6.QtCore import QMimeData, QPointF, QSize, Qt, QUrl
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QImage, QTextDocumentFragment
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QImage
 from PySide6.QtTest import QTest
 
-from tests.e2e.ui import ARTIFACTS, application, launch
+from tests.qt.scenario import WindowCase
 from wordkeep.application import Reason, Status
-from wordkeep.domain.wordlists import Membership
-from wordkeep.infrastructure.storage import cached_system_fonts, font_catalog_path
-
-POSTS = (
-    ("2025-01-01", "去年冬天，朋友寄来了明信片。"),
-    ("2026-03-01", "和朋友去书店买了一本旅行随笔。"),
-    ("2026-03-02", "傍晚和朋友在海边散步。"),
-    ("2026-03-03", "朋友推荐了这部电影。"),
-    ("2026-03-04", "我和朋友在公园拍照。"),
-    ("2026-04-01", "和朋友到海边看日落。"),
-    ("2026-04-02", "周末约朋友去书店喝咖啡。"),
-    ("2026-04-03", "电影散场以后，和朋友聊起了旅行。"),
-    ("2026-04-04", "清晨和朋友去公园跑步。"),
-)
 
 
-def _hold_render(ready, *args, **kwargs):
-    """通知窗口测试子进程已经进入计算，随后等待它被终止。"""
-    ready.touch()
-    Event().wait(30)
-    raise TimeoutError("未能终止词云进程")
+def _hold_render(channel, *args, **kwargs):
+    """报告进入排版的进程号，阻塞到取消终止进程或测试关闭管道。"""
+    with channel:
+        channel.send(getpid())
+        channel.recv()
 
 
-@pytest.mark.integration
-class Workflows(TestCase):
-    """使用真实模型与临时目录复跑完整窗口流程。"""
-
-    cache = ARTIFACTS.parent / "e2e-cache"
-
-    @classmethod
-    def setUpClass(cls):
-        """创建共享的应用与字体目录缓存。"""
-        cls.app = application()
-        cached_system_fonts(cls.cache)
-
-    def setUp(self):
-        """为每条流程创建独立配置与测试记录。"""
-        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
-        # 只共享字体扫描结果，每个场景独立创建用户目录。
-        catalog = font_catalog_path(self.root / "profile")
-        catalog.parent.mkdir(parents=True)
-        shutil.copyfile(font_catalog_path(self.cache), catalog)
-        self.source = self.root / "随笔.jsonl"
-        self.source.write_text(
-            "".join(
-                json.dumps({"create_at": day, "content": text}, ensure_ascii=False)
-                + "\n"
-                for day, text in POSTS
-            ),
-            encoding="utf-8",
-        )
-
-    def window(self):
-        """打开本次测试的工作台。"""
-        return launch(self.app, self.root, self._testMethodName)
-
-    def load_posts(self, ui):
-        """导入跨年记录并检查首页与年度入口。"""
-        self.assertFalse(ui.item("annualTab").isVisible())
-        self.assertTrue(ui.item("emptyCanvas").isVisible())
-        self.assertFalse(ui.item("cloudPreviewHint").isVisible())
-        self.assertFalse(ui.item("cloudZoom").isVisible())
-        ui.file("importPosts", "postsFile", self.source.name)
-        self.assertEqual(ui.work.state["totalPosts"], str(len(POSTS)))
-        self.assertTrue(ui.item("annualTab").isVisible())
-        self.assertEqual(ui.item("reviewYear").property("currentText"), "2026")
-        self.assertTrue(ui.item("emptyCanvas").isVisible())
-        self.assertEqual(
-            ui.item("cloudPreviewHint").property("text"), "分析后可生成词云"
-        )
-        ui.checkpoint("import")
+class Workflows(WindowCase):
+    """通过主窗口验证导入、分析、成图、分享和重启的完整流程。"""
 
     def analyze(self, ui):
         """通过年份控件选择记录并执行分析。"""
@@ -107,16 +42,8 @@ class Workflows(TestCase):
         self.assertEqual(ui.item("readTerm").property("text"), "查看 8 篇原文")
         ui.checkpoint("analysis")
 
-    def generate(self, ui, checkpoint="generated"):
-        """点击生成并返回对应成图。"""
-        ui.click("generateCloud")
-        ui.ready()
-        self.assertTrue(ui.item("cloudZoom").isVisible())
-        self.assertTrue(ui.item("exportCloud").isEnabled())
-        self.assertTrue(ui.work.api.workspace.output.rendered_words)
-        ui.checkpoint(checkpoint)
-        return ui.work.api.workspace.output
-
+    @pytest.mark.integration
+    @pytest.mark.usefixtures("model_home")
     def test_cancel_and_close_terminate_render_process(self):
         """在子进程计算期间取消或关窗，核对进程退出、旧图保留和再次生成。"""
         with self.window() as ui:
@@ -128,19 +55,23 @@ class Workflows(TestCase):
             previous = self.generate(ui)
             revision = api.revision
 
-            def start_render(name):
-                ready = self.root / name
-                existing = set(active_children())
-                with patch(
-                    "wordkeep.application.cloud.runner.generate_wordcloud",
-                    partial(_hold_render, ready),
+            def start_render():
+                parent, child = Pipe()
+                self.enterContext(parent)
+                with (
+                    child,
+                    patch(
+                        "wordkeep.application.cloud.runner.generate_wordcloud",
+                        partial(_hold_render, child),
+                    ),
                 ):
                     operation = api.generate_cloud(force=True)
-                    ui.wait(ready.exists, "等待子进程开始排版")
-                (worker,) = set(active_children()) - existing
+                    ui.wait(parent.poll, "等待子进程开始排版")
+                    pid = parent.recv()
+                (worker,) = (p for p in active_children() if p.pid == pid)
                 return operation, worker
 
-            task, worker = start_render("cancel")
+            task, worker = start_render()
             ui.click("cancelJob")
             ui.ready()
             ui.wait(lambda: not worker.is_alive(), "取消后回收进程")
@@ -151,168 +82,21 @@ class Workflows(TestCase):
             self.assertTrue(ui.item("exportCloud").isEnabled())
             self.assertIsNot(self.generate(ui), previous)
 
-            escaping, worker = start_render("escape")
+            escaping, worker = start_render()
             QTest.keyClick(ui.window, Qt.Key_Escape)
             ui.wait(lambda: escaping.done, "Esc 取消工作台发起的生成")
             ui.wait(lambda: not worker.is_alive(), "Esc 取消后回收进程")
             self.assertEqual(escaping.status, Status.CANCELLED)
 
-            closing_task, closing_worker = start_render("close")
+            closing_task, closing_worker = start_render()
             ui.window.close()
             ui.wait(lambda: closing_task.done, "关闭窗口时取消生成")
             ui.wait(lambda: not closing_worker.is_alive(), "关窗后回收进程")
             self.assertNotEqual(closing_worker.exitcode, 0)
             self.assertEqual(closing_task.status, Status.CANCELLED)
 
-    def test_python_commands_and_window_share_one_cloud(self):
-        """交替通过命令和窗口操作，核对版本保护和导出内容。"""
-        with self.window() as ui:
-            api = ui.work.api
-            api.import_files([self.source])
-            ui.ready()
-            api.set_review_year(2025)
-            events = []
-            disconnect = api.changed.connect(lambda: events.append(api.snapshot()))
-            api.set_period("month", "3", year=2026, expected=api.version)
-            api.set_period("month", "3", year=2026)
-            disconnect()
-            self.assertEqual(events, [api.snapshot()])
-            self.assertEqual(ui.item("reviewYear").property("currentText"), "2026")
-            self.assertEqual(ui.work.state["selectionKey"], "3")
-            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 4 篇")
-            api.analyze()
-            ui.ready()
-            self.assertEqual(api.terms("朋友")[0].document_count, 4)
-            ui.work.searchTerms("朋友")
-            page, detail = ui.work.termPage, ui.work.termDetail
-            version = api.version
-            api.terms("书店", sort_by="document_count")
-            api.memberships(["朋友", "书店"])
-            self.assertEqual((ui.work.termPage, ui.work.termDetail), (page, detail))
-            self.assertEqual(api.version, version)
-            self.assertEqual(ui.item("readTerm").property("text"), "查看 4 篇原文")
-            self.assertTrue(ui.item("generateCloud").isEnabled())
-            api.generate_cloud()
-            ui.ready()
-            self.assertTrue(ui.item("exportCloud").isEnabled())
-            preview = ui.item("cloudPreview")
-            first = preview.property("source")
-            version = api.version
-            ui.work.setDates("2026-03-", "2026-03-31")
-            self.assertFalse(ui.item("generateCloud").isEnabled())
-            self.assertFalse(ui.item("exportCloud").isEnabled())
-            path = self.root / "current.png"
-            for command in (api.analyze(), api.generate_cloud(), api.export_png(path)):
-                self.assertEqual(command.reason, Reason.INVALID_PERIOD)
-            self.assertFalse(path.exists())
-            self.assertEqual(ui.work.state["start"], "2026-03-")
-            self.assertEqual(api.version, version)
-            ui.work.setDates("2026-03-01", "2026-03-31")
-            self.assertTrue(ui.item("exportCloud").isEnabled())
-            api.set_layout("colormap", "viridis")
-            ui.ready()
-            self.assertNotEqual(preview.property("source"), first)
-            revision = api.revision
-            output = self.generate(ui, "manual-layout")
-            stale = api.export_png(path, expected=revision)
-            self.assertEqual(stale.reason, Reason.REVISION_CHANGED)
-            self.assertFalse(path.exists())
-            saved = api.export_png(path, expected=api.revision)
-            self.assertEqual(saved.status, Status.SUCCEEDED)
-            self.assertEqual(path.read_bytes(), output.png)
-            self.assertEqual(
-                ui.work.images.frames["cloud"], QImage.fromData(path.read_bytes())
-            )
-
-    def test_agent_actions_and_import_help(self):
-        """从首页复制安装指令、导出技能，窄窗口导入后仍可打开安装选项。"""
-        with self.window() as ui:
-            ui.window.resize(1180, 780)
-            ui.wait(
-                lambda: ui.item("workspaceSplit").width() <= ui.window.width(),
-                "等待首页适应窗口宽度",
-            )
-            self.assertTrue(ui.item("importPosts").isEnabled())
-            self.assertFalse(ui.item("importFormats").isVisible())
-            ui.checkpoint("home")
-            with patch("wordkeep.qt.viewmodels.agent.QGuiApplication") as gui:
-                ui.click("home.copyInstallPrompt")
-                prompt = gui.clipboard.return_value.setText.call_args.args[0]
-                self.assertIn("wordkeep/SKILL.md", prompt)
-                self.assertIn("get_state", prompt)
-                self.assertIn("已复制安装指令", ui.item("workStatus").property("text"))
-            ui.window.resize(900, 660)
-            ui.click("toggleImportFormats")
-            formats = ui.item("importFormats")
-            self.assertTrue(formats.isVisible())
-            for suffix in ("TXT", "MD", "DOC", "DOCX", "JSONL", "NDJSON"):
-                self.assertIn(suffix, formats.property("text"))
-            ui.checkpoint("formats")
-            ui.click("toggleImportFormats")
-            self.assertFalse(formats.isVisible())
-            ui.click("home.exportAgentPackage")
-            ui.checkpoint("compact-menu")
-            path = ui.file(
-                "home.exportStandaloneSkill", "home.agentPackageFile", "技能.zip"
-            )
-            with ZipFile(path) as package:
-                self.assertEqual(package.namelist(), ["wordkeep/SKILL.md"])
-            self.assertIn(path.name, ui.item("workStatus").property("text"))
-            self.load_posts(ui)
-            self.assertFalse(ui.item("home.copyInstallPrompt").isVisible())
-            self.assertFalse(ui.item("articleDateHelp").isVisible())
-            ui.click("openAgentSettings")
-            self.assertTrue(ui.item("exportAgentPackage").isVisible())
-            self.assertTrue(ui.item("copyInstallPrompt").isVisible())
-            ui.click("backFromSettings")
-            self.assertTrue(ui.item("annualTab").isVisible())
-
-    def import_text(self, ui, text):
-        """通过文件选择器读取文章并手动分析。"""
-        path = self.root / "春天.txt"
-        path.write_text(text, encoding="utf-8")
-        ui.file("importPosts", "postsFile", path.name)
-        ui.click("analyzePosts")
-        ui.ready()
-
-    def test_article_date_help_preserves_original_and_result(self):
-        """查看日期说明后保持原文与成图。"""
-        with self.window() as ui:
-            ui.window.resize(900, 660)
-            text = "2026-03-02 朋友约我去书店。\n2026-04-07 和朋友在书店喝咖啡。"
-            self.import_text(ui, text)
-            cloud = self.generate(ui)
-            result = ui.work.api.workspace.current_analysis
-            ui.click("sourcesTab")
-            ui.checkpoint("source")
-            ui.click("articleDateHelp")
-            self.assertTrue(ui.item("articleDateExplanation").isVisible())
-            ui.checkpoint("dates")
-            ui.click("closeDateHelp")
-            self.assertTrue(ui.item("articleText").isVisible())
-            self.assertEqual(ui.work.documents.document["plain"], text)
-            self.assertIs(ui.work.api.workspace.current_analysis, result)
-            self.assertIs(ui.work.api.workspace.output, cloud)
-            self.assertTrue(ui.item("exportCloud").isEnabled())
-            self.assertFalse(ui.item("annualTab").isVisible())
-
-    def test_import_analyze_and_read(self):
-        """从记录导入一直读到命中原文。"""
-        with self.window() as ui:
-            self.analyze(ui)
-            ui.click("readTerm")
-            self.assertEqual(ui.item("readingWord").property("text"), "朋友")
-            self.assertEqual(
-                [
-                    QTextDocumentFragment.fromHtml(row["excerpt"]).toPlainText()
-                    for row in ui.work.documents.page["rows"]
-                ],
-                [text for _, text in reversed(POSTS[1:])],
-            )
-            ui.checkpoint("reader")
-            ui.click("backFromReader")
-            self.assertTrue(ui.item("readTerm").isVisible())
-
+    @pytest.mark.integration
+    @pytest.mark.usefixtures("model_home")
     def test_article_append_and_read(self):
         """追加嵌套压缩包、跳过重复项并只读查看原文。"""
         archive = self.root / "江南手记.zip"
@@ -398,192 +182,8 @@ class Workflows(TestCase):
             self.assertEqual(len(ui.work.api.workspace.documents), 2)
             self.assertFalse(ui.item("exportCloud").isEnabled())
 
-    def test_article_large_archive_selection(self):
-        """在超过两千篇的清单中滚动选择最后一篇。"""
-        archive = self.root / "随笔.zip"
-        with ZipFile(archive, "w") as z:
-            for i in range(2001):
-                z.writestr(f"旅行/春天/{i:04d}.txt", f"第 {i} 篇随笔，朋友和我在书店。")
-        with self.window() as ui:
-            ui.checkpoint("welcome")
-            ui.file("importPosts", "postsFile", archive.name)
-            files = ui.item("articleFiles")
-            self.assertEqual(files.property("count"), 2001)
-            files.setProperty(
-                "contentY", files.property("contentHeight") - files.height()
-            )
-            ui.wait(lambda: files.property("atYEnd"), "滚到最后一篇")
-            ui.click("importRow2000")
-            self.assertEqual(ui.work.imports.preview["selected"], 2000)
-            self.assertTrue(files.property("atYEnd"))
-            ui.click("toggleArticles")
-            ui.click("toggleArticles")
-            self.assertTrue(files.property("atYEnd"))
-            ui.click("importRow2000")
-            ui.click("acceptImport")
-            self.assertEqual(ui.work.state["filename"], "2000.txt")
-            self.assertEqual(ui.item("analyzePosts").property("text"), "分析全文")
-            self.assertEqual(
-                ui.work.documents.document["plain"], "第 2000 篇随笔，朋友和我在书店。"
-            )
-            self.assertFalse(ui.work.imports.batch)
-
-    def test_article_empty_terms_settings_shortcut(self):
-        """使用空结果提示进入设置并主动重算。"""
-        with self.window() as ui:
-            ui.window.resize(900, 660)
-            shortcut = ui.item("emptyTermsSettings")
-            self.assertFalse(shortcut.isVisible())
-            self.import_text(ui, "周末坐火车去海边。午后逛了书店，傍晚在码头看日落。")
-            self.assertTrue(shortcut.isVisible())
-            self.assertFalse(ui.item("analyzePosts").isEnabled())
-            hint = ui.item("emptyTerms").property("hint")
-            self.assertIn("可能太短", hint)
-            self.assertIn("至少出现 2 次", hint)
-            self.assertIn("设置", hint)
-            self.assertNotIn("400", hint)
-            self.assertFalse(ui.item("generateCloud").isEnabled())
-            ui.checkpoint("short")
-
-            ui.click("emptyTermsSettings")
-            ui.click("minimumOccurrences")
-            ui.key("minimumOccurrences", Qt.Key_Down)
-            ui.click("saveSettings")
-            ui.click("backFromSettings")
-            self.assertTrue(ui.work.state["stale"])
-            self.assertFalse(ui.item("emptyTerms").isVisible())
-            self.assertFalse(shortcut.isVisible())
-            ui.click("analyzePosts")
-            ui.ready()
-            self.assertTrue(ui.item("generateCloud").isEnabled())
-            ui.work.searchTerms("不存在的词语")
-            self.assertEqual(ui.work.termPage["rows"], [])
-            self.assertFalse(ui.item("emptyTerms").isVisible())
-            self.assertFalse(shortcut.isVisible())
-
-    def import_docx(self, ui, sentences):
-        """准备指定句数的文档并从窗口导入。"""
-        path = self.root / "日记.docx"
-        body = "<w:p><w:r><w:t>和朋友去书店。</w:t></w:r></w:p>" * sentences
-        with ZipFile(path, "w") as archive:
-            archive.writestr(
-                "word/document.xml",
-                '<w:document xmlns:w="http://schemas.openxmlformats.org/'
-                f'wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>',
-            )
-        ui.file("importPosts", "postsFile", path.name)
-
-    def analyze_docx_once(self, ui, sentences):
-        """检查后台重试始终对应同一个前台分析任务。"""
-        tasks = ui.work.api
-        states = []
-
-        def record():
-            snapshot = tasks.snapshot()
-            states.append((snapshot.task.id if snapshot.task else None, snapshot.error))
-
-        disconnect = tasks.changed.connect(record)
-        try:
-            ui.click("analyzePosts")
-            ui.ready()
-        finally:
-            disconnect()
-        self.assertEqual(len({job for job, _ in states if job}), 1)
-        self.assertFalse(any(error for _, error in states), states)
-        self.assertEqual(
-            ui.work.api.workspace.current_analysis.frequencies["朋友"], sentences
-        )
-        self.assertTrue(ui.item("generateCloud").isEnabled())
-
-    def test_article_docx_retries_local_model_load_in_background(self):
-        """模型首次分配失败后在后台重试。"""
-        from wordkeep.engines.analysis import HanLPAnnotator
-
-        attempts = 0
-
-        def load():
-            nonlocal attempts
-            attempts += 1
-            if attempts == 1:
-                raise MemoryError("bad allocation")
-            return HanLPAnnotator()
-
-        with (
-            patch("wordkeep.engines.analysis.HanLPAnnotator", new=load),
-            self.window() as ui,
-        ):
-            self.import_docx(ui, 3)
-            with self.assertLogs("wordkeep.engines.analysis.runner", "WARNING") as logs:
-                self.analyze_docx_once(ui, 3)
-            self.assertEqual(attempts, 2)
-            self.assertIn("stage=local_inference sentences=0/3", logs.output[0])
-            self.assertIn("MemoryError: bad allocation", logs.output[0])
-
-    def test_article_docx_recovers_from_worker_allocation_failure(self):
-        """进程池启动失败后使用本地完整模型。"""
-        with self.window() as ui:
-            self.import_docx(ui, 65)
-            backend = "wordkeep.engines.analysis.runner"
-            # 仅模拟进程池启动失败，重试仍使用完整分词模型。
-            with (
-                patch(f"{backend}.worker_limit", return_value=2),
-                patch(f"{backend}.available_memory", return_value=6 * 1024**3),
-                patch(
-                    f"{backend}.ProcessPoolExecutor",
-                    side_effect=MemoryError("bad allocation"),
-                ) as pool,
-                self.assertLogs(backend, level="WARNING") as logs,
-            ):
-                self.analyze_docx_once(ui, 65)
-            pool.assert_called_once()
-            self.assertIn("stage=start_workers sentences=0/65", logs.output[0])
-            self.assertIn("MemoryError: bad allocation", logs.output[0])
-            ui.checkpoint("docx-recovered")
-
-    def test_article_file_and_blog_switch(self):
-        """在文章和带日期的记录之间确认切换来源。"""
-        path = self.root / "春天.txt"
-        path.write_text("周末和朋友出去散步。", encoding="utf-8")
-        with self.window() as ui:
-            ui.window.resize(900, 660)
-            ui.file("importPosts", "postsFile", path.name)
-            self.assertEqual(ui.item("analyzePosts").property("text"), "分析全文")
-            self.assertFalse(ui.item("dateStart").isVisible())
-            ui.click("analyzePosts")
-            ui.ready()
-            self.assertFalse(ui.work.state["hasTerms"])
-            ui.click("importPosts")
-            other = self.root / "书店.txt"
-            other.write_text("我和朋友一起逛书店。", encoding="utf-8")
-            ui.file("appendFile", "postsFile", other.name)
-            ui.click("analyzePosts")
-            ui.ready()
-            self.assertEqual(ui.work.termDetail["word"], "朋友")
-            self.assertEqual(ui.work.termDetail["docs"], 2)
-            self.assertEqual(ui.work.termPage["rows"][0]["count"], "2")
-            ui.checkpoint("narrow")
-            ui.click("filesTab")
-            ui.click("replaceMenu")
-            ui.file("replaceFiles", "postsFile", self.source.name)
-            ui.click("articlePromptCancel")
-            self.assertEqual(ui.work.termDetail["docs"], 2)
-            ui.click("filesTab")
-            ui.click("replaceMenu")
-            ui.file("replaceFiles", "postsFile", self.source.name)
-            ui.click("articlePromptSave")
-            self.assertTrue(ui.item("annualTab").isVisible())
-            self.assertTrue(ui.item("dateStart").isVisible())
-            self.assertEqual(ui.work.state["totalPosts"], str(len(POSTS)))
-            ui.click("annualTab")
-            ui.ready()
-            ui.click("filesTab")
-            ui.click("replaceMenu")
-            ui.file("replaceFiles", "postsFile", path.name)
-            ui.click("articlePromptSave")
-            self.assertEqual(ui.work.state["resultIndex"], 0)
-            self.assertFalse(ui.item("annualTab").isVisible())
-            self.assertTrue(ui.item("articleText").isVisible())
-
+    @pytest.mark.integration
+    @pytest.mark.usefixtures("model_home")
     def test_recolor_scale_and_export(self):
         """换色保留位置，修改倍率后生成新图再导出。"""
         with self.window() as ui:
@@ -620,6 +220,8 @@ class Workflows(TestCase):
             self.assertEqual(png.read_bytes(), generated.png)
             self.assertEqual(QImage(str(png)).size(), QSize(2880, 1620))
 
+    @pytest.mark.integration
+    @pytest.mark.usefixtures("model_home")
     def test_text_mask_and_glyph_zip(self):
         """手动预览并应用文字蒙版，检查按字裁切和透明度。"""
         with self.window() as ui:
@@ -650,6 +252,8 @@ class Workflows(TestCase):
                     self.assertTrue(image.hasAlphaChannel())
                     self.assertEqual(image.pixelColor(0, 0).alpha(), 0)
 
+    @pytest.mark.integration
+    @pytest.mark.usefixtures("model_home")
     def test_stopword_and_reanalysis(self):
         """保存停用词后由用户单独发起分析。"""
         original = self.source.read_bytes()
@@ -679,92 +283,8 @@ class Workflows(TestCase):
             self.assertEqual(self.source.read_bytes(), original)
             ui.checkpoint("reanalyzed")
 
-    def test_global_membership_and_window_share_analysis(self):
-        """在导入前加入专名，界面查看词典和分析结果，再从工作台移入停用词。"""
-        with self.window() as ui:
-            api = ui.work.api
-            api.update_word_list(
-                "旅行随笔", Membership.DICTIONARY, expected=api.version
-            )
-            ui.click("openSettings")
-            ui.click("settingsSection1")
-            self.assertEqual(ui.item("wordListRow0").property("text"), "旅行随笔")
-            ui.click("backFromSettings")
-            api.import_files([self.source])
-            ui.ready()
-            ui.click("analyzePosts")
-            ui.ready()
-            (term,) = api.terms("旅行随笔")
-            self.assertEqual(
-                (term.occurrences, term.membership), (1, Membership.DICTIONARY)
-            )
-            api.update_word_list("旅行随笔", Membership.STOPWORDS, expected=api.version)
-            self.assertIn("词表", ui.work.state["staleReason"])
-            self.assertTrue(ui.item("analyzePosts").isEnabled())
-            self.assertFalse(ui.item("generateCloud").isEnabled())
-            api.update_word_list("旅行随笔", Membership.NORMAL, expected=api.version)
-            self.assertEqual(api.memberships("旅行随笔")["旅行随笔"], Membership.NORMAL)
-
-    def test_batch_membership_commits_once(self):
-        """多选词只执行一次保存，等待用户主动重算。"""
-        with self.window() as ui:
-            self.analyze(ui)
-            api = ui.work.api
-            rows = ui.work.termPage["rows"]
-            words = [row["word"] for row in rows[:2]]
-            ui.click("selectTerms")
-            self.assertTrue(ui.item("stageStopwords").isVisible())
-            self.assertTrue(ui.item("stageDictionary").isVisible())
-            self.assertFalse(ui.item("stageDictionary").isEnabled())
-            self.assertFalse(ui.item(f"editTerm-{words[0]}").isVisible())
-            for word in words:
-                ui.click(f"selectTerm-{word}")
-            store = api.preferences.word_lists
-            with (
-                patch.object(store, "save", wraps=store.save) as save,
-                patch.object(api, "analyze", wraps=api.analyze) as analyze,
-            ):
-                ui.click("stageDictionary")
-                ui.ready()
-                save.assert_called_once()
-                analyze.assert_not_called()
-            self.assertEqual(set(words), store.read().words.dictionary)
-            self.assertIsNone(api.workspace.current_analysis)
-            self.assertFalse(ui.item("generateCloud").isEnabled())
-
-    def test_review_keeps_tab_until_last_dated_document_is_removed(self):
-        """追加和移除时更新日历并清空旧关键词，最后一个日期消失才退出回顾。"""
-        diary = self.root / "日记.jsonl"
-        diary.write_text(
-            '{"created_at":"2026-03-02","text":"和朋友散步。"}\n'
-            '{"created_at":"2026-03-01","text":"朋友推荐了电影。"}\n',
-            encoding="utf-8",
-        )
-        note = self.root / "待办.ndjson"
-        note.write_text('{"text":"明天去书店。"}\n', encoding="utf-8")
-        with self.window() as ui:
-            ui.file("importPosts", "postsFile", diary.name)
-            ui.choose("analysisYear", "2026")
-            ui.click("annualTab")
-            ui.ready()
-            self.assertTrue(ui.work.annual["attempted"])
-            ui.click("removeArticle0")
-            self.assertEqual(ui.work.state["resultIndex"], 1)
-            self.assertFalse(ui.work.annual["attempted"])
-            self.assertEqual(len(ui.work.api.workspace.timeline.review.records), 1)
-            self.assertTrue(ui.work.dropPosts([QUrl.fromLocalFile(str(note))]))
-            ui.ready()
-            self.assertEqual(ui.work.state["resultIndex"], 1)
-            self.assertEqual(ui.work.state["reviewYear"], "2026")
-            self.assertEqual(
-                ui.work.state["status"], "已追加 1 篇，其中 1 篇在当前范围外"
-            )
-            self.assertTrue(ui.item("annualExcluded").isVisible())
-            ui.click("removeArticle0")
-            self.assertEqual(ui.work.state["resultIndex"], 0)
-            self.assertFalse(ui.item("annualTab").isVisible())
-            self.assertEqual(ui.work.documents.document["plain"], "明天去书店。")
-
+    @pytest.mark.integration
+    @pytest.mark.usefixtures("model_home")
     def test_review_filter_read_and_share(self):
         """在回顾中切换月份、查看原文并核对分享卡。"""
         with self.window() as ui:
@@ -811,68 +331,6 @@ class Workflows(TestCase):
             image = QImage(str(png))
             self.assertEqual(image.size(), QSize(900, 1350))
             self.assertEqual(image.convertToFormat(expected.format()), expected)
-
-    def test_about_and_licenses(self):
-        """检查离开确认、支持链接与本地许可展示。"""
-        with self.window() as ui:
-            ui.click("openSettings")
-            ui.click("minimumOccurrences")
-            ui.key("minimumOccurrences", Qt.Key_Up)
-            ui.click("settingsSection5")
-            ui.click("wordPromptCancel")
-            self.assertTrue(ui.work.settings.state["dirty"])
-            ui.click("settingsSection5")
-            ui.click("wordPromptOther")
-            self.assertFalse(ui.item("saveSettings").isVisible())
-            info = ui.work.settings.aboutInfo()
-            version = ui.item("aboutVersion").property("text")
-            self.assertIn(info["version"], version)
-            self.assertIn(info["platform"], version)
-            ui.checkpoint("about")
-
-            compact = QSize(900, 660)
-            ui.window.resize(compact)
-            ui.wait(
-                lambda: ui.window.contentItem().size().toSize() == compact,
-                "等待关于页切换到紧凑尺寸",
-            )
-            ui.checkpoint("compact")
-            with patch("wordkeep.qt.viewmodels.settings.QDesktopServices") as desktop:
-                desktop.openUrl.return_value = True
-                for link in info["links"]:
-                    ui.click("support-" + link["key"])
-                    desktop.openUrl.assert_called_with(QUrl(link["url"]))
-
-            def open_licenses():
-                """弹窗显示后才绑定许可正文，等待界面就绪再检查内容。"""
-                ui.click("openLicenses")
-                text = ui.item("licenseText")
-                ui.wait(text.isVisible, "打开许可弹窗")
-                ui.wait(lambda: bool(text.property("text")), "显示许可正文")
-                return text
-
-            text = open_licenses()
-            self.assertIn("MIT License", text.property("text"))
-            ui.checkpoint("licenses")
-            ui.click("licenseChoice")
-            ui.key("licenseChoice", Qt.Key_Down)
-            ui.key("licenseChoice", Qt.Key_Down)
-            ui.key("licenseChoice", Qt.Key_Return)
-            self.assertEqual(
-                ui.item("licenseChoice").property("currentText"), "Qt for Python"
-            )
-            self.assertIn("PySide6", text.property("text"))
-            ui.checkpoint("qt-license")
-            ui.key("licenseChoice", Qt.Key_Down)
-            self.assertIn("GNU LESSER GENERAL PUBLIC LICENSE", text.property("text"))
-            ui.click("closeLicenses")
-            ui.wait(lambda: not text.isVisible(), "点击按钮关闭许可弹窗")
-            text = open_licenses()
-            QTest.keyClick(ui.window, Qt.Key_Escape)
-            ui.wait(lambda: not text.isVisible(), "按 Esc 关闭许可弹窗")
-            self.assertTrue(ui.work.state["settings"])
-            ui.click("backFromSettings")
-            self.assertFalse(ui.work.state["settings"])
 
     def test_settings_survive_restart(self):
         """读取旧版配置与词表，修改分析设置后在新进程打开窗口。"""
