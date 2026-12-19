@@ -21,7 +21,8 @@ class Arguments(BaseModel):
 class ReadState(Arguments):
     """先读取版本、原文数量、范围、分析设置、词表、成图、任务及错误详情。
 
-    需要字体和配色名称时传 options=true。
+    scope 为 all、undated、range 或空。dated_count、undated_count 统计全部原文，
+    scope_count 表示本次分析篇数。需要字体和配色名称时传 options=true。
     """
 
     options: bool = False
@@ -36,9 +37,10 @@ class Change(Arguments):
 class ImportFiles(Change):
     """从素材授权目录读取相对或绝对路径。
 
-    单份 JSONL/NDJSON 使用 replace。
-    文章支持 TXT、MD、DOC、DOCX、ZIP 和目录。
-    append 只追加文章。
+    paths 可混选 JSONL、NDJSON、TXT、MD、DOC、DOCX、ZIP 和目录。
+    目录与 ZIP 递归读取普通文章，记录文件请直接选中。
+    replace 替换全部。append 保留当前范围，追加记录或文章，跳过已导入的来源。
+    批量导入按文件勾选。成功追加后 outside_scope_count 表示本次新增中落在范围外的篇数。
     waiting 时请用户在窗口确认。
     """
 
@@ -46,24 +48,25 @@ class ImportFiles(Change):
     mode: Literal["replace", "append"] = "replace"
 
 
-class RemoveArticle(Change):
-    """从当前工作台移除一篇普通文章，保留磁盘上的原文件。
+class RemoveDocument(Change):
+    """从当前分析范围中移除一条记录或一篇普通文章，保留磁盘上的原文件。
 
     document_id 来自 search_documents。最后一篇由用户在窗口确认。
-    移除后重新分析。带日期记录仅支持按时段筛选。
+    移除后重新分析。当前范围变空时自动回到全部内容。
     """
 
     document_id: Text
 
 
 class SetScope(Change):
-    """设置带日期记录的分析范围。
+    """设置当前工作台的原文范围。
 
-    all 选全部，year 选全年，month 或 hour 需同时给 year。
+    all 包含所有原文，undated 只选无日期原文。日期筛选只含有日期的原文。
+    year 选全年，month 或 hour 需同时给 year。
     day 用 YYYY-MM-DD，range 给 start 和 end，包含首尾两天。
     """
 
-    kind: Literal["all", "year", "month", "day", "hour", "range"]
+    kind: Literal["all", "undated", "year", "month", "day", "hour", "range"]
     year: int | None = Field(default=None, ge=1, le=9999)
     month: int | None = Field(default=None, ge=1, le=12)
     hour: int | None = Field(default=None, ge=0, le=23)
@@ -241,7 +244,7 @@ class CancelTask(Arguments):
 TOOLS: dict[str, type[Arguments]] = {
     "get_state": ReadState,
     "import_files": ImportFiles,
-    "remove_article": RemoveArticle,
+    "remove_article": RemoveDocument,
     "set_scope": SetScope,
     "set_analysis_settings": SetAnalysisSettings,
     "analyze": Analyze,

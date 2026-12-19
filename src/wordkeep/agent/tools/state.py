@@ -10,6 +10,7 @@ from wordkeep.agent.access import AgentSettings
 from wordkeep.agent.tools.bridge import Data
 from wordkeep.application import Action, Snapshot
 from wordkeep.domain.cloud import TextMaskSettings
+from wordkeep.domain.sources import AnalysisRange
 from wordkeep.infrastructure.system import SystemFont
 
 type Resources = Callable[[], tuple[tuple[SystemFont, ...], tuple[str, ...]]]
@@ -59,6 +60,9 @@ def summary(state: Snapshot) -> Data:
         version=version(state),
         source=state.source,
         total_count=state.total_count,
+        dated_count=state.dated_count,
+        undated_count=state.undated_count,
+        scope="range" if isinstance(state.scope, AnalysisRange) else state.scope,
         scope_count=state.scope_count,
         analysis=analysis,
         analysis_settings=asdict(state.analysis_settings)
@@ -114,7 +118,9 @@ def describe(
         task=asdict(state.task) if state.task else None,
         confirmation=state.confirmation,
         unavailable={
-            action.value: reason
+            (
+                "remove_article" if action == Action.REMOVE_DOCUMENT else action.value
+            ): reason
             for action in Action
             if (reason := state.unavailable(action))
         },

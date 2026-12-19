@@ -25,8 +25,9 @@ from wordkeep.application import (
     Status,
     WorkbenchAPI,
 )
-from wordkeep.application.sources import DocumentPage, DocumentText, import_kind
+from wordkeep.application.sources import DocumentPage, DocumentText
 from wordkeep.domain.cloud import Mask, TextMaskSettings
+from wordkeep.domain.sources import Scope
 from wordkeep.domain.wordlists import Membership
 
 
@@ -41,8 +42,8 @@ def scope(api: WorkbenchAPI, target: args.SetScope) -> Operation:
     """按目标设置范围，校验参数组合并避免先切年再选月份。"""
     fields = target.model_dump(exclude_none=True, exclude={"kind", "expected_version"})
     match target.kind, set(fields):
-        case "all", given if not given:
-            return api.set_year(None)
+        case "all" | "undated", given if not given:
+            return api.set_scope(Scope(target.kind))
         case "year", given if given == {"year"}:
             return api.set_year(target.year)
         case "month" | "hour", given if given == {"year", target.kind}:
@@ -311,16 +312,13 @@ class Commands:
                 return Reply(dict(status="preview", **summary(state), **extra))
             op = api.update_word_list(request.words, target, expected=state.version)
         elif isinstance(request, args.ImportFiles):
-            append = request.mode == "append"
-            if append and (
-                state.source == "records" or import_kind(paths) == "records"
-            ):
-                return blocked(Reason.INVALID_ARGUMENT, state)
             op = api.import_files(
-                paths, append=append, confirm_replace=True, expected=state.version
+                paths,
+                append=request.mode == "append",
+                expected=state.version,
             )
-        elif isinstance(request, args.RemoveArticle):
-            op = api.remove_article(request.document_id, expected=state.version)
+        elif isinstance(request, args.RemoveDocument):
+            op = api.remove_document(request.document_id, expected=state.version)
         elif isinstance(request, args.SetScope):
             op = scope(api, request)
         elif isinstance(request, args.SetAnalysisSettings):
@@ -358,6 +356,8 @@ class Commands:
             image = None
             if op.status == Status.SUCCEEDED:
                 result.update(extra)
+                if isinstance(request, args.ImportFiles) and request.mode == "append":
+                    result["outside_scope_count"] = current.outside_after_append(state)
                 if isinstance(request, args.GenerateCloud) and request.thumbnail:
                     image = api.workspace.export_png
                     result["image_kind"] = "cloud"

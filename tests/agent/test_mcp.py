@@ -692,7 +692,7 @@ def test_analysis_settings_and_empty_result(tmp_path, font_path):
                 "remove_article",
                 document_id="1",
                 expected_version=loaded["version"],
-                error="no_articles",
+                error="invalid_argument",
             )
             result = await call(session, "analyze", expected_version=loaded["version"])
             changed = await call(
