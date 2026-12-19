@@ -50,7 +50,7 @@ Dialog {
             objectName: "articleDateExplanation"
             visible: dialog.api.state.hasUndated
             Layout.fillWidth: true
-            text: "普通文章中的日期会作为正文保留。想按日期查看，可以把有日期的内容整理成 JSONL 记录文件，再和其余文章一起导入。"
+            text: "一篇文章可以在文件名开头写上日期，如「2026-04-03 游记.txt」。多条消息或日记可整理成一个 JSONL 文件，有日期的按日期查看，其余保留在「无日期」中。"
             wrapMode: Text.Wrap
             font.pixelSize: Theme.bodySize
             color: Theme.ink

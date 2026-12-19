@@ -318,7 +318,7 @@ ApplicationWindow {
         objectName: "postsFile"
         title: root.appendFiles ? "追加原文" : root.work.filename ? "替换全部" : "打开文件"
         fileMode: FileDialog.OpenFiles
-        nameFilters: ["支持的文件 (*.jsonl *.ndjson *.txt *.md *.doc *.docx *.zip)", "带日期的记录 (*.jsonl *.ndjson)", "文章 (*.txt *.md *.doc *.docx *.zip)", "所有文件 (*)"]
+        nameFilters: ["支持的文件 (*.jsonl *.ndjson *.txt *.md *.doc *.docx *.zip)", "记录 (*.jsonl *.ndjson)", "文章 (*.txt *.md *.doc *.docx *.zip)", "所有文件 (*)"]
         onAccepted: root.controller.openFiles(selectedFiles, root.appendFiles)
     }
     FolderDialog {

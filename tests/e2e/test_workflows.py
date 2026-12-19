@@ -20,6 +20,7 @@ from PySide6.QtTest import QTest
 
 from tests.e2e.ui import ARTIFACTS, application, launch
 from wordkeep.application import Reason, Status
+from wordkeep.application.sources import read_records
 from wordkeep.domain.wordlists import Membership
 from wordkeep.infrastructure.storage import cached_system_fonts, font_catalog_path
 
@@ -248,6 +249,14 @@ class Workflows(TestCase):
                 ui.checkpoint("preview")
                 ui.click("copyImportPrompt")
                 write.assert_called_once_with(expected)
+                lines = [line for line in expected.splitlines() if line.startswith("{")]
+                sample = self.root / "posts.jsonl"
+                sample.write_text("\n".join(lines), encoding="utf-8")
+                dated, undated, timed = read_records(sample)
+                self.assertIsNone(dated.require_time().clock)
+                self.assertIsNone(undated.timestamp)
+                self.assertEqual(timed.require_time().raw, "2026-04-06T18:30:00+08:00")
+                self.assertIn("\n", timed.post.text)
                 self.assertIn("已复制", ui.item("promptCopyFeedback").property("text"))
                 ui.checkpoint("copied")
                 ui.click("closeImportPrompt")
