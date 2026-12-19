@@ -97,9 +97,11 @@ def test_cancellation_before_analysis_uses_no_model(run, local):
 
 def test_worker_lazily_creates_one_annotator_for_multiple_batches(monkeypatch, local):
     monkeypatch.setattr(scheduling, "_get_worker_annotator", None)
-    monkeypatch.setattr(scheduling, "parent_process", lambda: None)
+    watch = Mock()
+    monkeypatch.setattr(scheduling, "watch_parent_exit", watch)
     local.return_value.annotate.side_effect = lambda *args: iter(annotations(*args))
     scheduling._init_worker(local)
+    watch.assert_called_once_with()
     local.assert_not_called()
     for batch in (["朋友。"], ["书店。", "散步。"]):
         result = scheduling._annotate_in_worker(batch, frozenset())

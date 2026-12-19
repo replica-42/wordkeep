@@ -1,6 +1,8 @@
 """组织词云排版、蒙版预览、生成和导出。
 
 CloudCommands 从当前工作区读取词频和排版，生成与导出返回 Operation。
+正式生成和重新排版各使用一次性进程，取消或关闭工作台时终止该进程。
+固定布局换色和蒙版预览仍由现有后台线程完成。
 SavedLayout.capture(workspace) 提取普通排版与已应用的文字蒙版配方。
 WorkspaceStore(profile).read() 返回 SavedLayout。save(state, *sections)
 可指定 "cloud" 或 "mask" 分区，省略分区名时保存两者。

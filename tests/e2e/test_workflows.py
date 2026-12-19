@@ -4,8 +4,11 @@ import json
 import shutil
 import subprocess
 import sys
+from functools import partial
+from multiprocessing import active_children
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -30,6 +33,13 @@ POSTS = (
     ("2026-04-03", "电影散场以后，和朋友聊起了旅行。"),
     ("2026-04-04", "清晨和朋友去公园跑步。"),
 )
+
+
+def _hold_render(ready, *args, **kwargs):
+    """通知窗口测试子进程已经进入计算，随后等待它被终止。"""
+    ready.touch()
+    Event().wait(30)
+    raise TimeoutError("未能终止词云进程")
 
 
 @pytest.mark.integration
@@ -105,6 +115,53 @@ class Workflows(TestCase):
         self.assertTrue(ui.work.api.workspace.output.rendered_words)
         ui.checkpoint(checkpoint)
         return ui.work.api.workspace.output
+
+    def test_cancel_and_close_terminate_render_process(self):
+        """在子进程计算期间取消或关窗，核对进程退出、旧图保留和再次生成。"""
+        with self.window() as ui:
+            api = ui.work.api
+            api.import_files([self.source])
+            ui.ready()
+            api.analyze()
+            ui.ready()
+            previous = self.generate(ui)
+            revision = api.revision
+
+            def start_render(name):
+                ready = self.root / name
+                existing = set(active_children())
+                with patch(
+                    "wordkeep.application.cloud.runner.generate_wordcloud",
+                    partial(_hold_render, ready),
+                ):
+                    operation = api.generate_cloud(force=True)
+                    ui.wait(ready.exists, "等待子进程开始排版")
+                (worker,) = set(active_children()) - existing
+                return operation, worker
+
+            task, worker = start_render("cancel")
+            ui.click("cancelJob")
+            ui.ready()
+            ui.wait(lambda: not worker.is_alive(), "取消后回收进程")
+            self.assertNotEqual(worker.exitcode, 0)
+            self.assertEqual(task.status, Status.CANCELLED)
+            self.assertEqual(api.revision, revision)
+            self.assertIs(api.workspace.output, previous)
+            self.assertTrue(ui.item("exportCloud").isEnabled())
+            self.assertIsNot(self.generate(ui), previous)
+
+            escaping, worker = start_render("escape")
+            QTest.keyClick(ui.window, Qt.Key_Escape)
+            ui.wait(lambda: escaping.done, "Esc 取消工作台发起的生成")
+            ui.wait(lambda: not worker.is_alive(), "Esc 取消后回收进程")
+            self.assertEqual(escaping.status, Status.CANCELLED)
+
+            closing_task, closing_worker = start_render("close")
+            ui.window.close()
+            ui.wait(lambda: closing_task.done, "关闭窗口时取消生成")
+            ui.wait(lambda: not closing_worker.is_alive(), "关窗后回收进程")
+            self.assertNotEqual(closing_worker.exitcode, 0)
+            self.assertEqual(closing_task.status, Status.CANCELLED)
 
     def test_python_commands_and_window_share_one_cloud(self):
         """交替通过命令和窗口操作，核对版本保护和导出内容。"""

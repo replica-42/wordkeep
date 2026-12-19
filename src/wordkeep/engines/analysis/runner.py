@@ -12,9 +12,8 @@ from concurrent.futures import (
 )
 from concurrent.futures.process import BrokenProcessPool
 from functools import cache
-from multiprocessing import get_context, parent_process
-from multiprocessing.process import BaseProcess
-from threading import Event, Lock, Thread
+from multiprocessing import get_context
+from threading import Event, Lock
 
 from wordkeep.engines.analysis.pipeline import analyze
 from wordkeep.engines.analysis.types import (
@@ -25,7 +24,11 @@ from wordkeep.engines.analysis.types import (
     Post,
     WordLists,
 )
-from wordkeep.infrastructure.system import available_memory, is_allocation_error
+from wordkeep.infrastructure.system import (
+    available_memory,
+    is_allocation_error,
+    watch_parent_exit,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -59,15 +62,7 @@ def _init_worker(load_annotator: Callable[[], Annotator]) -> None:
     global _get_worker_annotator
     # 首批任务才加载标注器，让加载异常随任务返回，交给运行器判断是否重试。
     _get_worker_annotator = cache(load_annotator)
-    parent = parent_process()
-    if parent is not None:
-        Thread(target=_exit_after_parent, args=(parent,), daemon=True).start()
-
-
-def _exit_after_parent(parent: BaseProcess) -> None:
-    """等待父进程结束，随后立即退出推理子进程。"""
-    parent.join()
-    os._exit(0)
+    watch_parent_exit()
 
 
 def _annotate_in_worker(sentences: Sequence[str], dictionary: frozenset[str]) -> Batch:

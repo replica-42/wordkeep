@@ -1,4 +1,4 @@
-"""查询操作系统提供的用户目录、字体和内存信息。
+"""查询用户目录、字体和内存信息，管理计算子进程的退出。
 
 用户目录
     profile_directory() 返回当前平台的 Wordkeep 用户目录路径。
@@ -17,6 +17,9 @@
     'Wordkeep'
     >>> is_allocation_error(MemoryError())
     True
+
+子进程
+    watch_parent_exit() 在子进程初始化时调用，父进程退出后结束子进程。
 """
 
 from wordkeep.infrastructure.system.fonts import (
@@ -27,6 +30,7 @@ from wordkeep.infrastructure.system.fonts import (
 )
 from wordkeep.infrastructure.system.memory import available_memory, is_allocation_error
 from wordkeep.infrastructure.system.paths import profile_directory
+from wordkeep.infrastructure.system.processes import watch_parent_exit
 
 __all__ = [
     "SystemFont",
@@ -36,4 +40,5 @@ __all__ = [
     "is_allocation_error",
     "list_system_fonts",
     "profile_directory",
+    "watch_parent_exit",
 ]

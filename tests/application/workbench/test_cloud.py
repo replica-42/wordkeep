@@ -1,7 +1,13 @@
-"""验证生成版本、固定布局换色与按字导出。"""
+"""验证生成进程、版本、固定布局换色与按字导出。"""
 
+import os
+from concurrent.futures import CancelledError, ProcessPoolExecutor
+from multiprocessing import active_children, parent_process
+from threading import Event
+from unittest.mock import patch
 from zipfile import ZipFile
 
+import pytest
 from PIL import Image
 
 from wordkeep.application import (
@@ -10,8 +16,55 @@ from wordkeep.application import (
     Status,
 )
 from wordkeep.application.cloud import WorkspaceStore, render_mask
+from wordkeep.application.cloud import runner as cloud_runner
 from wordkeep.application.workbench import open_workspace
 from wordkeep.domain.cloud import TextMaskSettings
+
+
+def _crash_render(*args, **kwargs):
+    """模拟渲染子进程在返回结果前意外退出。"""
+    if parent_process() is None:
+        raise AssertionError("渲染需要在独立进程内运行")
+    os._exit(1)
+
+
+def test_only_new_layout_starts_a_process(analyzed, control):
+    """每次排版各用一个进程，提前取消、复用和换色都不启动进程。"""
+    api = analyzed
+    existing = set(active_children())
+    with patch.object(
+        cloud_runner, "ProcessPoolExecutor", wraps=ProcessPoolExecutor
+    ) as pools:
+        stop = Event()
+        stop.set()
+        with pytest.raises(CancelledError):
+            cloud_runner.generate_in_process(
+                {"walk": 2}, api.workspace.layout.config(), mask=None, cancelled=stop
+            )
+        pools.assert_not_called()
+        control.finish(api.generate_cloud())
+        assert pools.call_count == 1
+        assert not set(active_children()) - existing
+        control.finish(api.generate_cloud())
+        control.finish(api.set_layout("colormap", "viridis"))
+        assert pools.call_count == 1
+        control.finish(api.generate_cloud(force=True))
+        assert pools.call_count == 2
+        assert not set(active_children()) - existing
+
+
+def test_render_process_failure_preserves_output_and_allows_retry(analyzed, control):
+    """进程异常结束时保留上次成图，下一次生成重新启动进程。"""
+    api = analyzed
+    control.finish(api.generate_cloud())
+    previous, revision = api.workspace.output, api.revision
+    with patch.object(cloud_runner, "generate_wordcloud", _crash_render):
+        failed = control.finish(api.generate_cloud(force=True), Status.FAILED)
+    assert "词云生成进程意外退出" in failed.error
+    assert api.workspace.output is previous and api.revision == revision
+    assert api.snapshot().exportable
+    control.finish(api.generate_cloud(force=True))
+    assert api.revision.image > revision.image and not api.snapshot().error
 
 
 def test_max_words_matches_snapshot_and_persisted_layout(api, control):

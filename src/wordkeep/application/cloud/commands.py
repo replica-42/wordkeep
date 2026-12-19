@@ -5,6 +5,7 @@ from pathlib import Path
 
 from wordkeep.application.cloud.layout import SavedLayout, WorkspaceStore
 from wordkeep.application.cloud.masks import read_mask
+from wordkeep.application.cloud.runner import generate_in_process
 from wordkeep.application.tasks import Operation, Reason, TaskRunner
 from wordkeep.domain.cloud import CloudSettings, Layout, Mask
 from wordkeep.domain.workspace import Workspace
@@ -12,7 +13,6 @@ from wordkeep.engines.cloud import (
     WordCloudLayout,
     WordCloudResult,
     export_glyph_zip,
-    generate_wordcloud,
     list_colormaps,
     recolor_wordcloud,
 )
@@ -118,8 +118,11 @@ class CloudCommands:
 
         return self._jobs.start(
             "generate",
-            lambda *_: generate_wordcloud(
-                analysis.frequencies, config, mask=mask.data if mask else None
+            lambda stop, _: generate_in_process(
+                analysis.frequencies,
+                config,
+                mask=mask.data if mask else None,
+                cancelled=stop,
             ),
             accept,
         )
