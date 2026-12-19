@@ -97,7 +97,7 @@ class Workflows(TestCase):
         """通过年份控件选择记录并执行分析。"""
         self.load_posts(ui)
         ui.choose("analysisYear", "2026")
-        self.assertEqual(ui.item("analyzePosts").property("text"), "分析 8 条")
+        self.assertEqual(ui.item("analyzePosts").property("text"), "分析 8 篇")
         ui.click("analyzePosts")
         ui.ready()
         self.assertEqual(ui.item("analyzePosts").property("text"), "已分析")
@@ -105,7 +105,7 @@ class Workflows(TestCase):
         self.assertTrue(ui.item("emptyCanvas").isVisible())
         self.assertEqual(ui.item("cloudPreviewHint").property("text"), "尚未生成词云")
         self.assertEqual(ui.work.termDetail["word"], "朋友")
-        self.assertEqual(ui.item("readTerm").property("text"), "查看 8 条原文")
+        self.assertEqual(ui.item("readTerm").property("text"), "查看 8 篇原文")
         ui.checkpoint("analysis")
 
     def generate(self, ui, checkpoint="generated"):
@@ -180,7 +180,7 @@ class Workflows(TestCase):
             self.assertEqual(events, [api.snapshot()])
             self.assertEqual(ui.item("reviewYear").property("currentText"), "2026")
             self.assertEqual(ui.work.state["selectionKey"], "3")
-            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 4 条")
+            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 4 篇")
             api.analyze()
             ui.ready()
             self.assertEqual(api.terms("朋友")[0].document_count, 4)
@@ -191,7 +191,7 @@ class Workflows(TestCase):
             api.memberships(["朋友", "书店"])
             self.assertEqual((ui.work.termPage, ui.work.termDetail), (page, detail))
             self.assertEqual(api.version, version)
-            self.assertEqual(ui.item("readTerm").property("text"), "查看 4 条原文")
+            self.assertEqual(ui.item("readTerm").property("text"), "查看 4 篇原文")
             self.assertTrue(ui.item("generateCloud").isEnabled())
             api.generate_cloud()
             ui.ready()
@@ -280,7 +280,6 @@ class Workflows(TestCase):
             self.load_posts(ui)
             self.assertFalse(ui.item("previewImportPrompt").isVisible())
             self.assertFalse(ui.item("articleDateHelp").isVisible())
-            ui.click("sourceMenu")
             ui.click("blogImportPrompt")
             self.assertTrue(ui.item("importPromptBody").isVisible())
             self.assertFalse(ui.item("articleDateExplanation").isVisible())
@@ -582,11 +581,13 @@ class Workflows(TestCase):
             self.assertEqual(ui.work.termDetail["docs"], 2)
             self.assertEqual(ui.work.termPage["rows"][0]["count"], "2")
             ui.checkpoint("narrow")
-            ui.click("sourceMenu")
+            ui.click("filesTab")
+            ui.click("replaceMenu")
             ui.file("replaceFiles", "postsFile", self.source.name)
             ui.click("articlePromptCancel")
             self.assertEqual(ui.work.termDetail["docs"], 2)
-            ui.click("sourceMenu")
+            ui.click("filesTab")
+            ui.click("replaceMenu")
             ui.file("replaceFiles", "postsFile", self.source.name)
             ui.click("articlePromptSave")
             self.assertTrue(ui.item("annualTab").isVisible())
@@ -594,7 +595,8 @@ class Workflows(TestCase):
             self.assertEqual(ui.work.state["totalPosts"], str(len(POSTS)))
             ui.click("annualTab")
             ui.ready()
-            ui.click("sourceMenu")
+            ui.click("filesTab")
+            ui.click("replaceMenu")
             ui.file("replaceFiles", "postsFile", path.name)
             ui.click("articlePromptSave")
             self.assertEqual(ui.work.state["resultIndex"], 0)
@@ -705,7 +707,7 @@ class Workflows(TestCase):
             )
             ui.click("openSettings")
             ui.click("settingsSection1")
-            self.assertEqual(ui.item("wordEditor").property("text").strip(), "旅行随笔")
+            self.assertEqual(ui.item("wordListRow0").property("text"), "旅行随笔")
             ui.click("backFromSettings")
             api.import_files([self.source])
             ui.ready()
@@ -774,7 +776,7 @@ class Workflows(TestCase):
             self.assertEqual(ui.work.state["resultIndex"], 1)
             self.assertEqual(ui.work.state["reviewYear"], "2026")
             self.assertEqual(
-                ui.work.state["status"], "已追加 1 条，其中 1 条在当前范围外"
+                ui.work.state["status"], "已追加 1 篇，其中 1 篇在当前范围外"
             )
             self.assertTrue(ui.item("annualExcluded").isVisible())
             ui.click("removeArticle0")
@@ -788,16 +790,24 @@ class Workflows(TestCase):
             self.load_posts(ui)
             ui.click("annualTab")
             ui.ready()
-            self.assertIn("记录", ui.item("sourcesTab").property("text"))
+            self.assertIn("原文", ui.item("sourcesTab").property("text"))
+            story = ui.item("annualStory")
+            self.assertAlmostEqual(
+                story.property("lineHeight") / story.property("font").pixelSize(),
+                1.6,
+                delta=0.04,
+            )
             self.assertNotIn("时段", ui.item("reviewPeriodHint").property("text"))
+            ui.click("filesTab")
             ui.click("reviewMonth-3")
-            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 4 条")
+            self.assertEqual(ui.work.state["detailIndex"], 1)
+            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 4 篇")
             self.assertEqual(
-                ui.item("activeFilter").property("text"), "2026 年 3 月 · 4 条记录"
+                ui.item("activeFilter").property("text"), "2026 年 3 月 · 4 篇原文"
             )
             ui.checkpoint("march")
             ui.click("reviewMonth-3")
-            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 8 条")
+            self.assertEqual(ui.item("analyzePosts").property("text"), "分析 8 篇")
             ui.scroll_to_keywords()
             ui.click("reviewKeyword-朋友")
             self.assertEqual(ui.item("readingWord").property("text"), "朋友")

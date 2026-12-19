@@ -8,6 +8,7 @@ ColumnLayout {
     required property var agent
     required property string readingFamily
     readonly property var settings: session.state
+    readonly property bool wordSection: settings.section === 1 || settings.section === 2
     readonly property bool showingAbout: settings.section === 5
     readonly property bool licenseOpen: !!about.item && about.item.licenseOpen
     spacing: 0
@@ -105,8 +106,54 @@ ColumnLayout {
                             font.bold: true
                             Layout.bottomMargin: 8
                         }
-                        FieldLabel {
-                            text: "最少出现次数"
+                        RowLayout {
+                            spacing: 6
+                            FieldLabel {
+                                text: "最少出现次数"
+                            }
+                            ToolButton {
+                                id: minimumHelp
+                                objectName: "minimumHelp"
+                                implicitWidth: 22
+                                implicitHeight: 22
+                                hoverEnabled: true
+                                padding: 0
+                                Accessible.name: "最少出现次数的计算方式"
+                                Accessible.description: explanation
+                                readonly property string explanation: "按当前分析范围累计每个词的出现次数。\n设为 2 时，同一篇里出现两次，或两篇里各出现一次，都算达标。\n个人词典里的词出现一次就会保留。停用词始终排除。"
+                                contentItem: Label {
+                                    text: "?"
+                                    font.bold: true
+                                    font.pixelSize: Theme.metaSize
+                                    color: Theme.green
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                background: Rectangle {
+                                    radius: width / 2
+                                    border.color: minimumHelp.hovered ? Theme.green : Theme.line
+                                    color: Theme.paper
+                                }
+                                ToolTip {
+                                    objectName: "minimumTooltip"
+                                    visible: minimumHelp.hovered || minimumHelp.visualFocus || minimumHelp.down
+                                    x: minimumHelp.width + 8
+                                    y: 0
+                                    width: 344
+                                    padding: 12
+                                    text: minimumHelp.explanation
+                                    contentItem: Label {
+                                        text: minimumHelp.explanation
+                                        color: Theme.paper
+                                        wrapMode: Text.Wrap
+                                        font.pixelSize: Theme.textSize
+                                    }
+                                    background: Rectangle {
+                                        color: Theme.ink
+                                        radius: Theme.controlRadius
+                                    }
+                                }
+                            }
                         }
                         RowLayout {
                             NumberField {
@@ -138,7 +185,9 @@ ColumnLayout {
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        text: pane.settings.cleanup || "每行一个词。加入另一张词表时，会先请你确认移动。"
+                        text: pane.settings.editingWords ? "每行一个词。离开此页会放弃未保存的修改。"
+                            : pane.settings.section === 1 ? "优先把这些词识别为一个整体，出现一次就会保留。"
+                            : "分析时忽略这些词。"
                         color: Theme.muted
                         font.pixelSize: Theme.metaSize
                     }
@@ -146,36 +195,58 @@ ColumnLayout {
                         Layout.fillWidth: true
                         Layout.topMargin: 4
                         horizontalAlignment: Text.AlignRight
+                        visible: pane.settings.editingWords
                         text: pane.settings.count + " 个词"
                         color: Theme.muted
                         font.pixelSize: Theme.metaSize
                     }
-                    ScrollView {
+                    Loader {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.bottomMargin: 8
-                        contentWidth: availableWidth
-                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                        clip: true
-                        TextArea {
-                            objectName: "wordEditor"
-                            text: pane.settings.draft.text ?? ""
-                            Accessible.name: pane.settings.section === 1 ? "个人词典内容" : "停用词内容"
-                            textFormat: TextEdit.PlainText
-                            wrapMode: TextEdit.Wrap
-                            selectByMouse: true
-                            selectionColor: Theme.selection
-                            selectedTextColor: Theme.ink
-                            padding: 8
-                            font.pixelSize: Theme.bodySize
-                            onTextChanged: {
-                                if (activeFocus && pane.settings.draft.text !== undefined && text !== pane.settings.draft.text)
-                                    pane.session.edit("text", text);
-                            }
-                            background: Rectangle {
-                                radius: Theme.controlRadius
-                                color: Theme.paper
-                                border.color: Theme.line
+                        active: pane.wordSection
+                        sourceComponent: pane.settings.editingWords ? editor : savedWords
+                        onLoaded: {
+                            if (pane.settings.editingWords)
+                                item.focusEditor();
+                        }
+                    }
+                    Component {
+                        id: savedWords
+                        WordListView {
+                            words: pane.settings.words
+                            title: pane.settings.sections[pane.settings.section]
+                        }
+                    }
+                    Component {
+                        id: editor
+                        ScrollView {
+                            function focusEditor() { wordEditor.forceActiveFocus(); }
+                            contentWidth: availableWidth
+                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                            clip: true
+                            TextArea {
+                                id: wordEditor
+                                objectName: "wordEditor"
+                                placeholderText: "每行输入一个词"
+                                text: pane.settings.draft.text ?? ""
+                                Accessible.name: pane.settings.section === 1 ? "个人词典内容" : "停用词内容"
+                                textFormat: TextEdit.PlainText
+                                wrapMode: TextEdit.Wrap
+                                selectByMouse: true
+                                selectionColor: Theme.selection
+                                selectedTextColor: Theme.ink
+                                padding: 8
+                                font.pixelSize: Theme.bodySize
+                                onTextChanged: {
+                                    if (pane.settings.editingWords && activeFocus && pane.settings.draft.text !== undefined && text !== pane.settings.draft.text)
+                                        pane.session.edit("text", text);
+                                }
+                                background: Rectangle {
+                                    radius: Theme.controlRadius
+                                    color: Theme.paper
+                                    border.color: Theme.green
+                                }
                             }
                         }
                     }
@@ -260,13 +331,28 @@ ColumnLayout {
                 spacing: 8
                 Label {
                     Layout.fillWidth: true
-                    text: pane.settings.error || pane.settings.notice || (pane.settings.dirty ? "有未保存的修改" : "")
+                    text: pane.settings.error || pane.settings.notice || pane.settings.cleanup || (!pane.wordSection && pane.settings.dirty ? "有未保存的修改" : "")
                     color: pane.settings.error ? Theme.error : Theme.muted
                     wrapMode: Text.Wrap
                     font.pixelSize: Theme.metaSize
                 }
                 ActionButton {
+                    objectName: "editWords"
+                    visible: pane.wordSection && !pane.settings.editingWords
+                    enabled: pane.settings.canEditWords
+                    primary: true
+                    text: "编辑词表"
+                    onClicked: pane.session.beginWordEdit()
+                }
+                ActionButton {
+                    objectName: "cancelWordEdit"
+                    visible: pane.settings.editingWords
+                    text: "取消"
+                    onClicked: pane.session.cancelWordEdit()
+                }
+                ActionButton {
                     objectName: "saveSettings"
+                    visible: !pane.wordSection || pane.settings.editingWords
                     enabled: pane.settings.dirty || !!pane.settings.cleanup
                     primary: true
                     text: pane.settings.section === 0 || pane.settings.section === 3 ? "保存设置" : "保存词表"

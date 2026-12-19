@@ -97,30 +97,31 @@ ScrollView {
             }
             ActionButton {
                 objectName: "sourceMenu"
-                Layout.leftMargin: panel.welcome ? 1 - parent.spacing : 0
-                controlHeight: panel.welcome ? 38 : Theme.controlHeight
+                visible: panel.welcome
+                Layout.leftMargin: 1 - parent.spacing
+                controlHeight: 38
                 square: true
-                primary: panel.welcome
-                flat: !panel.welcome
+                primary: true
                 enabled: panel.work.canImport
-                Accessible.name: panel.welcome ? "更多输入方式" : "替换全部或预览整理指令"
+                Accessible.name: "更多输入方式"
                 ToolTip.visible: hovered
                 ToolTip.text: Accessible.name
                 icon.source: "../assets/arrow-down.svg"
-                onClicked: panel.welcome ? folderMenu.open() : openMenu.open()
+                onClicked: folderMenu.open()
                 ActionMenu {
                     id: folderMenu
                     y: parent.height + 4
                     Action { objectName: "openFolder"; text: "打开文件夹…"; onTriggered: panel.chooseFiles(false, true) }
                 }
-                ActionMenu {
-                    id: openMenu
-                    y: parent.height + 4
-                    width: 198
-                    Action { objectName: "replaceFiles"; text: "替换全部…"; onTriggered: panel.chooseFiles(false, false) }
-                    Action { text: "用文件夹替换全部…"; onTriggered: panel.chooseFiles(false, true) }
-                    Action { objectName: "blogImportPrompt"; text: "预览 AI 整理指令…"; onTriggered: panel.previewPrompt() }
-                }
+            }
+            ActionButton {
+                objectName: "blogImportPrompt"
+                visible: !panel.welcome
+                flat: true
+                text: "AI 整理指令…"
+                leftPadding: 4
+                rightPadding: 4
+                onClicked: panel.previewPrompt()
             }
             Label {
                 Layout.fillWidth: true
@@ -140,16 +141,17 @@ ScrollView {
             Label {
                 objectName: "dateCoverage"
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 horizontalAlignment: Text.AlignRight
                 visible: panel.work.hasDates && panel.work.hasUndated
-                text: "共 " + panel.work.totalPosts + " " + panel.work.unit + " · 有日期 " + panel.work.datedCount + " · 无日期 " + panel.work.undatedCount
+                text: "共 " + panel.work.totalPosts + " 篇 · 有日期 " + panel.work.datedCount + " · 无日期 " + panel.work.undatedCount
                 wrapMode: Text.Wrap
                 color: Theme.muted
                 font.pixelSize: Theme.metaSize
             }
             Label {
                 visible: panel.work.singleRecordFile && !(panel.work.hasDates && panel.work.hasUndated)
-                text: "共 " + panel.work.totalPosts + " 条"
+                text: "共 " + panel.work.totalPosts + " 篇"
                 color: Theme.muted
                 font.pixelSize: Theme.metaSize
             }

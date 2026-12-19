@@ -17,8 +17,7 @@ def caption(item: Document) -> tuple[str, str]:
     stamp = item.timestamp
     when = stamp.display.replace("T", " ") if stamp else ""
     if item.origin.line is not None:
-        location = f"{item.origin.path.name} · 第 {item.origin.line:,} 行"
-        return when or "无日期", location
+        return when or "无日期", item.origin.path.name
     # 元数据给出不同日期或额外时刻时，单独标明统计时间。
     if when and not item.label.startswith(when):
         location = f"文档日期 {when}"
@@ -59,12 +58,8 @@ class Documents(QObject):
 
     @property
     def _unit(self) -> str:
-        """年度阅读和纯记录列表用条计数，其余按篇计数。"""
-        return (
-            "条记录"
-            if self._annual or self.api.workspace.source == "records"
-            else "篇原文"
-        )
+        """年度回顾沿用记录口径，工作台按原文篇数统计。"""
+        return "条记录" if self._annual else "篇原文"
 
     @Property(dict, notify=changed)
     def state(self) -> dict[str, Any]:

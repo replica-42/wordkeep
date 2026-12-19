@@ -26,7 +26,6 @@ from wordkeep.qt.adapters import (
 from wordkeep.qt.viewmodels.agent import AgentConnection
 from wordkeep.qt.viewmodels.presentation import (
     STALE,
-    document_unit,
     scope_state,
     single_document,
     task_state,
@@ -100,12 +99,23 @@ class Workbench(Reading):
         analysis = period or before.revision.analysis != after.revision.analysis
         year = source or before.review_year != after.review_year
         w = self.api.workspace
-        if source and not after.dated_count:
-            self.result_index = 0
+        if source:
+            self._imports.filesChanged.emit()
+            if not after.dated_count:
+                self.result_index = 0
         if analysis:
             self._documents.close_reader(reset_list=period)
             self.details.reset()
-            self.detail_index = 0 if after.term_count is not None else 1
+            # 文件页管理全部来源。追加和整份移除留在本页，筛选后展示命中的原文。
+            keep_files = (
+                self.detail_index == 2
+                and after.total_count
+                and source
+                and before.task
+                and before.task.kind in ("append", "remove_file")
+            )
+            if not keep_files:
+                self.detail_index = 0 if after.term_count is not None else 1
             self.termPageChanged.emit()
             self.termChanged.emit()
         if year or self._review is not w.review_result:
@@ -119,10 +129,9 @@ class Workbench(Reading):
         if source and before.task and before.task.kind == "append":
             added = after.total_count - before.total_count
             outside = after.outside_after_append(before)
-            unit = document_unit(after.source)
-            self._notice = f"已追加 {added:,} {unit}"
+            self._notice = f"已追加 {added:,} 篇"
             if outside:
-                self._notice += f"，其中 {outside:,} {unit}在当前范围外"
+                self._notice += f"，其中 {outside:,} 篇在当前范围外"
             self._timer.start(5000)
         self.changed.emit()
 
@@ -202,10 +211,6 @@ class Workbench(Reading):
         return dict(
             **task_state(snapshot, self._notice, self._error),
             **scope,
-            sourceLabel={"records": "记录", "articles": "文章"}.get(
-                snapshot.source, "原文"
-            ),
-            unit=document_unit(snapshot.source),
             single=single_document(self.api.workspace),
             analyzed=count is not None,
             numTerms=f"{count:,}" if count is not None else "—",
@@ -218,6 +223,7 @@ class Workbench(Reading):
             fileHint=self.represented_file or snapshot.filename,
             canAnalyze=count is None and snapshot.unavailable(Action.ANALYZE) is None,
             canImport=snapshot.unavailable(Action.IMPORT) is None,
+            canRemoveFile=snapshot.unavailable(Action.REMOVE_FILE) is None,
             canRemoveDocument=snapshot.unavailable(Action.REMOVE_DOCUMENT) is None,
             canGenerate=snapshot.unavailable(Action.GENERATE) is None,
             canLayout=snapshot.unavailable(Action.LAYOUT) is None,
@@ -302,7 +308,7 @@ class Workbench(Reading):
 
     @Slot(int)
     def setDetailTab(self, index: int) -> None:
-        """切换词频与原文页签。"""
+        """切换词频、原文和文件页签。"""
         self.detail_index = index
         self.changed.emit()
 
@@ -414,7 +420,7 @@ class Workbench(Reading):
             return self.api.snapshot().task is None
         if self.awaiting_confirmation:
             return False
-        if self._in_settings and self.settings_session.dirty:
+        if self._in_settings and self.settings_session.needs_confirmation:
             self.settings_session.navigate(-2)
             return False
         if self.api.confirmation == Reason.IMPORT_REVIEW:

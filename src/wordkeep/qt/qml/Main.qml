@@ -324,14 +324,14 @@ ApplicationWindow {
     FolderDialog {
         id: folderPicker
         objectName: "articleFolder"
-        title: root.appendFiles ? "追加文件夹中的文章" : "打开文章文件夹"
+        title: root.appendFiles ? "追加文件夹中的文章" : root.work.filename ? "用文件夹替换全部" : "打开文章文件夹"
         onAccepted: root.controller.openFiles([selectedFolder], root.appendFiles)
     }
 
     Shortcut {
         sequences: [StandardKey.Open]
         enabled: root.work.canImport && !root.modalOpen
-        onActivated: root.chooseFiles(false, false)
+        onActivated: root.chooseFiles(!!root.work.filename, false)
     }
     Shortcut {
         sequence: "Ctrl+,"
@@ -387,7 +387,9 @@ ApplicationWindow {
         enabled: !wordPrompt.visible && !articlePrompt.visible && !promptPreview.visible
             && (root.sheet || (!root.modalOpen && (root.work.settings || root.work.cancellable || root.controller.documents.state.reading)))
         onActivated: {
-            if (root.work.settings)
+            if (root.work.settings && settingsPane.settings.editingWords)
+                root.controller.settings.cancelWordEdit();
+            else if (root.work.settings)
                 root.controller.settings.navigate(-1);
             else if (root.work.cancellable)
                 root.controller.cancel();

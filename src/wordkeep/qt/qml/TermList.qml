@@ -23,7 +23,6 @@ PaneSplit {
     readonly property bool editable: !work.busy && !work.stale
     readonly property bool picking: multiple.checked
     readonly property var work: api.state
-    readonly property string unit: work.unit
     readonly property var pageData: api.termPage
     readonly property var detail: api.termDetail
     function actionFor(item, target) {
@@ -57,42 +56,16 @@ PaneSplit {
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
-            InputField {
-                id: search
+            WordSearch {
                 Layout.fillWidth: true
                 Layout.leftMargin: 4
                 Layout.rightMargin: 4
                 Layout.topMargin: 8
                 Layout.bottomMargin: 6
-                leftPadding: 30
-                rightPadding: text.length ? 34 : 8
-                placeholderText: "搜索词语"
-                Accessible.name: placeholderText
                 text: panel.pageData.query
-                onTextEdited: {
-                    panel.api.searchTerms(text);
+                onSearchRequested: query => {
+                    panel.api.searchTerms(query);
                     list.positionViewAtBeginning();
-                }
-                Image {
-                    x: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    source: "../assets/search.svg"
-                    width: 16
-                    height: 16
-                }
-                ActionButton {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: search.text.length > 0
-                    flat: true
-                    square: true
-                    icon.source: "../assets/close.svg"
-                    Accessible.name: "清除搜索"
-                    onClicked: {
-                        panel.api.searchTerms("");
-                        list.positionViewAtBeginning();
-                        search.forceActiveFocus();
-                    }
                 }
             }
             ActionButton {
@@ -110,7 +83,7 @@ PaneSplit {
             Layout.preferredHeight: 32
             spacing: 0
             Repeater {
-                model: panel.work.single ? ["词语", "出现次数"] : ["词语", "出现次数", panel.work.sourceLabel + "数"]
+                model: panel.work.single ? ["词语", "出现次数"] : ["词语", "出现次数", "原文数"]
                 delegate: ActionButton {
                     id: sortButton
                     required property int index
@@ -183,7 +156,7 @@ PaneSplit {
                 readonly property var dictAction: panel.actionFor(modelData, "dictionary")
                 readonly property bool chosen: panel.selected.includes(text)
                 highlighted: panel.picking ? chosen : panel.detail.word === modelData.word
-                Accessible.name: text + "，" + modelData.count + " 次，" + modelData.docs + " " + panel.unit
+                Accessible.name: text + "，" + modelData.count + " 次，" + modelData.docs + " 篇"
                 background: Rectangle {
                     color: row.highlighted ? Theme.selection : row.hovered || row.visualFocus ? Theme.hover : "transparent"
                     Rectangle {
@@ -258,7 +231,7 @@ PaneSplit {
                         Layout.fillHeight: true
                         enabled: !panel.work.stale && !panel.work.busy
                         hoverEnabled: true
-                        Accessible.name: "查看「" + row.modelData.word + "」的 " + row.modelData.docs + " " + panel.unit + "原文"
+                        Accessible.name: "查看「" + row.modelData.word + "」的 " + row.modelData.docs + " 篇原文"
                         ToolTip.visible: hovered
                         ToolTip.text: Accessible.name
                         contentItem: Label {
@@ -342,7 +315,7 @@ PaneSplit {
                     objectName: "readTerm"
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    text: panel.work.single ? "在原文中查看" : "查看 " + panel.detail.docs + " " + panel.unit + "原文"
+                    text: panel.work.single ? "在原文中查看" : "查看 " + panel.detail.docs + " 篇原文"
                     enabled: !panel.work.stale && !panel.work.busy
                     onClicked: panel.api.readTerm(panel.detail.word)
                 }

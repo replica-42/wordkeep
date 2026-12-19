@@ -9,7 +9,7 @@ from PySide6.QtGui import QDesktopServices
 
 from wordkeep.application import Status, WorkbenchAPI
 from wordkeep.application.settings import WordListChanged, WordListEditor
-from wordkeep.domain.wordlists import Membership
+from wordkeep.domain.wordlists import Membership, parse_word_list
 from wordkeep.qt.adapters import LINKS, license_files, product_info
 
 SECTIONS = ("分析设置", "个人词典", "停用词", "应用维护", "Agent 连接", "关于")
@@ -48,7 +48,7 @@ QUIT = -2
 
 
 class SettingsSession(QObject):
-    """分区只持有一份草稿，切页、返回和退出共用同一条确认流程。"""
+    """选项离开时确认，词表仅在编辑态显式保存，离开即丢弃本次输入。"""
 
     changed = Signal()
     layoutReset = Signal()
@@ -64,6 +64,7 @@ class SettingsSession(QObject):
         self.preferences = api.preferences
         self.section = 0
         self._draft: OptionDraft | WordListEditor | None = None
+        self._editing_words = False
         self._confirmation: Confirmation | None = None
         self.notice = self.error = ""
 
@@ -71,6 +72,11 @@ class SettingsSession(QObject):
     def dirty(self) -> bool:
         """设置和整表编辑器各自比较草稿与打开时的值。"""
         return self._draft is not None and self._draft.dirty
+
+    @property
+    def needs_confirmation(self) -> bool:
+        """只有普通设置在离开前询问是否保存。"""
+        return isinstance(self._draft, OptionDraft) and self.dirty
 
     @property
     def confirming(self) -> bool:
@@ -83,8 +89,12 @@ class SettingsSession(QObject):
         draft = self._draft
         values: dict[str, Any] = {}
         cleanup = ""
+        words: list[str] = []
         if isinstance(draft, WordListEditor):
-            values["text"] = draft.text
+            if self._editing_words:
+                values["text"] = draft.text
+            else:
+                words = sorted(parse_word_list(draft.text))
             if draft.duplicate_count:
                 cleanup = (
                     f"两份词表中有 {draft.duplicate_count} 个重复词，保存时可清理。"
@@ -99,7 +109,12 @@ class SettingsSession(QObject):
             sections=list(SECTIONS),
             draft=values,
             dirty=self.dirty,
-            count=len({line.strip() for line in text.splitlines() if line.strip()}),
+            editingWords=self._editing_words,
+            canEditWords=isinstance(draft, WordListEditor),
+            words=words,
+            count=len(words)
+            if not self._editing_words
+            else len({line.strip() for line in text.splitlines() if line.strip()}),
             profile=str(self.preferences.profile),
             levels=[dict(label=label, value=value) for label, value in LOG_LEVELS],
             notice=self.notice,
@@ -109,6 +124,7 @@ class SettingsSession(QObject):
     def open(self, section: int) -> None:
         """打开分区，只加载本次要编辑的值。"""
         self.section = section
+        self._editing_words = False
         self.notice = self.error = ""
         self._confirmation = None
         self._draft = None
@@ -126,13 +142,27 @@ class SettingsSession(QObject):
             self.error = str(error)
         self.changed.emit()
 
+    @Slot()
+    def beginWordEdit(self) -> None:
+        """从当前显示的词表进入编辑态。"""
+        if isinstance(self._draft, WordListEditor) and not self.confirming:
+            self._editing_words = True
+            self.notice = ""
+            self.changed.emit()
+
+    @Slot()
+    def cancelWordEdit(self) -> None:
+        """放弃当前输入，重新读取已保存的词表。"""
+        if self._editing_words and not self.confirming:
+            self.open(self.section)
+
     @Slot(str, "QVariant")
     def edit(self, key: str, value: str | int | float) -> None:
         """确认期间保持原草稿，避免确认内容与实际提交内容不同。"""
         draft = self._draft
         if self.confirming:
             return
-        if isinstance(draft, WordListEditor) and key == "text":
+        if isinstance(draft, WordListEditor) and key == "text" and self._editing_words:
             draft.text = str(value)
         elif isinstance(draft, OptionDraft) and key == draft.key:
             draft.value = int(value) if key == "minimum" else str(value)
@@ -178,7 +208,7 @@ class SettingsSession(QObject):
         """切换分区、返回工作台或关闭窗口，待保存时记住目标。"""
         if section == self.section or self.confirming:
             return
-        if self.dirty:
+        if self.needs_confirmation:
             self._confirmation = Confirmation("leave", section)
             self.changed.emit()
         else:
@@ -191,6 +221,7 @@ class SettingsSession(QObject):
             self.changed.emit()
         elif destination in (BACK, QUIT):
             self._draft = None
+            self._editing_words = False
             self.changed.emit()
             (self.closed if destination == BACK else self.quitRequested).emit()
         else:
@@ -208,6 +239,8 @@ class SettingsSession(QObject):
     @Slot()
     def save(self) -> None:
         """写入当前分区，允许直接保存历史重复词的清理结果。"""
+        if isinstance(self._draft, WordListEditor) and not self._editing_words:
+            return
         cleanup = (
             isinstance(self._draft, WordListEditor) and self._draft.duplicate_count
         )
@@ -242,6 +275,7 @@ class SettingsSession(QObject):
                     self._confirmation = Confirmation("review", destination)
                     self.changed.emit()
                     return
+                self._editing_words = False
                 self.notice = "词表已保存。"
             elif isinstance(draft, OptionDraft):
                 if draft.key == "minimum":

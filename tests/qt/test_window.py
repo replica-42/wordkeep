@@ -5,7 +5,8 @@ from threading import Event, get_ident
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QObject, Qt, QUrl
+from PySide6.QtTest import QTest
 
 from tests.e2e.ui import application, launch
 from wordkeep.application import Reason, Status
@@ -54,12 +55,74 @@ def test_document_rows_resize_after_import_and_removal(ui):
     ]
 
 
-def test_settings_conflict_and_quit(ui):
-    """整表草稿遇到外部更新时保留，明确重载后再确认跨表移动。"""
+def test_file_tab_removes_all_documents_across_dates(ui):
+    """先加载文章再追加 JSONL。文件页按来源管理所有日期的原文。"""
+    note = ui.root / "随笔.txt"
+    note.write_text("小城散步。", encoding="utf-8")
+    diary = ui.root / "日记.jsonl"
+    diary.write_text(
+        '{"created_at":"2025-08-14","text":"山顶的晚霞。"}\n'
+        '{"created_at":"2026-04-03","text":"沿海边散步。"}\n',
+        encoding="utf-8",
+    )
+    ui.file("importPosts", "postsFile", note.name)
+    ui.click("importPosts")
+    ui.file("appendFile", "postsFile", diary.name)
+    assert ui.work.documents.page["label"] == "共 3 篇原文"
+    rows = ui.work.documents.page["rows"]
+    assert sum(row["location"] == diary.name for row in rows) == 2
+    ui.choose("analysisYear", "2026")
+    ui.click("filesTab")
+    assert ui.work.imports.files[0]["count"] == "2"
+    ui.click("removeFile0")
+    assert (
+        "全部 2 篇原文，其中 1 篇在当前范围外"
+        in ui.work.imports.state["prompt"]["message"]
+    )
+    ui.click("articlePromptCancel")
+    assert ui.work.api.snapshot().total_count == 3
+    ui.click("removeFile0")
+    ui.click("articlePromptSave")
+    assert ui.work.api.snapshot().scope_count == 1
+    assert not ui.item("annualTab").isVisible()
+    assert [f["name"] for f in ui.work.imports.files] == [note.name]
+    ui.click("sourcesTab")
+    assert ui.item("articleText").isVisible()
+    ui.click("filesTab")
+    ui.click("removeFile0")
+    ui.click("articlePromptSave")
+    assert not ui.work.imports.files and not ui.work.state["filename"]
+    assert note.is_file() and diary.is_file()
+
+
+def test_minimum_help_on_hover(ui):
+    """悬停时说明跨篇累加和两种词表的处理。"""
+    ui.click("openSettings")
+    help_button = ui.item("minimumHelp")
+    tooltip = ui.window.findChild(QObject, "minimumTooltip")
+    assert not tooltip.property("visible")
+    QTest.mouseMove(
+        ui.window, help_button.mapToScene(help_button.boundingRect().center()).toPoint()
+    )
+    ui.wait(lambda: tooltip.property("visible"), "显示最少出现次数说明")
+    assert "两篇里各出现一次" in tooltip.property("text")
+    assert "个人词典" in tooltip.property("text") and "停用词" in tooltip.property(
+        "text"
+    )
+
+
+def test_settings_conflict_and_word_edit(ui):
+    """词表默认只读，编辑时遇到外部更新可重载，移词在保存时确认。"""
     ui.click("openSettings")
     ui.click("settingsSection1")
     session = ui.work.settings
     api = ui.work.api
+    assert ui.item("wordList").isVisible()
+    assert ui.window.findChild(QObject, "wordEditor") is None
+    session.edit("text", "忽略只读输入")
+    assert not session.dirty
+    ui.click("editWords")
+    assert not ui.item("wordEditor").property("readOnly")
     session.edit("text", "旅行")
     lists = api.preferences.word_lists
     old = lists.read()
@@ -71,11 +134,10 @@ def test_settings_conflict_and_quit(ui):
     assert lists.read().dictionary == ""
     ui.click("saveSettings")
     ui.click("wordPromptSave")
-    assert ui.item("wordEditor").property("text") == ""
+    assert ui.item("wordList").property("count") == 0
+    ui.click("editWords")
     session.edit("text", "书店")
-    assert not ui.window.close()
-    assert api.confirmation == Reason.CONFIRM_SETTINGS
-    ui.click("wordPromptSave")
+    ui.click("saveSettings")
     assert "移入" in session.state["prompt"]["message"]
     session.edit("text", "确认期间忽略")
     ui.click("wordPromptCancel")
@@ -83,15 +145,60 @@ def test_settings_conflict_and_quit(ui):
     assert lists.read().membership("书店") == Membership.STOPWORDS
     assert ui.window.isVisible()
     assert session.dirty
-    ui.click("backFromSettings")
-    ui.click("wordPromptSave")
+    ui.click("saveSettings")
     assert "移入" in session.state["prompt"]["message"]
     with patch.object(lists, "save", wraps=lists.save) as save:
         ui.click("wordPromptSave")
         save.assert_called_once()
     assert lists.read().membership("书店") == Membership.DICTIONARY
+    assert ui.item("wordListRow0").property("text") == "书店"
+    ui.click("settingsSection2")
+    ui.click("editWords")
+    ui.key("wordEditor", Qt.Key_X, "x")
+    assert session.dirty and "x" in session.state["draft"]["text"]
+    ui.click("cancelWordEdit")
+    assert ui.item("wordList").property("count") == 0
+    ui.click("editWords")
+    session.edit("text", "取消")
+    QTest.keyClick(ui.window, Qt.Key_Escape)
+    ui.wait(lambda: not session.state["editingWords"], "退出编辑")
+    assert ui.item("wordList").isVisible()
+    ui.click("editWords")
+    session.edit("text", "切换")
+    ui.click("settingsSection1")
+    ui.click("settingsSection2")
+    assert ui.item("wordList").property("count") == 0
+    ui.click("editWords")
+    session.edit("text", "离开")
+    ui.click("backFromSettings")
+    assert "离开" not in lists.read().stopwords
     assert not api.snapshot().in_settings
     assert api.confirmation is None
+
+
+def test_saved_word_lists_filter_and_edit_full_text(ui):
+    """只读时按生效词条列出和筛选。编辑始终打开整表，切换后清除查询。"""
+    ui.click("openSettings")
+    ui.click("settingsSection1")
+    ui.click("editWords")
+    ui.work.settings.edit("text", "湖边\n海风\n 海风 \n\nAlpha\n")
+    ui.click("saveSettings")
+    assert ui.item("wordList").property("count") == 3
+    assert ui.item("wordListRow0").property("text") == "Alpha"
+    ui.click("wordListSearch")
+    ui.key("wordListSearch", Qt.Key_A, "a")
+    assert ui.item("wordList").property("count") == 1
+    ui.click("editWords")
+    assert "湖边" in ui.item("wordEditor").property("text")
+    ui.click("cancelWordEdit")
+    assert ui.item("wordList").property("count") == 3
+    ui.click("wordListSearch")
+    ui.key("wordListSearch", Qt.Key_Q, "q")
+    assert ui.item("wordList").property("count") == 0
+    ui.click("settingsSection2")
+    assert ui.item("wordListSearch").property("text") == ""
+    ui.click("settingsSection1")
+    assert ui.item("wordList").property("count") == 3
 
 
 def test_settings_save_error_keeps_draft(ui):

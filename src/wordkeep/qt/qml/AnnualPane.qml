@@ -45,7 +45,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 12
                 visible: pane.work.hasUndated
-                text: "年度回顾只统计带日期的原文，已略过 " + pane.work.undatedCount + " " + pane.work.unit + "无日期原文。"
+                text: "年度回顾只统计带日期的原文，已略过 " + pane.work.undatedCount + " 篇无日期原文。"
                 color: Theme.muted
                 font.pixelSize: Theme.bodySize
                 wrapMode: Text.Wrap
@@ -53,13 +53,15 @@ Item {
             Text {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 32
+                objectName: "annualStory"
                 text: pane.report.story
                 textFormat: Text.RichText
                 wrapMode: Text.Wrap
                 color: Theme.ink
                 font.family: pane.api.readingFamily
                 font.pixelSize: Math.min(25, Math.max(18, Math.round(pane.windowWidth * 0.0215)))
-                lineHeight: 1.7
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Math.round(font.pixelSize * 1.6)
             }
 
             Divider {

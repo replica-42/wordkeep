@@ -167,11 +167,9 @@ class DetailModels:
         term = self.current
         if term is None:
             return dict(word="", counts="", docs=0, examples="")
-        source = self.api.workspace.source
         counts = f"{term.occurrences:,} 次"
         if not single_document(self.api.workspace):
-            unit = {"articles": "篇文章", "records": "条记录"}.get(source, "篇原文")
-            counts += f" · {term.document_count:,} {unit}"
+            counts += f" · {term.document_count:,} 篇原文"
         return dict(
             word=term.text,
             counts=counts,

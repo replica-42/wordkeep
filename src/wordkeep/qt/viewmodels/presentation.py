@@ -1,12 +1,11 @@
 """将工作台时段、状态和进度转换为界面文案。"""
 
-from collections.abc import Sequence
 from typing import Any
 
 from wordkeep.application import Snapshot, Status
 from wordkeep.domain.analysis import StaleReason
-from wordkeep.domain.sources import Candidate, Scope, Selection
-from wordkeep.domain.workspace import SourceKind, Workspace
+from wordkeep.domain.sources import Scope, Selection
+from wordkeep.domain.workspace import Workspace
 
 STALE = {
     StaleReason.WORD_LISTS: "词表已更新",
@@ -75,21 +74,6 @@ def selection_label(selection: Selection) -> tuple[str, str]:
     return str(day), str(day)
 
 
-def document_unit(source: SourceKind, selected: Sequence[Candidate] = ()) -> str:
-    """按导入后的来源计数。替换时传入空来源，追加时保留原有来源。
-
-    每个可选文件只需查看首篇原文的来源，记录文件内的各行使用相同单位。
-
-    >>> [document_unit(kind) for kind in ("records", "articles", "mixed")]
-    ['条', '篇', '篇']
-    """
-    if source in ("articles", "mixed"):
-        return "篇"
-    if any(row.documents[0].origin.line is None for row in selected):
-        return "篇"
-    return "条" if source == "records" or selected else "篇"
-
-
 def single_document(work: Workspace) -> bool:
     """只有一篇且没有日期时直接阅读全文，带日期的原文保留筛选列表。"""
     return len(work.documents) == 1 and not work.timeline
@@ -116,7 +100,7 @@ def scope_state(snapshot: Snapshot) -> dict[str, Any]:
     key = label = ""
     if selection:
         key, scope = selection_label(selection)
-        label = f"{scope} · {count:,} 条记录"
+        label = f"{scope} · {count:,} 篇原文"
         if selection.period.start.year != review_year:
             key = ""
     return dict(

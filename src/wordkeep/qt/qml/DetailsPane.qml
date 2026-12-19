@@ -10,6 +10,8 @@ ColumnLayout {
     readonly property bool reading: api.documents.state.reading
     readonly property var work: api.state
     readonly property bool welcome: !work.filename
+    readonly property var files: api.imports.files
+    readonly property bool showCounts: width >= 416
     spacing: 0
 
     ImportPane {
@@ -86,11 +88,15 @@ ColumnLayout {
                     panel.api.setDetailTab(currentIndex);
             }
             TabLabel {
-                text: "词频   " + panel.work.numTerms
+                text: panel.showCounts ? "词频   " + panel.work.numTerms : "词频"
             }
             TabLabel {
                 objectName: "sourcesTab"
-                text: panel.work.single ? "原文" : panel.work.sourceLabel + "   " + panel.work.scopeCount
+                text: panel.showCounts ? "原文   " + panel.work.scopeCount : "原文"
+            }
+            TabLabel {
+                objectName: "filesTab"
+                text: panel.showCounts ? "文件   " + panel.files.length : "文件"
             }
         }
         Item {
@@ -103,7 +109,7 @@ ColumnLayout {
             text: panel.work.job === "analyze" ? "正在分析…"
                 : panel.work.analyzed ? "已分析"
                 : panel.work.single ? "分析全文"
-                : "分析 " + panel.work.scopeCount + " " + panel.work.unit
+                : "分析 " + panel.work.scopeCount + " 篇"
             onClicked: panel.api.analyze()
         }
     }
@@ -187,6 +193,11 @@ ColumnLayout {
         DocumentPane {
             api: panel.api
             onPreviewPrompt: panel.previewPrompt()
+        }
+        FilesPane {
+            files: panel.files
+            api: panel.api
+            chooseFiles: panel.chooseFiles
         }
     }
 }
