@@ -2,28 +2,16 @@
 
 from collections.abc import Sequence
 from html import escape
+from itertools import islice
 from typing import Any
 
 from wordkeep.application import TermCount, WorkbenchAPI
+from wordkeep.application.sources import excerpt, term_documents
 from wordkeep.domain.sources import Article, Record
 from wordkeep.domain.wordlists import Membership
 from wordkeep.engines.analysis import Term
 
 type Documents = tuple[Record, ...] | tuple[Article, ...]
-
-
-def sources(term: Term, posts: Documents) -> list[tuple[str, Record | Article]]:
-    """只查看前三条命中原文，截取命中词前后的上下文。"""
-    excerpts = []
-    for entry in posts:
-        if entry.post.id not in term.post_ids:
-            continue
-        text = entry.post.text
-        offset = max(0, text.find(term.text) - 32)
-        excerpts.append((text[offset : offset + 96], entry))
-        if len(excerpts) == 3:
-            break
-    return excerpts
 
 
 def highlight(text: str, word: str) -> str:
@@ -45,8 +33,10 @@ def highlight(text: str, word: str) -> str:
 def example_html(term: Term, posts: Documents) -> str:
     """为每个原文片段标上文章标题或记录日期。"""
     excerpts = []
-    for text, post in sources(term, posts):
-        label = post.title if isinstance(post, Article) else str(post.day)
+    for entry in islice(term_documents(posts, term), 3):
+        body = entry.post.text
+        text = excerpt(body, body.find(term.text))
+        label = entry.title if isinstance(entry, Article) else str(entry.day)
         stamp = f'<span style="color:#68716e;font-size:12px">{escape(label)}</span>'
         excerpts.append(
             '<p style="margin-top:0;margin-bottom:9px;line-height:132%">'

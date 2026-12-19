@@ -11,6 +11,9 @@
     默认按出现次数降序返回 TermCount 元组，同次数按词语升序排列。sort_by 可选
     word、occurrences、document_count，ascending=True 指定升序。先过滤、
     再排序、最后分页，排序只对本次查询生效。
+    documents() 捕获当前范围。search(query) 查正文，search(term=词语) 查
+    分词命中的文档，返回 DocumentPage。read(document_id, offset=0, length=4000)
+    按字符读取 DocumentText，标识不在当前范围时返回 None。
     unavailable(action) 接收 Action，返回阻止操作的 Reason 或 None。
     years 是可选年份，selection 是图表选择，word_lists 给出两张词表的生效词数。
     layout 包含已应用的蒙版类型和配方，output 给出成图尺寸和实际排入词数。
@@ -34,7 +37,7 @@
     时用 confirm_replace(accepted) 确认或放弃替换。两者均可用 cancel_import 取消。
     每一步可传入原 task_id。cancel(task_id) 请求中断正在执行的可取消任务。
     append=True 时追加新文件，已在列表中的来源会跳过。remove_article(key)
-    仅从本次分析移除文章，移除最后一篇前需要确认。
+    使用上述 document_id 从本次分析移除一篇普通文章，移除最后一篇前需要确认。
 
     set_year(year) 选择分析年份，None 表示全部记录。set_dates(start, end)
     包含首尾两天。set_review_year(year) 单独切换回顾年份，保留主分析范围。
@@ -64,13 +67,16 @@
     ...     api = WorkbenchAPI(Preferences(root / "profile"))
     ...     api.import_files([path]).status.value
     ...     api.snapshot().filename, api.snapshot().scope_count
+    ...     hit = api.documents().search("读书").documents[0]
+    ...     api.documents().read(hit.document_id, offset=2, length=2).text
     ...     api.shutdown()
     'succeeded'
     ('札记.txt', 1)
+    '读书'
 
 子包
     workbench 组装工作台、派生快照、管理退出。tasks 调度任务和确认。
-    sources 导入原文，analysis 切换时段和执行分析，cloud 预览与生成词云，
+    sources 导入和查询原文，analysis 切换时段和执行分析，cloud 预览与生成词云，
     settings 读写用户偏好与词表，向工作区同步分析条件。
 """
 

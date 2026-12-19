@@ -86,6 +86,37 @@ class ListTerms(Page):
     ascending: bool = False
 
 
+class DocumentQuery(Arguments):
+    """按当前范围查询，翻页或续读时可核对检索时的版本。"""
+
+    expected_version: Text | None = None
+    offset: int = Field(default=0, ge=0, le=2**31 - 1)
+
+
+class SearchDocuments(DocumentQuery):
+    """在当前分析范围搜索原文，返回 document_id、标题或日期及片段。
+
+    query 按正文子串匹配，忽略大小写，导入后即可用。
+    term 按 list_terms 中的完整词语查询实际分词命中的文档，需要有效分析。
+    两者选一，省略时浏览全部。offset 按篇计算，下一页传 next_offset。
+    """
+
+    query: str = Field(default="", max_length=4096)
+    term: Text | None = None
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+class ReadDocument(DocumentQuery):
+    """使用 search_documents 返回的 document_id 读取当前范围内的原文。
+
+    offset 从 0 开始，length 按字符计算。将 next_offset 传给下一次 offset
+    可接着读，直至 next_offset 为空。素材或范围变化后可重新搜索。
+    """
+
+    document_id: str = Field(min_length=1)
+    length: int = Field(default=4000, ge=1, le=20000)
+
+
 class GetWordLists(Page):
     """指定 kind 分页查全局个人词典或停用词，或传 words 查任意词的生效归属。
 
@@ -191,6 +222,8 @@ TOOLS: dict[str, type[Arguments]] = {
     "set_scope": SetScope,
     "analyze": Analyze,
     "list_terms": ListTerms,
+    "search_documents": SearchDocuments,
+    "read_document": ReadDocument,
     "get_word_lists": GetWordLists,
     "set_word_membership": SetWordMembership,
     "set_layout": SetLayout,

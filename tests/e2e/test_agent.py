@@ -132,6 +132,31 @@ def test_connected_window(tmp_path, model_home):
         assert (
             ui.work.studio.cloud["wordCount"] == confirmed["output"]["rendered_words"]
         )
+        ui.work.readTerm("朋友")
+        ui.ready()
+        selected = ui.work.reading
+        assert selected and selected.document_count == 2
+        visible = ui.work.matches.visible()
+
+        async def originals(session):
+            hits = await call(session, "search_documents", term="朋友")
+            assert hits["total"] == 2
+            assert [d["date"] for d in hits["documents"]] == [
+                "2026-03-04",
+                "2026-03-02",
+            ]
+            result = await call(
+                session,
+                "read_document",
+                document_id=hits["documents"][1]["document_id"],
+                expected_version=hits["version"],
+            )
+            assert result["text"] == "和朋友去书店散步。"
+            assert result["version"] == confirmed["version"]
+
+        remote(ui, originals)
+        assert ui.work.reading is selected and ui.work.matches.visible() == visible
+        ui.work.closeReader()
         ui.choose("cloudPalette", "viridis")
         ui.ready()
 

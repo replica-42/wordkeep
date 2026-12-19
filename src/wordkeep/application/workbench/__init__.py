@@ -5,6 +5,8 @@ snapshot() 返回 Snapshot，unavailable(Action) 返回阻止原因或 None。
 Interaction 描述宿主占用和日期草稿。快照提供年份、图表选择、词表摘要
 WordListSummary、排版 Layout 和成图信息 Output。传入 expected=快照.version
 可核对工作台、内容和回顾选择。任务号在工作台重开后失效。
+documents() 返回当前范围的只读原文查询，search 按关键词或命中关系分页，
+read 通过搜索结果的 document_id 分段读取。每次请求重新获取当前范围。
 terms() 返回含归属的 TermCount，sort_by 和 ascending 只用于当前查询。
 preview_word_membership 返回 WordChange 元组，update_word_list 保存全局归属。
 set_word_membership 供词频行操作使用，analyze 按最新词表分析当前范围。

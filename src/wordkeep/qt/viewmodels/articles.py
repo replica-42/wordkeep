@@ -5,6 +5,7 @@ from typing import Any
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from wordkeep.application import ImportReview, Reason, WorkbenchAPI
+from wordkeep.application.sources import excerpt, term_documents
 from wordkeep.domain.sources import Article, Batch
 from wordkeep.engines.analysis import Term
 from wordkeep.qt.viewmodels.tables import Page, highlight
@@ -211,8 +212,10 @@ class Articles(QObject):
         rows = []
         for item in page.visible():
             text = item.post.text
-            pos = max(0, text.find(self.term.text) - 24) if self.term else 0
-            snippet = text[pos : pos + 90].replace("\n", " ")
+            snippet = ""
+            if self.term:
+                position = text.find(self.term.text)
+                snippet = excerpt(text, position, before=24, size=90).replace("\n", " ")
             rows.append(
                 dict(
                     key=item.post.id,
@@ -258,7 +261,7 @@ class Articles(QObject):
         """显示命中该词的文章，单篇时直接阅读。"""
         self.opened = None
         self.term = term
-        self.matches.replace(tuple(a for a in self.items if a.post.id in term.post_ids))
+        self.matches.replace(tuple(term_documents(self.items, term)))
         self.pageChanged.emit()
         self.documentChanged.emit()
         self.changed.emit()

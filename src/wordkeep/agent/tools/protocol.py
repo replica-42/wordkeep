@@ -19,7 +19,14 @@ from wordkeep.agent.tools.commands import Commands, blocked
 from wordkeep.agent.tools.state import Resources
 
 logger = logging.getLogger(__name__)
-READ_ONLY = {"get_state", "list_terms", "get_word_lists", "preview_mask"}
+READ_ONLY = {
+    "get_state",
+    "list_terms",
+    "search_documents",
+    "read_document",
+    "get_word_lists",
+    "preview_mask",
+}
 
 
 def thumbnail(data: bytes) -> types.ImageContent:

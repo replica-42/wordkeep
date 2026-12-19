@@ -14,7 +14,7 @@ from wordkeep.application.settings import (
     save_word_lists,
     sync_inputs,
 )
-from wordkeep.application.sources import ImportReview
+from wordkeep.application.sources import DocumentScope, ImportReview
 from wordkeep.application.tasks import Dispatch, Operation, Reason
 from wordkeep.application.workbench import lifecycle, queries
 from wordkeep.application.workbench.bootstrap import Workbench
@@ -83,6 +83,18 @@ class WorkbenchAPI:
     def snapshot(self) -> Snapshot:
         """派生只读工作台快照，保留当前阅读位置。"""
         return queries.snapshot(self.workspace, self._work.jobs, self._interaction)
+
+    def documents(self) -> DocumentScope:
+        """捕获当前时段的记录或已导入的文章，共用有效分析中的词语命中关系。"""
+        work = self.workspace
+        entries = work.timeline.visible if work.timeline else work.articles
+        analysis = work.current_analysis
+        revision = work.revision
+        return DocumentScope(
+            entries,
+            analysis.terms if analysis else (),
+            f"{revision.workspace_id}:{revision.source}:",
+        )
 
     def terms(
         self,

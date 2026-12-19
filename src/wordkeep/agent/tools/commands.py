@@ -25,7 +25,7 @@ from wordkeep.application import (
     Status,
     WorkbenchAPI,
 )
-from wordkeep.application.sources import import_kind
+from wordkeep.application.sources import DocumentPage, DocumentText, import_kind
 from wordkeep.domain.cloud import Mask, TextMaskSettings
 from wordkeep.domain.wordlists import Membership
 
@@ -73,6 +73,8 @@ class Commands:
 
     async def run(self, request: args.Arguments, report: Progress) -> Reply:
         """在服务侧读取文件和试排，在所属线程提交并异步等待。"""
+        if isinstance(request, (args.SearchDocuments, args.ReadDocument)):
+            return await self._documents(request)
         mask = None
         paths: tuple[Path, ...] = ()
         if isinstance(request, args.ImportFiles):
@@ -106,6 +108,53 @@ class Commands:
                     return blocked("mask_changed", state)
         return await self.bridge.run(
             lambda: self._execute(request, paths, mask), report
+        )
+
+    async def _documents(
+        self, request: args.SearchDocuments | args.ReadDocument
+    ) -> Reply:
+        """由窗口捕获当前范围，后台检索完成后核对版本，保留用户阅读位置。"""
+        state, documents = await self.bridge.call(
+            lambda: (self.api.snapshot(), self.api.documents())
+        )
+        current_version = version(state)
+        if (
+            request.expected_version is not None
+            and request.expected_version != current_version
+        ):
+            return blocked(Reason.REVISION_CHANGED, state)
+        if state.source == "empty":
+            return blocked(Reason.NO_SOURCE, state)
+        result: DocumentPage | DocumentText | None
+        if isinstance(request, args.SearchDocuments):
+            if request.term is not None:
+                if request.query.strip() or not request.term.strip():
+                    return blocked(Reason.INVALID_ARGUMENT, state)
+                if state.stale_reason:
+                    return blocked(Reason.STALE_ANALYSIS, state)
+                if state.term_count is None:
+                    return blocked(Reason.NO_ANALYSIS, state)
+            result = await asyncio.to_thread(
+                documents.search,
+                request.query,
+                term=request.term,
+                offset=request.offset,
+                limit=request.limit,
+            )
+        else:
+            result = await asyncio.to_thread(
+                documents.read,
+                request.document_id,
+                offset=request.offset,
+                length=request.length,
+            )
+        latest = await self.bridge.call(self.api.snapshot)
+        if latest.version != state.version:
+            return blocked(Reason.REVISION_CHANGED, latest)
+        if result is None:
+            return blocked("document_not_found", state)
+        return Reply(
+            dict(status="succeeded", version=current_version, **asdict(result))
         )
 
     def _prepare(

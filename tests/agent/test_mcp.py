@@ -21,6 +21,8 @@ TOOLS = {
     "generate_cloud",
     "export_png",
     "list_terms",
+    "search_documents",
+    "read_document",
     "set_scope",
     "set_layout",
     "import_files",
@@ -75,6 +77,9 @@ def test_http_tools(tmp_path, font_path):
         async with host(tmp_path, font_path) as (api, service, runner, session):
             listed = await session.list_tools()
             assert {tool.name for tool in listed.tools} == TOOLS
+            for tool in listed.tools:
+                if tool.name in {"search_documents", "read_document"}:
+                    assert tool.annotations.readOnlyHint
             initial = await call(session, "get_state", options=True)
             assert (
                 initial["fonts"] == ["测试字体"]
@@ -493,6 +498,12 @@ def test_batch_review_append_and_change_after_preview(tmp_path, font_path):
                 expected_version=one["version"],
             )
             assert two["total_count"] == 2
+            page = await call(session, "search_documents", query="散步")
+            (item,) = page["documents"]
+            assert item["title"] == "a.md" and item["date"] is None
+            assert str(tmp_path) not in str(page)
+            text = await call(session, "read_document", document_id=item["document_id"])
+            assert text["text"] == "一起散步" and text["next_offset"] is None
             image = tmp_path / "mask" / "轮廓.png"
             Image.new("RGB", (220, 100)).save(image)
             preview = await call(session, "preview_mask", kind="image", path=image.name)
@@ -507,5 +518,125 @@ def test_batch_review_append_and_change_after_preview(tmp_path, font_path):
                 error="mask_changed",
             )
             assert api.snapshot().layout.mask_kind == "none"
+
+    asyncio.run(exercise())
+
+
+def test_originals_in_current_scope(tmp_path, font_path):
+    """按字面或分词命中检索，分页续读，并在切换时段后拦截范围外的记录。"""
+
+    async def exercise():
+        async with host(tmp_path, font_path) as (api, _, runner, session):
+            await call(session, "search_documents", error="no_source")
+            source = tmp_path / "source/记录.jsonl"
+            source.write_text(
+                '{"create_at":"2026-03-01","content":"书店里读书"}\n'
+                '{"create_at":"2026-05-15","content":"读书📚\\n读书会"}\n',
+                encoding="utf-8",
+            )
+            state = await call(session, "get_state")
+            imported = await call(
+                session,
+                "import_files",
+                paths=[source.name],
+                expected_version=state["version"],
+            )
+            state = await call(session, "get_state")
+            assert "书店里读书" not in str(state)
+            await call(session, "search_documents", term="读书", error="no_analysis")
+            await call(
+                session,
+                "search_documents",
+                query="读",
+                term="读书",
+                error="invalid_argument",
+            )
+            await call(session, "search_documents", offset=-1, error="invalid_argument")
+            page = await call(session, "search_documents", query="读书", limit=1)
+            assert page["total"] == 2 and page["next_offset"] == 1
+            (hit,) = page["documents"]
+            assert hit["date"] == "2026-05-15" and hit["time"] is None
+            doc = hit["document_id"]
+            second = await call(
+                session,
+                "search_documents",
+                query="读书",
+                offset=page["next_offset"],
+                expected_version=page["version"],
+            )
+            assert second["documents"][0]["date"] == "2026-03-01"
+            assert (
+                second["next_offset"] is None
+                and second["version"] == imported["version"]
+            )
+            start = await call(session, "read_document", document_id=doc, length=3)
+            rest = await call(
+                session,
+                "read_document",
+                document_id=doc,
+                expected_version=start["version"],
+                offset=start["next_offset"],
+            )
+            assert start["text"] == "读书📚" and rest["text"] == "\n读书会"
+            assert rest["next_offset"] is None and rest["total_length"] == 7
+            await call(
+                session,
+                "read_document",
+                document_id=doc,
+                length=0,
+                error="invalid_argument",
+            )
+            await call(
+                session,
+                "read_document",
+                document_id=str(source),
+                error="document_not_found",
+            )
+
+            march = api.workspace.timeline.visible[1]
+            runner.analyze.return_value = AnalysisResult(
+                (
+                    Term(
+                        "读书",
+                        1,
+                        1,
+                        frozenset(),
+                        (),
+                        post_ids=frozenset({march.post.id}),
+                    ),
+                ),
+                2,
+                2,
+            )
+            result = await call(session, "analyze", expected_version=page["version"])
+            matches = await call(session, "search_documents", term="读书")
+            assert matches["total"] == 1 and matches["documents"] == second["documents"]
+            await call(
+                session,
+                "set_scope",
+                kind="month",
+                year=2026,
+                month=3,
+                expected_version=result["version"],
+            )
+            await call(session, "search_documents", term="读书", error="stale_analysis")
+            await call(
+                session,
+                "search_documents",
+                expected_version=result["version"],
+                error="revision_changed",
+            )
+            await call(
+                session,
+                "read_document",
+                document_id=doc,
+                expected_version=result["version"],
+                error="revision_changed",
+            )
+            await call(
+                session, "read_document", document_id=doc, error="document_not_found"
+            )
+            listed = await call(session, "search_documents")
+            assert listed["documents"] == second["documents"]
 
     asyncio.run(exercise())
