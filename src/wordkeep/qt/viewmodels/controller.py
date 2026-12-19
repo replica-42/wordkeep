@@ -61,7 +61,6 @@ class Workbench(Reading):
         self._reading_family = reading_family()
         self._last = self.api.snapshot()
         self._review = self.api.workspace.review_result
-        self.detail_index = 1
         self.result_index = 0
         self._error = self._notice = ""
         self._timer = QTimer(self)
@@ -104,6 +103,7 @@ class Workbench(Reading):
             if not after.dated_count:
                 self.result_index = 0
         if analysis:
+            self.setPicking(False)
             self._documents.close_reader(reset_list=period)
             self.details.reset()
             # 文件页管理全部来源。追加和整份移除留在本页，筛选后展示命中的原文。

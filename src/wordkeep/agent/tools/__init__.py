@@ -1,6 +1,7 @@
 """在宿主线程调用共享工作台。
 
-Bridge(api, post) 将查询和命令投递到窗口并等待 Operation 变化。
+Bridge(api, post, focus) 将查询和命令投递到窗口并等待 Operation 变化。
+get_state 在窗口线程调用 focus()，按需附上 Focus 中的原文标识和词语。
 resources 回调返回可选字体和调色盘。make_server 在服务线程加载 MCP SDK。
 原文查询、阅读和移除共用当前范围内的 document_id。remove_article 沿用公开工具名，
 支持记录和普通文章。修改原文前通过 expected_version 核对共享工作台的版本。
@@ -11,13 +12,13 @@ list_files 按文件列出工作区所有来源，remove_file 使用返回的路
 
 from typing import TYPE_CHECKING, Any
 
-from wordkeep.agent.tools.bridge import Bridge
+from wordkeep.agent.tools.bridge import Bridge, Focus
 from wordkeep.agent.tools.state import Resources
 
 if TYPE_CHECKING:
     from mcp.server.lowlevel import Server
 
-__all__ = ["Bridge", "Resources", "make_server"]
+__all__ = ["Bridge", "Focus", "Resources", "make_server"]
 
 
 def make_server(bridge: Bridge, resources: Resources, version: str) -> Server[Any, Any]:

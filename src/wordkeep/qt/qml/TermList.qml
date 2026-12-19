@@ -4,24 +4,13 @@ import QtQuick.Layouts
 
 PaneSplit {
     id: panel
-    property var selected: []
-    function toggleWord(word) {
-        selected = selected.includes(word) ? selected.filter(item => item !== word) : selected.concat([word]);
-    }
+    readonly property var selected: api.termSelection.words
     function applyWords(words, target) {
-        if (api.setMembership(words, target)) {
-            selected = [];
-            multiple.checked = false;
-        }
-    }
-    onVisibleChanged: {
-        if (!work.hasTerms) {
-            selected = [];
-            multiple.checked = false;
-        }
+        if (api.setMembership(words, target))
+            api.setPicking(false);
     }
     readonly property bool editable: !work.busy && !work.stale
-    readonly property bool picking: multiple.checked
+    readonly property bool picking: api.termSelection.picking
     readonly property var work: api.state
     readonly property var pageData: api.termPage
     readonly property var detail: api.termDetail
@@ -69,12 +58,12 @@ PaneSplit {
                 }
             }
             ActionButton {
-                id: multiple
                 objectName: "selectTerms"
                 checkable: true
+                checked: panel.picking
                 text: checked ? "完成" : "多选"
                 enabled: panel.editable
-                onToggled: panel.selected = []
+                onToggled: panel.api.setPicking(checked)
             }
         }
         RowLayout {
@@ -175,7 +164,7 @@ PaneSplit {
                         enabled: panel.editable
                         padding: 2
                         Accessible.name: "选择「" + row.text + "」"
-                        onClicked: panel.toggleWord(row.text)
+                        onClicked: panel.api.toggleTerm(row.text)
                     }
                     Label {
                         Layout.fillWidth: true
@@ -247,7 +236,7 @@ PaneSplit {
                 }
                 onClicked: {
                     if (panel.picking && panel.editable)
-                        panel.toggleWord(text);
+                        panel.api.toggleTerm(text);
                     else
                         panel.api.selectTerm(text);
                 }
@@ -264,7 +253,7 @@ PaneSplit {
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                         if (panel.picking && panel.editable)
-                            panel.toggleWord(text);
+                            panel.api.toggleTerm(text);
                         else
                             panel.api.selectTerm(text);
                         event.accepted = true;

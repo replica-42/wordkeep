@@ -4,6 +4,7 @@ from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
+from wordkeep.agent.tools import Focus
 from wordkeep.application import Status, WorkbenchAPI
 from wordkeep.domain.wordlists import Membership
 from wordkeep.qt.adapters import calendar, keyword_layout, narrative
@@ -17,6 +18,7 @@ class Reading(QObject):
 
     termPageChanged = Signal()
     termChanged = Signal()
+    termSelectionChanged = Signal()
     calendarChanged = Signal()
     annualChanged = Signal()
 
@@ -28,10 +30,53 @@ class Reading(QObject):
         self._documents = Documents(api)
         self._documents.keywordChanged.connect(self.annualChanged)
         self.details = DetailModels(api)
+        self.detail_index = 1
+        self._checked: tuple[str, ...] | None = None
         self._calendar: dict[str, Any] = {}
         self._layout = keyword_layout(())
 
         self.refresh_annual(True)
+
+    def focus(self) -> Focus:
+        """只读取左栏当前显示的对象，回查词优先于词频表保留的选中行。"""
+        reader = self._documents
+        if self._imports.review or reader.keyword:
+            return Focus()
+        if reader.opened or reader.term or self.detail_index == 1:
+            item = reader.current
+            return Focus(
+                document_id=item.post.id if item else None,
+                words=(reader.term.text,) if reader.term else (),
+            )
+        if self.detail_index != 0:
+            return Focus()
+        if self._checked is not None:
+            return Focus(words=self._checked)
+        word = self.details.selected
+        return Focus(words=(word,) if word else ())
+
+    @Property(dict, notify=termSelectionChanged)
+    def termSelection(self) -> dict[str, Any]:
+        """多选模式与勾选词共用一个来源，空选区别于普通单选。"""
+        return dict(picking=self._checked is not None, words=list(self._checked or ()))
+
+    @Slot(bool)
+    def setPicking(self, active: bool) -> None:
+        """切换词频多选时清空勾选。"""
+        if active != (self._checked is not None):
+            self._checked = () if active else None
+            self.termSelectionChanged.emit()
+
+    @Slot(str)
+    def toggleTerm(self, word: str) -> None:
+        """按照勾选顺序保留跨页选择。"""
+        words = self._checked
+        if words is None:
+            return
+        self._checked = (
+            tuple(w for w in words if w != word) if word in words else (*words, word)
+        )
+        self.termSelectionChanged.emit()
 
     def refresh_annual(self, calendar_changed: bool) -> None:
         """按当前回顾年份更新日历和关键词布局。"""

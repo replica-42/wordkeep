@@ -6,13 +6,15 @@ from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 
-from wordkeep.agent.tools.bridge import Data
+from wordkeep.agent.tools.bridge import Data, Focus
 from wordkeep.application import Action, Snapshot
 from wordkeep.domain.cloud import TextMaskSettings
 from wordkeep.domain.sources import AnalysisRange
 from wordkeep.infrastructure.system import SystemFont
 
 type Resources = Callable[[], tuple[tuple[SystemFont, ...], tuple[str, ...]]]
+MAX_FOCUS_BYTES = 128
+MAX_FOCUS_WORDS = 8
 
 
 def version(state: Snapshot) -> str:
@@ -74,7 +76,32 @@ def summary(state: Snapshot) -> Data:
     )
 
 
-def describe(state: Snapshot, resources: Resources, options: bool) -> Data:
+def focus_fields(focus: Focus) -> Data:
+    """将阅读位置控制在 128 字节内。多选只返回完整词组或总数，避免误改部分词。
+
+    >>> focus_fields(Focus())
+    {}
+    >>> focus_fields(Focus(words=("书店", "雨声")))
+    {'focus': {'words': ('书店', '雨声')}}
+    >>> focus_fields(Focus(words=("长" * 80,)))
+    {'focus': {'word_count': 1}}
+    """
+    data: Data = {"document_id": focus.document_id} if focus.document_id else {}
+    words = focus.words
+    if not words:
+        return {"focus": data} if data else {}
+    # 先按数量和字符数排除大输入，只对小列表计算实际的 UTF-8 开销。
+    if len(words) <= MAX_FOCUS_WORDS and sum(map(len, words)) <= MAX_FOCUS_BYTES:
+        fields = {"focus": dict(data, words=words)}
+        encoded = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+        if len(encoded.encode()) <= MAX_FOCUS_BYTES:
+            return fields
+    return {"focus": dict(data, word_count=len(words))}
+
+
+def describe(
+    state: Snapshot, resources: Resources, options: bool, focus: Focus
+) -> Data:
     """给出当前选中范围、实际排版、任务状态与受限原因。"""
     available, palettes = resources()
     names = fonts(state, available)
@@ -83,6 +110,11 @@ def describe(state: Snapshot, resources: Resources, options: bool) -> Data:
     period = state.period
     return dict(
         **summary(state),
+        **(
+            {}
+            if state.in_settings or state.dialog_open or state.confirmation
+            else focus_fields(focus)
+        ),
         filename=state.filename,
         years=state.years,
         review_year=state.review_year,

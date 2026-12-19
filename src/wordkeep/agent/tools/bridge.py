@@ -14,6 +14,14 @@ type Progress = Callable[[int, int], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True)
+class Focus:
+    """窗口当前显示的全文标识和词语。每次查询时读取，沿用工作台的原文标识。"""
+
+    document_id: str | None = None
+    words: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Reply:
     """工具的结构化结果和可选图片，缩略图编码交给服务线程。"""
 
@@ -32,10 +40,13 @@ class Pending:
 class Bridge:
     """只传递当前请求的回调。断开连接时解除订阅，工作台继续管理已提交的任务。"""
 
-    def __init__(self, api: WorkbenchAPI, post: Dispatch) -> None:
-        """由窗口提供唯一的工作台和线程投递函数。"""
+    def __init__(
+        self, api: WorkbenchAPI, post: Dispatch, focus: Callable[[], Focus] = Focus
+    ) -> None:
+        """由窗口提供工作台、线程投递函数和只读的阅读位置查询。"""
         self.api = api
         self.post = post
+        self.focus = focus
         self.closed = Event()
         self._listeners: set[Callable[[], None]] = set()
 

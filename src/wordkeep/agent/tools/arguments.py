@@ -23,6 +23,9 @@ class ReadState(Arguments):
 
     scope 为 all、undated、range 或空。dated_count、undated_count 统计全部原文，
     scope_count 表示本次分析篇数。需要字体和配色名称时传 options=true。
+    用户提到“这篇”或“选中的词”时重新读取。focus.document_id 可直接给
+    read_document，focus.words 是当前高亮、勾选或回查的词。仅有 focus.word_count
+    时请用户缩小选择，缺少对应字段时请用户指明。阅读和选词不改变 version。
     """
 
     options: bool = False
@@ -155,7 +158,7 @@ class SearchDocuments(DocumentQuery):
 
 
 class ReadDocument(DocumentQuery):
-    """使用 search_documents 返回的 document_id 读取当前范围内的原文。
+    """用 get_state.focus 或 search_documents 返回的 document_id 读取原文。
 
     offset 从 0 开始，length 按字符计算。将 next_offset 传给下一次 offset
     可接着读，直至 next_offset 为空。素材或范围变化后可重新搜索。

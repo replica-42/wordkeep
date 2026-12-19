@@ -183,6 +183,103 @@ def test_change_port_while_listening(tmp_path):
         assert remote(ui, lambda session: call(session, "get_state"))["in_settings"]
 
 
+def test_reading_focus_follows_visible_document(tmp_path):
+    """同一时刻的记录只按当前全文标识区分，离开阅读时丢弃位置。"""
+    diary = tmp_path / "同日.jsonl"
+    diary.write_text(
+        '{"create_at":"2026-03-03","content":"钥匙在蓝盒里。"}\n'
+        '{"create_at":"2026-03-03","content":"地图在绿信封里。"}\n',
+        encoding="utf-8",
+    )
+    with launch(application(), tmp_path, "reading-focus") as ui:
+        running(ui)
+
+        def state():
+            return remote(ui, lambda session: call(session, "get_state"))
+
+        assert "focus" not in state()
+        ui.file("importPosts", "postsFile", diary.name)
+        baseline = state()
+        assert "focus" not in baseline
+        seen = set()
+        for index in (0, 1):
+            ui.click(f"openArticle{index}")
+            current = state()
+            key = ui.work.documents.document["key"]
+            assert current.pop("focus") == {"document_id": key}
+            assert current == baseline
+            seen.add(key)
+            body = remote(
+                ui,
+                lambda session, key=key: call(
+                    session,
+                    "read_document",
+                    document_id=key,
+                    expected_version=baseline["version"],
+                ),
+            )
+            assert body["text"] == ui.work.documents.document["plain"]
+            ui.click("backFromReader")
+            assert state() == baseline
+        assert len(seen) == 2
+
+
+@pytest.mark.integration
+def test_term_focus_shares_selection_and_limits_payload(tmp_path, model_home):
+    """验证单选、多选、跨页签、隐藏状态和多选响应预算。"""
+    note = tmp_path / "候车室.txt"
+    note.write_text(
+        "书店。朋友。灯塔。渡船。地图。照片。码头。钥匙。铅笔。摄影师。火车。公园。"
+        * 4,
+        encoding="utf-8",
+    )
+    with launch(application(), tmp_path, "term-focus") as ui:
+        running(ui)
+
+        def state():
+            return remote(ui, lambda session: call(session, "get_state"))
+
+        ui.file("importPosts", "postsFile", note.name)
+        doc = ui.work.documents.document["key"]
+        assert state()["focus"] == {"document_id": doc}
+        ui.click("analyzePosts")
+        ui.ready()
+        words = [row["word"] for row in ui.work.termPage["rows"]]
+        assert len(words) >= 9
+        ui.work.selectTerm(words[1])
+        baseline = state()
+        assert baseline.pop("focus") == {"words": [words[1]]}
+        ui.click("selectTerms")
+        assert state() == baseline
+        for word in words[:2]:
+            ui.click(f"selectTerm-{word}")
+        assert state()["focus"] == {"words": words[:2]}
+        ui.click("openSettings")
+        assert "focus" not in state()
+        ui.click("backFromSettings")
+        ui.click("filesTab")
+        assert "focus" not in state()
+        ui.work.setDetailTab(0)
+        assert state()["focus"] == {"words": words[:2]}
+        for word in words[2:8]:
+            ui.work.toggleTerm(word)
+        current = state()
+        assert current["focus"] == {"words": words[:8]}
+        packed = json.dumps(current["focus"], ensure_ascii=False, separators=(",", ":"))
+        assert len((',"focus":' + packed).encode()) <= 128
+        ui.work.toggleTerm(words[8])
+        assert state()["focus"] == {"word_count": 9}
+        ui.click("selectTerms")
+        assert state()["focus"] == {"words": [words[1]]}
+        ui.work.readTerm(words[0])
+        current = state()
+        assert current.pop("focus") == {"document_id": doc, "words": [words[0]]}
+        assert current == baseline
+        ui.click("backFromReader")
+        ui.click("sourcesTab")
+        assert state()["focus"] == {"document_id": doc}
+
+
 @pytest.mark.integration
 def test_connected_window(tmp_path, model_home):
     """从客户端导入、分析、成图，手动换色后核对版本与导出，重启后拒绝旧请求。"""
@@ -490,14 +587,21 @@ def test_mixed_scope_read_and_remove_across_window_and_mcp(tmp_path, model_home)
             note["document_id"],
         ]
         ui.checkpoint("mixed-hits")
+        assert tool("get_state")["focus"] == {"words": [term]}
         ui.click("openArticle1")
         assert ui.work.documents.document["key"] == note["document_id"]
+        assert tool("get_state")["focus"] == {
+            "document_id": note["document_id"],
+            "words": [term],
+        }
         assert tool("read_document", document_id=note["document_id"])[
             "text"
         ] == article.read_text(encoding="utf-8")
         ui.click("backFromReader")
+        assert tool("get_state")["focus"] == {"words": [term]}
         ui.click("backFromReader")
         scoped = tool("set_scope", kind="undated", expected_version=hits["version"])
+        assert "focus" not in tool("get_state")
         assert ui.item("analysisYear").property("currentText") == "无日期"
         tool(
             "remove_article",

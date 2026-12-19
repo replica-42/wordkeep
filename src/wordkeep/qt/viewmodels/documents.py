@@ -132,12 +132,17 @@ class Documents(QObject):
         item = self._find(key)
         return item.post.text if item else ""
 
+    @property
+    def current(self) -> Document | None:
+        """全文页的原文，包含单篇无日期文章自动展开的情况。"""
+        if self.opened is None and single_document(self.api.workspace):
+            return self.api.workspace.documents[0]
+        return self.opened
+
     @Property(dict, notify=documentChanged)
     def document(self) -> dict[str, Any]:
         """普通阅读保留纯文本，命中阅读额外标出词语。"""
-        item = self.opened
-        if item is None and single_document(self.api.workspace):
-            item = self.api.workspace.documents[0]
+        item = self.current
         title, location = caption(item) if item else ("", "")
         word = self.term.text if self.term else ""
         text = item.post.text if item else ""

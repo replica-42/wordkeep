@@ -233,7 +233,9 @@ class Commands:
             return Reply(
                 dict(
                     status="succeeded",
-                    **describe(state, self.resources, request.options),
+                    **describe(
+                        state, self.resources, request.options, self.bridge.focus()
+                    ),
                 )
             )
         if isinstance(request, args.ListFiles):

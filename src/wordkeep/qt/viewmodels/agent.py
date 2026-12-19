@@ -14,6 +14,7 @@ from wordkeep.agent.plugins import Package, install_prompt
 from wordkeep.application import WorkbenchAPI
 from wordkeep.infrastructure.storage import atomic_write
 from wordkeep.qt.adapters import Dispatcher, app_version, destination, export_path
+from wordkeep.qt.viewmodels.reading import Reading
 from wordkeep.qt.viewmodels.studio import CloudStudio
 
 
@@ -28,13 +29,14 @@ class AgentConnection(QObject):
         api: WorkbenchAPI,
         dispatcher: Dispatcher,
         studio: CloudStudio,
-        parent: QObject,
+        parent: Reading,
     ) -> None:
         """按当前用户目录恢复连接设置，窗口就绪后再启动服务。"""
         super().__init__(parent)
         self.api = api
         self._post = dispatcher.post
         self._studio = studio
+        self._focus = parent.focus
         self._profile = api.preferences.profile
         self._connection: Connection | None = None
         self._running = False
@@ -77,6 +79,7 @@ class AgentConnection(QObject):
             self._post,
             lambda: (self._studio.fonts, tuple(self._studio.palettes)),
             self._started,
+            focus=self._focus,
             port=self._settings.port,
             version=app_version(),
         )

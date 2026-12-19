@@ -9,7 +9,7 @@ from threading import Thread
 from typing import TYPE_CHECKING
 
 from wordkeep.agent.access import PORT
-from wordkeep.agent.tools import Bridge, Resources
+from wordkeep.agent.tools import Bridge, Focus, Resources
 from wordkeep.application import WorkbenchAPI
 from wordkeep.application.tasks import Dispatch
 
@@ -34,11 +34,12 @@ class Connection:
         resources: Resources,
         notify: Callable[[str], None],
         *,
+        focus: Callable[[], Focus] = Focus,
         port: int = PORT,
         version: str = "dev",
     ) -> None:
         """由 notify 在窗口线程接收启动结果，空字符串表示服务就绪。"""
-        self.bridge = Bridge(api, post)
+        self.bridge = Bridge(api, post, focus)
         self.resources = resources
         self.port = port
         self.version = version
