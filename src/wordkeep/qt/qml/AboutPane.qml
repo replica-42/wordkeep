@@ -104,49 +104,76 @@ ScrollView {
                 Divider { Layout.fillWidth: true; Layout.bottomMargin: 6 }
                 Repeater {
                     model: pane.info.links
-                    delegate: AbstractButton {
-                        id: link
+                    delegate: RowLayout {
+                        id: row
                         required property var modelData
-                        objectName: "support-" + modelData.key
+                        readonly property bool email: modelData.key === "email"
                         Layout.fillWidth: true
-                        implicitHeight: 38
-                        leftPadding: 8
-                        rightPadding: 8
-                        hoverEnabled: true
-                        Accessible.role: Accessible.Link
-                        Accessible.name: modelData.label + "，" + modelData.title
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 500
-                        ToolTip.text: modelData.url
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        background: Rectangle {
-                            color: link.hovered || link.visualFocus ? Theme.hover : "transparent"
-                            radius: Theme.controlRadius
+                        spacing: 8
+                        AbstractButton {
+                            id: link
+                            objectName: "support-" + row.modelData.key
+                            Layout.fillWidth: true
+                            implicitHeight: 38
+                            leftPadding: 8
+                            rightPadding: 8
+                            hoverEnabled: true
+                            Accessible.role: Accessible.Link
+                            Accessible.name: row.modelData.label + "，" + row.modelData.title
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            ToolTip.text: row.email ? "打开默认邮件应用" : row.modelData.url
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            background: Rectangle {
+                                color: link.hovered || link.visualFocus ? Theme.hover : "transparent"
+                                radius: Theme.controlRadius
+                            }
+                            contentItem: RowLayout {
+                                spacing: 12
+                                Label {
+                                    Layout.preferredWidth: 100
+                                    text: row.modelData.label
+                                    color: Theme.ink
+                                }
+                                Label {
+                                    objectName: row.email ? "feedbackAddress" : ""
+                                    Layout.fillWidth: true
+                                    text: row.modelData.title
+                                    color: Theme.green
+                                    font.underline: link.hovered || link.visualFocus
+                                }
+                                Label {
+                                    visible: !row.email
+                                    text: "↗"
+                                    color: Theme.green
+                                    font.pixelSize: Theme.sectionSize
+                                }
+                            }
+                            onClicked: {
+                                if (pane.session.openSupport(row.modelData.key))
+                                    pane.linkError = ""
+                                else if (row.email)
+                                    pane.linkError = "无法打开邮件应用，请复制邮箱地址后自行发送。"
+                                else
+                                    pane.linkError = "无法打开链接  " + row.modelData.url
+                            }
                         }
-                        contentItem: RowLayout {
-                            spacing: 12
-                            Label {
-                                Layout.preferredWidth: 100
-                                text: link.modelData.label
-                                color: Theme.ink
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: link.modelData.title
-                                color: Theme.green
-                                font.underline: link.hovered || link.visualFocus
-                            }
-                            Label {
-                                text: "↗"
-                                color: Theme.green
-                                font.pixelSize: Theme.sectionSize
+                        ActionButton {
+                            objectName: row.email ? "copyFeedbackEmail" : ""
+                            visible: row.email
+                            text: "复制邮箱"
+                            icon.source: "../assets/copy.svg"
+                            flat: true
+                            onClicked: {
+                                pane.session.copyFeedbackEmail()
+                                pane.linkError = ""
+                                ToolTip.show("邮箱地址已复制", 2000)
                             }
                         }
-                        onClicked: pane.linkError = pane.session.openSupport(modelData.key)
-                            ? "" : "无法打开链接  " + modelData.url
                     }
                 }
                 Label {
+                    objectName: "supportError"
                     visible: !!pane.linkError
                     Layout.fillWidth: true
                     text: pane.linkError

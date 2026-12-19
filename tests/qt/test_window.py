@@ -5,7 +5,7 @@ from threading import Event, get_ident
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtCore import QObject, Qt, QUrl
+from PySide6.QtCore import QObject, Qt, QUrl, QUrlQuery
 from PySide6.QtTest import QTest
 
 from tests.qt.ui import launch
@@ -337,22 +337,61 @@ def test_local_licenses(tmp_path):
 
 
 def test_about_and_support_links(ui):
-    """检查关于页版本和紧凑窗口中的支持链接。"""
+    """在紧凑窗口点击各支持入口，邮件仅预填收件人和带版本、平台的主题。"""
     ui.work.openSettings(5)
     info = ui.work.settings.aboutInfo()
     version = ui.item("aboutVersion").property("text")
     assert info["version"] in version
     assert info["platform"] in version
+    assert {"issues", "email"} <= {link["key"] for link in info["links"]}
     ui.checkpoint("about")
     ui.resize(900, 660)
     with patch("wordkeep.qt.viewmodels.settings.QDesktopServices") as desktop:
         desktop.openUrl.return_value = True
         for link in info["links"]:
+            desktop.openUrl.reset_mock()
             ui.click("support-" + link["key"])
-            desktop.openUrl.assert_called_with(QUrl(link["url"]))
+            desktop.openUrl.assert_called_once()
+            (url,) = desktop.openUrl.call_args.args
+            if link["key"] == "email":
+                assert url.scheme() == "mailto"
+                assert url.path() == ui.item("feedbackAddress").property("text")
+                assert url.path() == "replica42@outlook.com"
+                subject = f"拾言反馈 · {info['version']} · {info['platform']}"
+                encoded = QUrl.fromEncoded(url.toEncoded())
+                assert QUrlQuery(encoded).queryItems(QUrl.FullyDecoded) == [
+                    ("subject", subject)
+                ]
+            else:
+                assert url == QUrl(link["url"])
+        assert not ui.item("supportError").isVisible()
     ui.checkpoint("compact")
     ui.click("backFromSettings")
     assert not ui.work.state["settings"]
+
+
+def test_feedback_email_fallback(ui):
+    """邮件应用打开失败时可以独立复制地址，复制不会再次打开邮件应用。"""
+    ui.click("openSettings")
+    ui.click("settingsSection5")
+    ui.resize(900, 660)
+    with (
+        patch("wordkeep.qt.viewmodels.settings.QDesktopServices") as desktop,
+        patch("wordkeep.qt.viewmodels.settings.QGuiApplication") as gui,
+    ):
+        desktop.openUrl.return_value = False
+        ui.click("support-email")
+        error = ui.item("supportError")
+        assert error.isVisible() and "复制邮箱" in error.property("text")
+        gui.clipboard.assert_not_called()
+        ui.frame()
+        ui.checkpoint("email-unavailable")
+        ui.click("copyFeedbackEmail")
+        gui.clipboard.return_value.setText.assert_called_once_with(
+            "replica42@outlook.com"
+        )
+        assert not error.isVisible()
+        desktop.openUrl.assert_called_once()
 
 
 def test_incomplete_dates_return_to_current_range(ui):

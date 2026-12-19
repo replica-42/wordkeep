@@ -1,4 +1,4 @@
-"""读取版本和本地许可。"""
+"""读取版本、支持链接和本地许可。"""
 
 import sys
 import tomllib
@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QSysInfo, qVersion
 
 PROJECT = "https://github.com/replica-42/wordkeep"
+FEEDBACK_EMAIL = "replica42@outlook.com"
 LINKS = {
     "project": ("项目主页", "github.com/replica-42/wordkeep", PROJECT),
     "guide": (
@@ -16,6 +17,7 @@ LINKS = {
         f"{PROJECT}/blob/master/docs/usage/Usage.md",
     ),
     "issues": ("问题反馈", "GitHub Issues", f"{PROJECT}/issues"),
+    "email": ("邮件反馈", FEEDBACK_EMAIL, f"mailto:{FEEDBACK_EMAIL}"),
     "releases": ("版本发布", "更新记录与安装包", f"{PROJECT}/releases"),
 }
 

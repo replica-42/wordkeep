@@ -4,13 +4,13 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Property, QObject, QUrl, QUrlQuery, Signal, Slot
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from wordkeep.application import Status, WorkbenchAPI
 from wordkeep.application.settings import WordListChanged, WordListEditor
 from wordkeep.domain.wordlists import Membership, parse_word_list
-from wordkeep.qt.adapters import LINKS, license_files, product_info
+from wordkeep.qt.adapters import FEEDBACK_EMAIL, LINKS, license_files, product_info
 
 SECTIONS = ("分析设置", "个人词典", "停用词", "应用维护", "Agent 连接", "关于")
 LOG_LEVELS = (
@@ -347,5 +347,20 @@ class SettingsSession(QObject):
 
     @Slot(str, result=bool)
     def openSupport(self, key: str) -> bool:
-        """打开预设的项目支持链接。"""
-        return key in LINKS and QDesktopServices.openUrl(QUrl(LINKS[key][2]))
+        """打开预设的支持链接。邮件主题带上关于页的版本和平台，正文由用户填写。"""
+        if key not in LINKS:
+            return False
+        url = QUrl(LINKS[key][2])
+        if key == "email":
+            info = self.aboutInfo()
+            query = QUrlQuery()
+            query.addQueryItem(
+                "subject", f"拾言反馈 · {info['version']} · {info['platform']}"
+            )
+            url.setQuery(query)
+        return QDesktopServices.openUrl(url)
+
+    @Slot()
+    def copyFeedbackEmail(self) -> None:
+        """复制纯邮箱地址，方便用户在其他邮件应用中填写收件人。"""
+        QGuiApplication.clipboard().setText(FEEDBACK_EMAIL)

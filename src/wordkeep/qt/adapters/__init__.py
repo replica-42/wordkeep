@@ -13,10 +13,12 @@
 
 应用信息
     product_info() 返回应用、平台、Qt 版本和 LINKS 中的支持链接。
+    FEEDBACK_EMAIL 是邮件反馈和复制邮箱共用的收件地址。
     license_files() 按名称提供本地许可文件路径。
 """
 
 from wordkeep.qt.adapters.about import (
+    FEEDBACK_EMAIL,
     LINKS,
     app_version,
     license_files,
@@ -38,6 +40,7 @@ __all__ = [
     "Previews",
     "InstanceLock",
     "Dispatcher",
+    "FEEDBACK_EMAIL",
     "LINKS",
     "app_version",
     "product_info",

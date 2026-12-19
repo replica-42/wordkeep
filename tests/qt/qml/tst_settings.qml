@@ -84,13 +84,13 @@ Item {
             verify(!findChild(settings, "saveSettings").visible)
         }
 
-        function test_openLicenses_data() {
+        function aboutSizes() {
             return [{ tag: "compact", width: 900, height: 660 },
                     { tag: "compact-wide-text", width: 900, height: 660, versionWidth: 545 },
                     { tag: "wide", width: 1440, height: 1000 }]
         }
 
-        function test_openLicenses(row) {
+        function openAbout(row) {
             mouseClick(findChild(settings, "settingsSection5"))
             tryCompare(settings, "showingAbout", true)
             root.Window.window.width = row.width
@@ -105,6 +105,31 @@ Item {
                 version.font.letterSpacing += extra / version.text.length
                 verify(waitForPolish(root.Window.window))
             }
+            return version
+        }
+
+        function test_feedbackLayout_data() {
+            return aboutSizes()
+        }
+
+        function test_feedbackLayout(row) {
+            openAbout(row)
+            const email = findChild(settings, "support-email")
+            const address = findChild(settings, "feedbackAddress")
+            const copy = findChild(settings, "copyFeedbackEmail")
+            verify(email.visible && email.enabled && copy.visible && copy.enabled)
+            verify(address.visible && address.width >= address.contentWidth, "邮箱地址完整显示")
+            verify(email.mapToItem(copy, email.width, 0).x <= 0, "反馈和复制的点击区域分开")
+            const edge = copy.mapToItem(settings, copy.width, copy.height)
+            verify(edge.x <= settings.width && edge.y <= settings.height, "复制按钮完整可见")
+        }
+
+        function test_openLicenses_data() {
+            return aboutSizes()
+        }
+
+        function test_openLicenses(row) {
+            const version = openAbout(row)
             const button = findChild(settings, "openLicenses")
             verify(button && button.visible && button.enabled, "开源许可入口")
             const right = button.mapToItem(settings, button.width, 0).x
