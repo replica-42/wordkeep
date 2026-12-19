@@ -2,6 +2,7 @@
 
 WordListSnapshot(dictionary, stopwords) 接受两份原始文本，words 返回
 分析用的有效词条。parse_word_list 按行验证文本，返回去重后的词语集合。
+memberships(words) 按首次出现的顺序返回词语及其生效归属。
 with_membership(words, target) 接收单个词或一批词，返回调整归属后的快照。
 replace_list(kind, text) 返回整表替换后的快照和需要从另一张表移动的词。
 

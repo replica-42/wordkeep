@@ -138,15 +138,17 @@ class WordListSnapshot:
         )
         return updated._without(other, moves), moves
 
-    def with_membership(
-        self, words: Iterable[str], target: Membership
-    ) -> WordListSnapshot:
-        """一次设置一个或多个词的归属，按首次出现的顺序加入目标表。
+    def memberships(self, words: Iterable[str]) -> dict[str, Membership]:
+        """整批校验词条，按首次出现顺序返回各词当前的生效归属。
 
-        整批校验通过后再生成新快照，已在目标表中的词保留原位置。
+        >>> source = WordListSnapshot("拾言")
+        >>> source.memberships(["拾言", "散步", "拾言"]) == {
+        ...     "拾言": Membership.DICTIONARY,
+        ...     "散步": Membership.NORMAL,
+        ... }
+        True
         """
-        target = Membership(target)
-        selected: dict[str, None] = {}
+        selected: dict[str, Membership] = {}
         for word in (words,) if isinstance(words, str) else words:
             if (
                 not isinstance(word, str)
@@ -156,10 +158,19 @@ class WordListSnapshot:
                 or any(ord(c) < 32 for c in word)
             ):
                 raise ValueError("词条格式无效")
-            selected[word] = None
+            if word not in selected:
+                selected[word] = self.membership(word)
         if not selected:
             raise ValueError("请选择词语")
-        changed = [word for word in selected if self.membership(word) != target]
+        return selected
+
+    def with_membership(
+        self, words: Iterable[str], target: Membership
+    ) -> WordListSnapshot:
+        """一次设置一批词的归属，按首次出现的顺序追加，已有词保留原位置。"""
+        target = Membership(target)
+        current = self.memberships(words)
+        changed = [word for word, kind in current.items() if kind != target]
         if not changed:
             return self
         affected = frozenset(changed)

@@ -5,6 +5,7 @@ from collections.abc import Callable
 from concurrent.futures import CancelledError, Executor, Future, ThreadPoolExecutor
 from threading import Event
 from typing import Any
+from uuid import uuid4
 
 from wordkeep.application.tasks.operations import (
     Changes,
@@ -33,10 +34,15 @@ class TaskRunner:
     """管理一个活动请求。等待确认也占用任务号，终态释放后才可再次提交。"""
 
     def __init__(
-        self, *, dispatch: Dispatch | None = None, executor: Executor | None = None
+        self,
+        *,
+        workspace_id: str | None = None,
+        dispatch: Dispatch | None = None,
+        executor: Executor | None = None,
     ) -> None:
         """默认在调用线程执行。指定 dispatch 后由线程池计算，回调投递到所属线程。
 
+        workspace_id 用于区分工作台，省略时自动生成。
         dispatch 应排队接收无参回调。可注入由外部管理的执行器以控制任务执行。
         """
         if executor is not None and dispatch is None:
@@ -49,6 +55,7 @@ class TaskRunner:
         self._executor = executor if executor is not None else self._owned
         self._dispatch = dispatch or (lambda call: call())
         self._future: Future[Any] | None = None
+        self._workspace_id = workspace_id or uuid4().hex
         self._number = 0
         self._stop = Event()
         self._counts = (0, 0)
@@ -57,6 +64,11 @@ class TaskRunner:
         self._closed = False
         self.changed = Changes()
         self.error = ""
+
+    def _next_id(self) -> str:
+        """将序号限定在当前工作台，重开后旧请求无法匹配新任务。"""
+        self._number += 1
+        return f"{self._workspace_id}:{self._number}"
 
     @property
     def closed(self) -> bool:
@@ -92,9 +104,8 @@ class TaskRunner:
         """为无需后台计算的确认请求分配任务号。"""
         if self.closing or self.current:
             return Operation.blocked(Reason.CLOSING if self.closing else Reason.BUSY)
-        self._number += 1
         request = Operation(
-            Status.WAITING, task_id=self._number, kind=kind, reason=reason
+            Status.WAITING, task_id=self._next_id(), kind=kind, reason=reason
         )
         self.current = request
         self.error = ""
@@ -121,8 +132,7 @@ class TaskRunner:
             return Operation.blocked(Reason.CLOSING)
         if self.current:
             return Operation.blocked(self.current.reason or Reason.BUSY)
-        self._number += 1
-        op = Operation(Status.RUNNING, task_id=self._number, kind=kind)
+        op = Operation(Status.RUNNING, task_id=self._next_id(), kind=kind)
         self.current = op
         self.error = ""
         stop = self._stop = Event()
@@ -201,7 +211,7 @@ class TaskRunner:
         self.changed.emit()
         return op
 
-    def cancel(self, task_id: int | None = None) -> Operation:
+    def cancel(self, task_id: str | None = None) -> Operation:
         """只取消匹配且允许中断的任务，等待结束回调再释放任务。"""
         task, op = self.task, self.current
         if not task or not task.cancellable or task_id not in (None, task.id):

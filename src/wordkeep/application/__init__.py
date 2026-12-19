@@ -12,15 +12,23 @@
     word、occurrences、document_count，ascending=True 指定升序。先过滤、
     再排序、最后分页，排序只对本次查询生效。
     unavailable(action) 接收 Action，返回阻止操作的 Reason 或 None。
-    快照的 revision 是当前 Revision，task 是前台任务的 Task 快照或 None。
-    set_interaction(Interaction(...)) 用于报告设置页和对话框状态。
+    years 是可选年份，selection 是图表选择，word_lists 给出两张词表的生效词数。
+    layout 包含已应用的蒙版类型和配方，output 给出成图尺寸和实际排入词数。
+    task 是当前前台任务的 Task 快照或 None。set_interaction(Interaction(...))
+    用于报告设置页、对话框和未提交的日期。日期未填完时暂停分析、生成和导出。
+
+    跨入口提交命令可传 expected=快照.version。Version 包含工作台的 Revision、
+    回顾年份和图表选择。若内容已改变，命令返回 Reason.REVISION_CHANGED。
+    只依赖主内容的操作也可传快照的 revision。任务号是当前工作台内的字符串，
+    在确认和取消时原样传回。
 
     命令返回 Operation。status 使用 Status 枚举，RUNNING、CANCELLING 和
     WAITING 表示操作尚未完成。
     reason 表示等待或阻止原因，error 保存失败说明。通过 changed.connect(fn)
     订阅工作台或单次操作的变化，fn 为无参回调，返回值用于取消订阅。
 
-    import_files(paths, *, append=False) 读取记录或文章。操作进入 WAITING 后，
+    import_files(paths, *, append=False, confirm_replace=False) 读取记录或文章。
+    Agent 传 confirm_replace=True，替换已有素材前由窗口确认。操作进入 WAITING 后，
     reason 为 IMPORT_REVIEW 时，从 import_review 取得 ImportReview 清单，
     用 accept_import(selected) 提交从 0 开始的行号。reason 为 CONFIRM_REPLACE
     时用 confirm_replace(accepted) 确认或放弃替换。两者均可用 cancel_import 取消。
@@ -30,17 +38,22 @@
 
     set_year(year) 选择分析年份，None 表示全部记录。set_dates(start, end)
     包含首尾两天。set_review_year(year) 单独切换回顾年份，保留主分析范围。
-    set_period(kind, key) 指定回顾年份内的月、日或小时，clear_period() 恢复全年。
+    set_period(kind, key, year=...) 同时选择回顾年份和月、日或小时，省略年份
+    沿用当前回顾。clear_period() 恢复全年。
     analyze() 分析当前范围，analyze_year() 计算年度关键词。两者优先复用有效结果。
     edit_word_list(kind) 返回整表编辑器，保存和冲突处理共用当前工作区。
-    set_word_membership(words, target) 一次保存一个或多个词的归属，target
-    为 Membership.DICTIONARY、STOPWORDS 或 NORMAL。词表变更后清除失效结果，
-    由调用方另行发起分析。
+    word_list(kind) 分页查询生效词条，memberships(words) 按词查询归属。
+    preview_word_membership(words, target) 预查归属变化，update_word_list
+    按目标归属批量提交。target 为 Membership.DICTIONARY、STOPWORDS 或 NORMAL。
+    set_word_membership 供有效词频表的行操作使用。两种入口共用双表保存逻辑，
+    词条变化后由调用方另行发起分析。
     initialize_layout 接收可用的字体和配色，clear_cache 释放分析缓存和标注器。
     set_layout 设置画布、字体、最多词数（max_words）、倍率及配色，
     generate_cloud() 生成词云，传入 force=True 可重新排版。
-    set_mask 接受图片路径、已确认的文字蒙版或 None。export_png(path,
-    expected=revision) 与 export_glyph_zip 按版本导出。
+    preview_mask 接受 TextMaskSettings 或图片路径，返回带轮廓数据的 Mask。
+    set_mask 接受相同参数、已确认的 Mask 或 None。export_png(path,
+    expected=version) 与 export_glyph_zip 按版本导出。传 overwrite=False
+    时 PNG 只写入新文件，重名返回 FILE_EXISTS。
 
     >>> from pathlib import Path
     >>> from tempfile import TemporaryDirectory
@@ -67,8 +80,12 @@ from wordkeep.application.tasks import Operation, Reason, Status, Task
 from wordkeep.application.workbench import (
     Action,
     Interaction,
+    Output,
     Snapshot,
     TermCount,
+    Version,
+    WordChange,
+    WordListSummary,
     WorkbenchAPI,
 )
 from wordkeep.domain.workspace import Revision
@@ -81,9 +98,13 @@ __all__ = [
     "Preferences",
     "Reason",
     "Revision",
+    "Output",
     "Snapshot",
     "Status",
     "Task",
     "TermCount",
+    "Version",
+    "WordChange",
+    "WordListSummary",
     "WorkbenchAPI",
 ]

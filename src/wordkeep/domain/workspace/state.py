@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
+from uuid import uuid4
 
 from wordkeep.domain.analysis import (
     AnalysisCache,
@@ -26,8 +27,9 @@ from wordkeep.engines.cloud import WordCloudResult
 
 @dataclass(frozen=True, slots=True)
 class Revision:
-    """标识一次工作台操作依赖的原文、范围、分析、排版和成图版本。"""
+    """标识工作台实例及其原文、范围、分析、排版和成图版本。"""
 
+    workspace_id: str
     source: int
     period: AnalysisRange | None
     analysis: int
@@ -40,6 +42,7 @@ class Workspace:
 
     def __init__(self, *, layout: Layout | None = None) -> None:
         """创建独享的分析缓存，按恢复的排版偏好初始化空白工作区。"""
+        self._id = uuid4().hex
         self._cache = AnalysisCache()
         self._timeline: Timeline | None = None
         self._records_path: Path | None = None
@@ -60,6 +63,7 @@ class Workspace:
     def revision(self) -> Revision:
         """获取可在后台工作完成或导出前再次比对的版本。"""
         return Revision(
+            self._id,
             self._source_version,
             self._timeline.period if self._timeline else None,
             self._analysis_version,
@@ -137,7 +141,10 @@ class Workspace:
 
     def _set_range(self, updated: Timeline) -> None:
         """选择方式改变但日期范围相同时，仍可使用当前词频和成图。"""
-        if self._require_timeline().period != updated.period:
+        previous = self._require_timeline()
+        if previous.review.year != updated.review.year:
+            self._review_result = None
+        if previous.period != updated.period:
             self._clear_analysis(StaleReason.PERIOD)
         self._timeline = updated
 
@@ -159,14 +166,12 @@ class Workspace:
         """只切换回顾年份，保持当前分析时段和主词频表。"""
         timeline = self._require_timeline()
         if year != timeline.review.year:
-            self._timeline = replace(
-                timeline, review=AnnualSummary.for_year(year, timeline.records)
-            )
-            self._review_result = None
+            review = AnnualSummary.for_year(year, timeline.records)
+            self._set_range(replace(timeline, review=review))
 
-    def set_period(self, kind: str, key: str) -> None:
-        """将分析范围设为当前回顾年份的月份、日期或小时。"""
-        self._set_range(self._require_timeline().select(kind, key))
+    def set_period(self, kind: str, key: str, *, year: int | None = None) -> None:
+        """一次切换回顾年份和分析时段，校验失败时保留原来的时间线和结果。"""
+        self._set_range(self._require_timeline().select(kind, key, year=year))
 
     def clear_period(self) -> None:
         """清除图表选择，回到选中时段所属的全年。"""

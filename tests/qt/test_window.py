@@ -1,5 +1,6 @@
 """验证工作台与 Qt 的通知、用户确认和窗口生命周期。"""
 
+from pathlib import Path
 from threading import Event, get_ident
 from unittest.mock import patch
 
@@ -8,6 +9,7 @@ from PySide6.QtCore import QUrl
 
 from tests.e2e.ui import application, launch
 from wordkeep.application import Reason, Status
+from wordkeep.domain.cloud import TextMaskSettings
 from wordkeep.domain.wordlists import Membership
 from wordkeep.qt.adapters import license_files
 
@@ -62,7 +64,8 @@ def test_task_completion_and_reopen(ui):
     api.changed.connect(lambda: calls.append(get_ident()))
     article = ui.root / "一篇.txt"
     article.write_text("山村的早晨", encoding="utf-8")
-    operation = api.import_files([article])
+    version = api.version
+    operation = api.import_files([article], expected=version)
     ui.ready()
     assert operation.status == Status.SUCCEEDED
     assert len(calls) >= 2 and set(calls) == {thread}
@@ -82,6 +85,19 @@ def test_task_completion_and_reopen(ui):
     ui.wait(lambda: ui.window.isVisible(), "重新打开窗口")
     assert api.snapshot().closing
     assert ui.work.api is not api
+    ui.ready()
+    reopened = ui.work.api
+    assert reopened.version != version
+    assert (
+        reopened.import_files([article], expected=version).reason
+        == Reason.REVISION_CHANGED
+    )
+    current = reopened.import_files([article], expected=reopened.version)
+    assert current.task_id != operation.task_id
+    assert reopened.cancel(operation.task_id).reason == Reason.NOT_CANCELLABLE
+    assert reopened.snapshot().task.id == current.task_id
+    ui.ready()
+    assert current.status == Status.SUCCEEDED
 
 
 def test_close_during_job(ui):
@@ -171,11 +187,27 @@ def test_incomplete_dates_return_to_current_range(ui):
     revision = api.revision
     ui.work.setDates("2026-", "2026-01-02")
     assert not ui.item("analyzePosts").isEnabled()
+    assert api.snapshot().date_draft
+    assert api.analyze().reason == Reason.INVALID_PERIOD
     assert api.revision == revision
     ui.work.showAllYears()
+    assert not api.snapshot().date_draft
     assert ui.item("analyzePosts").isEnabled()
     assert ui.work.state["start"] == "2026-01-02"
     assert api.revision == revision
+    ui.work.setDates("2026-", "2026-01-02")
+    ui.work.setDates("2026-01-", "2026-01-02")
+    assert ui.work.state["start"] == "2026-01-"
+    changes = []
+    disconnect = api.changed.connect(lambda: changes.append(api.snapshot()))
+    assert api.set_period("month", "13", year=2026).reason == Reason.INVALID_PERIOD
+    assert ui.work.state["start"] == "2026-01-"
+    api.set_period("month", "1", year=2026)
+    disconnect()
+    assert changes == [api.snapshot()]
+    assert ui.work.state["start"] == "2026-01-01"
+    assert not api.snapshot().date_draft
+    assert ui.item("analyzePosts").isEnabled()
 
 
 def test_property_notifications_do_not_issue_commands(ui):
@@ -196,3 +228,35 @@ def test_property_notifications_do_not_issue_commands(ui):
         analyze.assert_not_called()
         generate.assert_not_called()
         assert ui.work.studio.cloud["width"] == 1000
+
+
+def test_mask_commands_preserve_open_editor_and_sync_applied_mask(ui):
+    """预览保留弹窗的未应用文字，完整配方、图片与清除命令同步到排版控件。"""
+    api = ui.work.api
+    studio = ui.work.studio
+    recipe = TextMaskSettings(
+        "春", Path(api.snapshot().layout.font), 480, 300, bold=True
+    )
+    ui.click("createTextMask")
+    ui.click("renderTextMask")
+    ui.ready()
+    draft, state = studio.textMask, api.snapshot()
+    preview = api.preview_mask(recipe)
+    assert preview.font_size and preview.data
+    assert api.snapshot() == state and studio.textMask == draft
+    assert ui.item("textMaskText").property("text") == "拾言"
+    assert api.set_mask(recipe).reason == Reason.DIALOG
+    ui.click("applyTextMask")
+    ui.ready()
+    assert studio.textMaskDefaults()["text"] == "拾言"
+    assert api.set_mask(recipe, expected=api.version).status == Status.SUCCEEDED
+    ui.ready()
+    assert studio.cloud["textMaskApplied"] and studio.textMaskDefaults()["text"] == "春"
+    assert (studio.cloud["width"], studio.cloud["height"]) == (480, 300)
+    path = ui.root / "形状.png"
+    path.write_bytes(preview.data)
+    assert api.set_mask(path, expected=api.version).status == Status.SUCCEEDED
+    ui.ready()
+    assert studio.cloud["mask"] == path.name and not studio.cloud["textMaskApplied"]
+    assert api.set_mask(None, expected=api.version).status == Status.SUCCEEDED
+    assert not studio.cloud["maskImage"] and not studio.cloud["mask"]

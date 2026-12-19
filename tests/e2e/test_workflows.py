@@ -20,6 +20,7 @@ from PySide6.QtTest import QTest
 
 from tests.e2e.ui import ARTIFACTS, application, launch
 from wordkeep.application import Reason, Status
+from wordkeep.domain.wordlists import Membership
 from wordkeep.infrastructure.storage import cached_system_fonts, font_catalog_path
 
 POSTS = (
@@ -169,12 +170,26 @@ class Workflows(TestCase):
             api = ui.work.api
             api.import_files([self.source])
             ui.ready()
-            api.set_period("month", "3")
-            api.set_period("month", "3")
+            api.set_review_year(2025)
+            events = []
+            disconnect = api.changed.connect(lambda: events.append(api.snapshot()))
+            api.set_period("month", "3", year=2026, expected=api.version)
+            api.set_period("month", "3", year=2026)
+            disconnect()
+            self.assertEqual(events, [api.snapshot()])
+            self.assertEqual(ui.item("reviewYear").property("currentText"), "2026")
+            self.assertEqual(ui.work.state["selectionKey"], "3")
             self.assertEqual(ui.item("analyzePosts").property("text"), "分析 4 条")
             api.analyze()
             ui.ready()
             self.assertEqual(api.terms("朋友")[0].document_count, 4)
+            ui.work.searchTerms("朋友")
+            page, detail = ui.work.termPage, ui.work.termDetail
+            version = api.version
+            api.terms("书店", sort_by="document_count")
+            api.memberships(["朋友", "书店"])
+            self.assertEqual((ui.work.termPage, ui.work.termDetail), (page, detail))
+            self.assertEqual(api.version, version)
             self.assertEqual(ui.item("readTerm").property("text"), "查看 4 条原文")
             self.assertTrue(ui.item("generateCloud").isEnabled())
             api.generate_cloud()
@@ -182,12 +197,23 @@ class Workflows(TestCase):
             self.assertTrue(ui.item("exportCloud").isEnabled())
             preview = ui.item("cloudPreview")
             first = preview.property("source")
+            version = api.version
+            ui.work.setDates("2026-03-", "2026-03-31")
+            self.assertFalse(ui.item("generateCloud").isEnabled())
+            self.assertFalse(ui.item("exportCloud").isEnabled())
+            path = self.root / "current.png"
+            for command in (api.analyze(), api.generate_cloud(), api.export_png(path)):
+                self.assertEqual(command.reason, Reason.INVALID_PERIOD)
+            self.assertFalse(path.exists())
+            self.assertEqual(ui.work.state["start"], "2026-03-")
+            self.assertEqual(api.version, version)
+            ui.work.setDates("2026-03-01", "2026-03-31")
+            self.assertTrue(ui.item("exportCloud").isEnabled())
             api.set_layout("colormap", "viridis")
             ui.ready()
             self.assertNotEqual(preview.property("source"), first)
             revision = api.revision
             output = self.generate(ui, "manual-layout")
-            path = self.root / "current.png"
             stale = api.export_png(path, expected=revision)
             self.assertEqual(stale.reason, Reason.REVISION_CHANGED)
             self.assertFalse(path.exists())
@@ -568,9 +594,20 @@ class Workflows(TestCase):
         with self.window() as ui:
             self.analyze(ui)
             before = self.generate(ui)
+            api = ui.work.api
+            confirmed = api.version
             ui.choose("cloudPalette", "viridis")
             ui.ready()
-            after = ui.work.api.workspace.output
+            path = self.root / "换色.png"
+            self.assertEqual(
+                api.export_png(path, expected=confirmed).reason, Reason.REVISION_CHANGED
+            )
+            self.assertFalse(path.exists())
+            after = api.workspace.output
+            self.assertEqual(
+                api.export_png(path, expected=api.version).status, Status.SUCCEEDED
+            )
+            self.assertEqual(path.read_bytes(), after.png)
             self.assertEqual(before.layout, after.layout)
             self.assertNotEqual(before.png, after.png)
             ui.checkpoint("recolored")
@@ -646,6 +683,32 @@ class Workflows(TestCase):
             self.assertFalse(ui.item("exportCloud").isEnabled())
             self.assertEqual(self.source.read_bytes(), original)
             ui.checkpoint("reanalyzed")
+
+    def test_global_membership_and_window_share_analysis(self):
+        """在导入前加入专名，界面查看词典和分析结果，再从工作台移入停用词。"""
+        with self.window() as ui:
+            api = ui.work.api
+            api.update_word_list(
+                "旅行随笔", Membership.DICTIONARY, expected=api.version
+            )
+            ui.click("openSettings")
+            ui.click("settingsSection1")
+            self.assertEqual(ui.item("wordEditor").property("text").strip(), "旅行随笔")
+            ui.click("backFromSettings")
+            api.import_files([self.source])
+            ui.ready()
+            ui.click("analyzePosts")
+            ui.ready()
+            (term,) = api.terms("旅行随笔")
+            self.assertEqual(
+                (term.occurrences, term.membership), (1, Membership.DICTIONARY)
+            )
+            api.update_word_list("旅行随笔", Membership.STOPWORDS, expected=api.version)
+            self.assertIn("词表", ui.work.state["staleReason"])
+            self.assertTrue(ui.item("analyzePosts").isEnabled())
+            self.assertFalse(ui.item("generateCloud").isEnabled())
+            api.update_word_list("旅行随笔", Membership.NORMAL, expected=api.version)
+            self.assertEqual(api.memberships("旅行随笔")["旅行随笔"], Membership.NORMAL)
 
     def test_batch_membership_commits_once(self):
         """多选词只执行一次保存，等待用户主动重算。"""

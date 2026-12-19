@@ -2,11 +2,12 @@
 
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import Executor
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
 from wordkeep.application.analysis import change_period
-from wordkeep.application.cloud import apply_resources
+from wordkeep.application.cloud import apply_resources, prepare_mask
 from wordkeep.application.settings import (
     Preferences,
     WordListEditor,
@@ -19,12 +20,15 @@ from wordkeep.application.workbench import lifecycle, queries
 from wordkeep.application.workbench.bootstrap import Workbench
 from wordkeep.application.workbench.queries import (
     Action,
+    Expected,
     Interaction,
     Snapshot,
     TermCount,
+    Version,
+    WordChange,
 )
-from wordkeep.domain.cloud import Mask
-from wordkeep.domain.wordlists import Membership
+from wordkeep.domain.cloud import Mask, TextMaskSettings
+from wordkeep.domain.wordlists import Membership, WordListSnapshot
 from wordkeep.domain.workspace import Revision, Workspace
 from wordkeep.engines.analysis import AnalysisRunner
 from wordkeep.infrastructure.system import SystemFont
@@ -62,6 +66,11 @@ class WorkbenchAPI:
         return self.workspace.revision
 
     @property
+    def version(self) -> Version:
+        """返回跨入口命令通过 expected 校验的版本。"""
+        return self.snapshot().version
+
+    @property
     def confirmation(self) -> Reason | None:
         """当前需要用户处理的确认事项。"""
         return self.snapshot().confirmation
@@ -95,12 +104,50 @@ class WorkbenchAPI:
         """
         return queries.terms(self.workspace, query, offset, limit, sort_by, ascending)
 
-    def unavailable(self, action: Action) -> Reason | None:
+    def _word_lists(self) -> WordListSnapshot:
+        """只读取工作区当前生效的两张词表。"""
+        inputs = self.workspace.inputs
+        if inputs is None:
+            raise ValueError("无法读取当前词表")
+        return inputs.lists
+
+    def word_list(
+        self, kind: Membership, *, offset: int = 0, limit: int = 50
+    ) -> tuple[str, ...]:
+        """按词语升序分页返回个人词典或停用词中的有效词条。"""
+        if offset < 0 or limit < 0:
+            raise ValueError("偏移量和条数必须是非负整数")
+        lists = self._word_lists().words
+        if kind == Membership.DICTIONARY:
+            entries = lists.dictionary
+        elif kind == Membership.STOPWORDS:
+            entries = lists.stopwords
+        else:
+            raise ValueError("请选择个人词典或停用词")
+        return tuple(sorted(entries)[offset : offset + limit])
+
+    def memberships(self, words: Iterable[str]) -> dict[str, Membership]:
+        """按输入顺序返回指定词的生效归属，可查询尚未进入词频表的词。"""
+        return self._word_lists().memberships(words)
+
+    def preview_word_membership(
+        self, words: Iterable[str], target: Membership
+    ) -> tuple[WordChange, ...]:
+        """预查整批词的归属变化，保留已在目标表中的词。"""
+        target = Membership(target)
+        return tuple(
+            WordChange(word, before, target)
+            for word, before in self.memberships(words).items()
+        )
+
+    def unavailable(
+        self, action: Action, *, expected: Expected = None
+    ) -> Reason | None:
         """返回界面和命令共用的阻止原因，允许操作时为 None。"""
-        return self.snapshot().unavailable(action)
+        return self.snapshot().unavailable(action, expected=expected)
 
     def set_interaction(self, state: Interaction) -> None:
-        """由宿主同步设置页和对话框的占用情况。"""
+        """由宿主同步设置页、对话框和未提交日期的状态。"""
         if state != self._interaction:
             self._interaction = state
             self.changed.emit()
@@ -111,9 +158,17 @@ class WorkbenchAPI:
             self._work.jobs.error = ""
             self.changed.emit()
 
-    def import_files(self, paths: Sequence[Path], *, append: bool = False) -> Operation:
+    def import_files(
+        self,
+        paths: Sequence[Path],
+        *,
+        append: bool = False,
+        confirm_replace: bool = False,
+        expected: Expected = None,
+    ) -> Operation:
         """读取一份记录文件，或扫描多份文档、目录与 ZIP。
 
+        confirm_replace=True 时替换已有记录需在窗口确认。
         append=True 时向已有文章追加新文章。多篇导入返回等待选择的操作，
         查看 import_review 后用同一任务号提交行号。下面使用默认同步执行方式。
 
@@ -135,18 +190,20 @@ class WorkbenchAPI:
         'succeeded'
         'b.txt'
         """
-        if reason := self.unavailable(Action.IMPORT):
+        if reason := self.unavailable(Action.IMPORT, expected=expected):
             return Operation.blocked(reason)
-        return self._work.sources.load(tuple(paths), append)
+        return self._work.sources.load(
+            tuple(paths), append, confirm_replace=confirm_replace
+        )
 
-    def remove_article(self, key: str) -> Operation:
+    def remove_article(self, key: str, *, expected: Expected = None) -> Operation:
         """按原文标识移除文章，最后一篇需要确认。"""
-        if reason := self.unavailable(Action.IMPORT):
+        if reason := self.unavailable(Action.IMPORT, expected=expected):
             return Operation.blocked(reason)
         return self._work.sources.remove(key)
 
     def accept_import(
-        self, selected: Iterable[int] | None = None, *, task_id: int | None = None
+        self, selected: Iterable[int] | None = None, *, task_id: str | None = None
     ) -> Operation:
         """按导入清单中从 0 开始的行号选择新文章，省略 selected 时导入全部可用项。
 
@@ -156,71 +213,108 @@ class WorkbenchAPI:
         return self._work.sources.confirmation.accept(selected, task_id)
 
     def confirm_replace(
-        self, accepted: bool, *, task_id: int | None = None
+        self, accepted: bool, *, task_id: str | None = None
     ) -> Operation:
         """确认切换来源或移除最后一篇文章。"""
         return self._work.sources.confirmation.replace(accepted, task_id)
 
-    def cancel_import(self, task_id: int | None = None) -> Operation:
+    def cancel_import(self, task_id: str | None = None) -> Operation:
         """取消等待中的导入确认。"""
         return self._work.sources.confirmation.cancel(task_id)
 
     def _period(
-        self, change: Callable[[], None], action: Action = Action.PERIOD
+        self,
+        change: Callable[[], None],
+        expected: Expected,
+        action: Action = Action.PERIOD,
     ) -> Operation:
         """按当前交互状态判断能否切换范围，再交给时段命令执行。"""
-        if reason := self.unavailable(action):
+        if reason := self.unavailable(action, expected=expected):
             return Operation.blocked(reason)
-        return change_period(self.workspace, self._work.jobs, change)
 
-    def set_period(self, kind: str, key: str) -> Operation:
-        """选择回顾年份内的时段，重复选择保持当前时段。
+        def apply() -> None:
+            """切换范围时先结束旧日期草稿，再向所有订阅方发一次通知。"""
+            previous = self.workspace.scope
+            change()
+            if self._interaction.date_draft and self.workspace.scope != previous:
+                self._interaction = replace(self._interaction, date_draft=False)
+
+        return change_period(self.workspace, self._work.jobs, apply)
+
+    def set_period(
+        self, kind: str, key: str, *, year: int | None = None, expected: Expected = None
+    ) -> Operation:
+        """一次提交年份和时段，省略 year 时沿用回顾年份，重复选择保持当前时段。
 
         kind 为 "month" 时，key 是月份字符串，如 "3"。选日用 "day" 和
         "2025-03-01" 这样的日期，选小时用 "hour" 和 "0" 到 "23"。
         返回的 Operation 区分无效时段与时段内没有记录两种情况。
         """
-        return self._period(lambda: self.workspace.set_period(kind, key))
+        timeline = self.workspace.timeline
+        switch_year = year is not None and timeline and year != timeline.review.year
+        return self._period(
+            lambda: self.workspace.set_period(kind, key, year=year),
+            expected,
+            Action.REVIEW if switch_year else Action.PERIOD,
+        )
 
-    def clear_period(self) -> Operation:
+    def clear_period(self, *, expected: Expected = None) -> Operation:
         """清除图表选择，恢复所选时段所属的全年。"""
-        return self._period(self.workspace.clear_period)
+        return self._period(self.workspace.clear_period, expected)
 
-    def set_year(self, year: int | None) -> Operation:
+    def set_year(self, year: int | None, *, expected: Expected = None) -> Operation:
         """选择分析年份，None 表示全部记录。"""
-        if (
-            year is None
-            and self._work.jobs.current
-            and self._work.jobs.current.kind == "annual"
-        ):
-            return Operation.blocked(Reason.BUSY)
-        return self._period(lambda: self.workspace.set_year(year))
+        return self._period(
+            lambda: self.workspace.set_year(year),
+            expected,
+            Action.REVIEW if year is None else Action.PERIOD,
+        )
 
-    def set_dates(self, start: date, end: date) -> Operation:
+    def set_dates(
+        self, start: date, end: date, *, expected: Expected = None
+    ) -> Operation:
         """设置包含首尾日期的分析范围。"""
-        return self._period(lambda: self.workspace.set_dates(start, end))
+        return self._period(lambda: self.workspace.set_dates(start, end), expected)
 
-    def set_review_year(self, year: int) -> Operation:
+    def set_review_year(self, year: int, *, expected: Expected = None) -> Operation:
         """切换回顾年份，保留主分析范围。"""
-        return self._period(lambda: self.workspace.set_review_year(year), Action.REVIEW)
+        return self._period(
+            lambda: self.workspace.set_review_year(year), expected, Action.REVIEW
+        )
 
-    def analyze(self) -> Operation:
+    def analyze(self, *, expected: Expected = None) -> Operation:
         """分析当前范围，已有有效结果时保留词频和成图。"""
-        if reason := self.unavailable(Action.ANALYZE):
+        if reason := self.unavailable(Action.ANALYZE, expected=expected):
             return Operation.blocked(reason)
         return self._work.analysis.analyze(annual=False)
 
-    def analyze_year(self) -> Operation:
+    def analyze_year(self, *, expected: Expected = None) -> Operation:
         """按回顾年份计算年度关键词，独立于当前分析时段。"""
-        if reason := self.unavailable(Action.REVIEW):
+        if reason := self.unavailable(Action.REVIEW, expected=expected):
             return Operation.blocked(reason)
         return self._work.analysis.analyze(annual=True)
 
     def set_word_membership(
-        self, words: Iterable[str], target: Membership
+        self, words: Iterable[str], target: Membership, *, expected: Expected = None
     ) -> Operation:
-        """直接保存一个或多个词的归属。词表变更后由用户单独发起分析。"""
-        if reason := self.unavailable(Action.WORDS):
+        """从有效的词频表中改词，阻止基于过期分析的行操作。"""
+        return self._save_membership(words, target, Action.WORDS, expected)
+
+    def update_word_list(
+        self, words: Iterable[str], target: Membership, *, expected: Expected = None
+    ) -> Operation:
+        """全局设置一批词的归属，允许在导入和分析前使用。"""
+        return self._save_membership(words, target, Action.WORD_LIST, expected)
+
+    def _save_membership(
+        self,
+        words: Iterable[str],
+        target: Membership,
+        action: Action,
+        expected: Expected,
+    ) -> Operation:
+        """共用归属计算和两张词表的冲突检查，整批保存后通知一次。"""
+        if reason := self.unavailable(action, expected=expected):
             return Operation.blocked(reason)
         inputs = self.workspace.inputs
         assert inputs is not None
@@ -275,50 +369,63 @@ class WorkbenchAPI:
         self.changed.emit()
         return Operation()
 
-    def set_layout(self, key: str, value: str | int | float) -> Operation:
+    def set_layout(
+        self, key: str, value: str | int | float, *, expected: Expected = None
+    ) -> Operation:
         """设置 width、height、max_words、scale、font 或 colormap。"""
-        if reason := self.unavailable(Action.LAYOUT):
+        if reason := self.unavailable(Action.LAYOUT, expected=expected):
             return Operation.blocked(reason)
         return self._work.cloud.update(key, value)
 
-    def set_mask(self, value: Mask | Path | None) -> Operation:
-        """传入图片路径或已确认的 Mask 应用蒙版，传入 None 恢复普通画布。
+    @staticmethod
+    def preview_mask(value: TextMaskSettings | Path) -> Mask:
+        """返回轮廓图、实际尺寸和文字字号，保留工作区及界面草稿。
+
+        读取或试排失败时抛出 OSError 或 ValueError。调用方可在后台执行预览。
+        """
+        return prepare_mask(value)
+
+    def set_mask(
+        self, value: TextMaskSettings | Mask | Path | None, *, expected: Expected = None
+    ) -> Operation:
+        """应用完整文字配方、图片路径或已确认的 Mask，传入 None 恢复普通画布。
 
         生成期间切换蒙版会使旧成图请求过期。
         """
-        if reason := self.unavailable(Action.MASK):
+        if reason := self.unavailable(Action.MASK, expected=expected):
             return Operation.blocked(reason)
         return self._work.cloud.mask(value)
 
-    def generate_cloud(self, *, force: bool = False) -> Operation:
+    def generate_cloud(
+        self, *, force: bool = False, expected: Expected = None
+    ) -> Operation:
         """生成词云，已有有效成图时仅在 force=True 时重新排版。"""
         state = self.snapshot()
-        if reason := state.unavailable(Action.GENERATE):
+        if reason := state.unavailable(Action.GENERATE, expected=expected):
             return Operation.blocked(reason)
         if state.has_output and not force:
             return Operation()
         return self._work.cloud.render()
 
-    def _export(self, path: Path, expected: Revision | None, glyphs: bool) -> Operation:
-        """依次校验预览版本与导出条件，再保存 PNG 或按字裁切的 ZIP。"""
-        state = self.snapshot()
-        if expected is not None and expected != state.revision:
-            return Operation.blocked(Reason.REVISION_CHANGED)
-        if reason := state.unavailable(Action.EXPORT):
-            return Operation.blocked(reason)
-        return self._work.cloud.export(path, glyphs=glyphs)
-
-    def export_png(self, path: Path, *, expected: Revision | None = None) -> Operation:
-        """导出当前 PNG，版本与 expected 不同时保留原文件。"""
-        return self._export(path, expected, False)
-
-    def export_glyph_zip(
-        self, path: Path, *, expected: Revision | None = None
+    def _export(
+        self, path: Path, expected: Expected, glyphs: bool, *, overwrite: bool = True
     ) -> Operation:
+        """依次校验预览版本与导出条件，再保存 PNG 或按字裁切的 ZIP。"""
+        if reason := self.unavailable(Action.EXPORT, expected=expected):
+            return Operation.blocked(reason)
+        return self._work.cloud.export(path, glyphs=glyphs, overwrite=overwrite)
+
+    def export_png(
+        self, path: Path, *, expected: Expected = None, overwrite: bool = True
+    ) -> Operation:
+        """按版本导出当前 PNG。overwrite=False 时只允许创建新文件。"""
+        return self._export(path, expected, False, overwrite=overwrite)
+
+    def export_glyph_zip(self, path: Path, *, expected: Expected = None) -> Operation:
         """将文字蒙版的当前成图按字裁剪并导出为 ZIP。"""
         return self._export(path, expected, True)
 
-    def cancel(self, task_id: int | None = None) -> Operation:
+    def cancel(self, task_id: str | None = None) -> Operation:
         """请求取消指定的运行中任务，保留之前的分析和成图。"""
         return self._work.jobs.cancel(task_id)
 

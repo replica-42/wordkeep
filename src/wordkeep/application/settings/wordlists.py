@@ -136,8 +136,8 @@ def save_word_lists(
     before: AnalysisInputs,
     after: WordListSnapshot,
 ) -> None:
-    """以当前分析的输入为基准，一次提交词频表中选定的全部词语。"""
-    if workspace.current_analysis is None or workspace.inputs != before:
+    """以工作区生效的分析条件为基准，一次提交全局词表或词频行的改动。"""
+    if workspace.inputs != before:
         raise ValueError("请先分析当前内容。")
     # 先复核分析参数，两份词表由存储层在同一把锁内核对原文。
     if sync_inputs(workspace, preferences, before.lists) != before:

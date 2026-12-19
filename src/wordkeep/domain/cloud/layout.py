@@ -77,6 +77,7 @@ class Mask:
     data: bytes
     recipe: TextMaskSettings | None = None
     glyphs: tuple[TextMaskGlyph, ...] = ()
+    font_size: int | None = None
 
     @classmethod
     def from_text(cls, recipe: TextMaskSettings, image: TextMaskResult) -> Mask:
@@ -84,7 +85,13 @@ class Mask:
         if (recipe.width, recipe.height) != (image.width, image.height):
             raise ValueError("文字蒙版与配方尺寸不符")
         return cls(
-            "文字蒙版", image.width, image.height, image.png, recipe, image.glyphs
+            "文字蒙版",
+            image.width,
+            image.height,
+            image.png,
+            recipe,
+            image.glyphs,
+            image.font_size,
         )
 
 

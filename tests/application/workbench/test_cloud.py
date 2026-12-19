@@ -142,3 +142,46 @@ def test_queued_zip_rechecks_revision_before_replacing_file(
     control.finish(api.export_glyph_zip(path.with_suffix(""), expected=api.revision))
     with ZipFile(path) as archive:
         assert archive.namelist() == ["01-W.png", "02-K.png"]
+
+
+def test_complete_mask_inputs_preserve_analysis_and_preview_is_read_only(
+    analyzed, control, font_path, tmp_path
+):
+    """预览不改变成图，应用、替换和清除蒙版始终保留同一份词频。"""
+    api = analyzed
+    control.finish(api.generate_cloud(expected=api.version))
+    before = api.snapshot()
+    image = api.workspace.output
+    analysis = api.workspace.current_analysis
+    assert (before.output.width, before.output.height) == (image.width, image.height)
+    assert before.output.rendered_words == len(image.rendered_words)
+    assert before.layout.mask_kind == "none"
+    recipe = TextMaskSettings("WK", font_path, 500, 300, bold=True, italic=True)
+    text_mask = api.preview_mask(recipe)
+    path = tmp_path / "形状.png"
+    Image.new("RGB", (250, 150)).save(path)
+    picture = api.preview_mask(path)
+    assert picture.data == path.read_bytes() and picture.font_size is None
+    assert text_mask.font_size > 0 and text_mask.recipe == recipe
+    with pytest.raises(ValueError, match="字体"):
+        api.preview_mask(TextMaskSettings())
+    assert api.snapshot() == before and api.workspace.output is image
+    assert WorkspaceStore(api.preferences.profile).read().mask is None
+    control.finish(api.set_mask(recipe, expected=before.version))
+    applied = api.snapshot()
+    assert applied.output is None and api.workspace.layout.mask == text_mask
+    assert applied.layout.mask_kind == "text" and applied.layout.mask_recipe == recipe
+    assert applied.layout.mask_font_size == text_mask.font_size
+    assert WorkspaceStore(api.preferences.profile).read().mask == recipe
+    control.finish(api.set_mask(recipe))
+    assert api.snapshot() == applied
+    control.finish(api.set_mask(path, expected=applied.version))
+    layout = api.snapshot().layout
+    assert layout.mask_kind == "image" and layout.mask_recipe is None
+    assert (layout.width, layout.height, layout.mask) == (250, 150, path.name)
+    assert api.workspace.layout.mask == picture
+    assert WorkspaceStore(api.preferences.profile).read().mask is None
+    control.finish(api.set_mask(None, expected=api.version))
+    assert api.snapshot().layout == before.layout
+    assert api.workspace.current_analysis is analysis
+    assert api.revision.analysis == before.revision.analysis

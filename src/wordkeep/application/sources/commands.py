@@ -22,7 +22,9 @@ class SourceCommands:
         self._jobs = jobs
         self.confirmation = ImportConfirmation(workspace, jobs)
 
-    def load(self, paths: tuple[Path, ...], append: bool) -> Operation:
+    def load(
+        self, paths: tuple[Path, ...], append: bool, *, confirm_replace: bool = False
+    ) -> Operation:
         """单个新文档直接安装，目录和压缩包始终交给用户选择。"""
         try:
             kind = import_kind(paths)
@@ -36,7 +38,9 @@ class SourceCommands:
             def install(records: tuple[Record, ...]) -> Reason | None:
                 """当前已有文章时先请求替换确认，确认后再载入记录。"""
                 return self.confirmation.prepare_replacement(
-                    lambda: w.load_records(first, records), ask=bool(w.articles)
+                    lambda: w.load_records(first, records),
+                    ask=bool(w.articles)
+                    or (confirm_replace and w.timeline is not None),
                 )
 
             return self._jobs.start("import", lambda *_: read_records(first), install)

@@ -178,3 +178,84 @@ def test_write_failure_preserves_analysis_for_direct_retry(
     control.finish(api.set_word_membership("walk", Membership.STOPWORDS))
     assert not api.snapshot().error and not api.snapshot().has_output
     assert store.read().words.stopwords == {"walk"}
+
+
+def test_global_word_lists_preview_query_move_and_remove(api, source, control):
+    """从导入前到词频过期后，使用同一份全局词表完成查询、预查和保存。"""
+    dictionary, stop, normal = (
+        Membership.DICTIONARY,
+        Membership.STOPWORDS,
+        Membership.NORMAL,
+    )
+    empty = api.snapshot()
+    assert empty.word_lists.dictionary == empty.word_lists.stopwords == 0
+    assert api.unavailable(Action.WORD_LIST) is None
+    assert api.set_word_membership("walk", dictionary).reason == Reason.NO_ANALYSIS
+    control.finish(
+        api.update_word_list(["walk", "books"], dictionary, expected=empty.version)
+    )
+    assert api.snapshot().word_lists.dictionary == 2
+    assert api.snapshot().stale_reason is None
+    assert api.word_list(dictionary, limit=1) == ("books",)
+    assert api.word_list(dictionary, offset=1) == ("walk",)
+    assert api.word_list(stop) == ()
+    with pytest.raises(ValueError):
+        api.word_list(normal)
+    with pytest.raises(ValueError):
+        api.word_list(stop, offset=-1)
+    control.finish(api.import_files([source]))
+    control.finish(api.analyze())
+    assert api.terms("walk")[0].membership == dictionary
+    assert api.memberships(["walk", "other"]) == {"walk": dictionary, "other": normal}
+    before = api.snapshot()
+    events = []
+    disconnect = api.changed.connect(lambda: events.append(api.snapshot()))
+    planned = api.preview_word_membership(iter(["walk", "walk", "other"]), normal)
+    assert [(c.word, c.before, c.after) for c in planned] == [
+        ("walk", dictionary, normal),
+        ("other", normal, normal),
+    ]
+    assert api.update_word_list(["walk", ""], stop).reason == Reason.INVALID_ARGUMENT
+    control.finish(api.update_word_list(["walk"], dictionary))
+    assert api.snapshot() == before and not events
+    control.finish(api.update_word_list(["walk"], stop, expected=before.version))
+    moved = api.snapshot()
+    assert events == [moved]
+    assert moved.stale_reason == StaleReason.WORD_LISTS
+    assert moved.word_lists.dictionary == moved.word_lists.stopwords == 1
+    assert api.word_list(stop) == ("walk",) and api.word_list(dictionary) == ("books",)
+    assert (
+        api.update_word_list("walk", normal, expected=before.version).reason
+        == Reason.REVISION_CHANGED
+    )
+    control.finish(api.update_word_list("walk", stop))
+    assert events == [moved]
+    control.finish(api.update_word_list("walk", normal, expected=moved.version))
+    assert api.memberships("walk") == {"walk": normal}
+    assert api.preferences.word_lists.read().stopwords == ""
+    assert len(events) == 2
+    disconnect()
+
+
+def test_global_word_lists_conflict_refreshes_both_before_analysis(api):
+    """尚未导入时也核对两份文件，外部修改优先，旧预查不能直接重放。"""
+    store = api.preferences.word_lists
+    before = api.version
+    api.preview_word_membership("散步", Membership.STOPWORDS)
+    store.files.dictionary.write_text("散步\n", encoding="utf-8")
+    result = api.update_word_list("散步", Membership.STOPWORDS, expected=before)
+    assert result.status == Status.FAILED and "词表文件已更改" in result.error
+    assert api.word_list(Membership.DICTIONARY) == ("散步",)
+    assert api.version != before and api.workspace.inputs.lists == store.read()
+    assert not store.files.stopwords.read_bytes()
+    assert store.files.dictionary.read_text(encoding="utf-8") == "散步\n"
+    assert api.snapshot().stale_reason is None
+    api.set_interaction(Interaction(in_settings=True))
+    assert api.update_word_list("散步", Membership.NORMAL).reason == Reason.SETTINGS
+    api.set_interaction(Interaction())
+    store.files.dictionary.write_bytes(b"bad\0word")
+    assert api.update_word_list("散步", Membership.NORMAL).status == Status.FAILED
+    assert api.snapshot().word_lists is None
+    assert api.unavailable(Action.WORD_LIST) == Reason.NO_WORD_LISTS
+    with pytest.raises(ValueError, match="词表"):
+        api.memberships("散步")

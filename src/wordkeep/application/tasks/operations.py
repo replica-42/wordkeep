@@ -31,10 +31,12 @@ class Reason(StrEnum):
     NO_SOURCE = "no_source"
     INVALID_PERIOD = "invalid_period"
     EMPTY_SCOPE = "empty_scope"
+    NO_WORD_LISTS = "no_word_lists"
     NO_ANALYSIS = "no_analysis"
     STALE_ANALYSIS = "stale_analysis"
     NO_TERMS = "no_terms"
     NO_FONT = "no_font"
+    FILE_EXISTS = "file_exists"
     NO_OUTPUT = "no_output"
     REVISION_CHANGED = "revision_changed"
     INVALID_ARGUMENT = "invalid_argument"
@@ -64,9 +66,9 @@ class Changes:
 
 @dataclass(frozen=True, slots=True)
 class Task:
-    """任务只读快照，进度为已完成的比例，尚未报告进度时为 None。"""
+    """任务快照。id 限定在当前工作台，progress 表示进度比例，未报告时为 None。"""
 
-    id: int
+    id: str
     kind: str
     status: Status
     progress: float | None
@@ -87,7 +89,7 @@ class Operation:
         self,
         status: Status = Status.SUCCEEDED,
         *,
-        task_id: int | None = None,
+        task_id: str | None = None,
         kind: str = "",
         reason: Reason | None = None,
         error: str = "",

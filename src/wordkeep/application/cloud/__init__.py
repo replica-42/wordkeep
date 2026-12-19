@@ -10,6 +10,7 @@ load_resources(profile) 返回 CloudResources，包含字体元组和按调色�
 索引的预览色值。
 apply_resources 用已发现的字体和配色补齐工作区默认选项。
 
+prepare_mask(value) 根据输入类型调用以下两种方法。
 read_mask(path) 读取图片，render_mask(recipe) 绘制文字，两者均返回 Mask。
 preview_text_mask 返回文字试排结果，包含实际字号和最大字号。
 preview_mask 接收蒙版字节、首选字体、候选字体和调色盘，返回 PNG 字节，
@@ -28,7 +29,12 @@ preview_mask 接收蒙版字节、首选字体、候选字体和调色盘，返�
 
 from wordkeep.application.cloud.commands import CloudCommands
 from wordkeep.application.cloud.layout import SavedLayout, WorkspaceStore
-from wordkeep.application.cloud.masks import preview_text_mask, read_mask, render_mask
+from wordkeep.application.cloud.masks import (
+    prepare_mask,
+    preview_text_mask,
+    read_mask,
+    render_mask,
+)
 from wordkeep.application.cloud.preview import MaskLayoutCache, preview_mask
 from wordkeep.application.cloud.resources import (
     CloudResources,
@@ -44,6 +50,7 @@ __all__ = [
     "apply_resources",
     "CloudResources",
     "load_resources",
+    "prepare_mask",
     "preview_mask",
     "preview_text_mask",
     "read_mask",

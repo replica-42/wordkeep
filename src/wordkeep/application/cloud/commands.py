@@ -4,10 +4,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from wordkeep.application.cloud.layout import SavedLayout, WorkspaceStore
-from wordkeep.application.cloud.masks import read_mask
+from wordkeep.application.cloud.masks import prepare_mask
 from wordkeep.application.cloud.runner import generate_in_process
 from wordkeep.application.tasks import Operation, Reason, TaskRunner
-from wordkeep.domain.cloud import CloudSettings, Layout, Mask
+from wordkeep.domain.cloud import CloudSettings, Layout, Mask, TextMaskSettings
 from wordkeep.domain.workspace import Workspace
 from wordkeep.engines.cloud import (
     WordCloudLayout,
@@ -76,11 +76,15 @@ class CloudCommands:
         self._jobs.changed.emit()
         return Operation()
 
-    def mask(self, value: Mask | Path | None) -> Operation:
+    def mask(self, value: TextMaskSettings | Mask | Path | None) -> Operation:
         """应用文字预览、载入本地图片或移除蒙版，只持久化文字配方。"""
         w = self._work
         try:
-            mask = read_mask(value) if isinstance(value, Path) else value
+            mask = (
+                prepare_mask(value)
+                if isinstance(value, (Path, TextMaskSettings))
+                else value
+            )
             if mask == w.layout.mask:
                 return Operation()
             recipe = mask.recipe if mask else None
@@ -127,7 +131,7 @@ class CloudCommands:
             accept,
         )
 
-    def export(self, path: Path, *, glyphs: bool) -> Operation:
+    def export(self, path: Path, *, glyphs: bool, overwrite: bool = True) -> Operation:
         """同步保存 PNG，按字导出时先在后台裁剪，再核对成图版本。"""
         w = self._work
         revision, output = w.revision, w.output
@@ -151,7 +155,14 @@ class CloudCommands:
                 save,
             )
         try:
-            atomic_write(_destination(path, ".png"), output.png)
+            destination = _destination(path, ".png")
+            if overwrite:
+                atomic_write(destination, output.png)
+            else:
+                with destination.open("xb") as stream:
+                    stream.write(output.png)
+        except FileExistsError:
+            return Operation.blocked(Reason.FILE_EXISTS)
         except (OSError, ValueError) as exc:
             return self._jobs.fail(exc)
         return Operation()

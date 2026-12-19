@@ -3,12 +3,13 @@
 Workspace(layout=...) 接收初始排版。用 configure(inputs) 同步分析设置和词表，
 再通过 load_records(path, records) 载入记录或 replace_articles(articles) 载入文章。
 
+set_period(kind, key, year=...) 同时设置回顾年份和分析时段，省略年份时沿用当前回顾。
 request() 生成当前分析范围的请求，request(annual=True) 取回顾年份的所有记录。
 lookup(request) 查找可复用的结果，accept_analysis(request, result) 校验并提交。
 分析条件变化时清除失效结果，stale_reason 给出需要重算的原因。
 
 set_layout(layout) 更新排版，mask_defaults() 从已应用的蒙版或当前画布取得
-文字参数。revision 返回不可变的 Revision，包含来源、时段、分析、排版和图片
+文字参数。revision 返回不可变的 Revision，包含工作台标识、来源、时段、分析、排版和图片
 版本。accept_output(revision, result) 按生成前的版本接收成图。export_png 属性
 返回当前可导出的 PNG 字节，没有有效成图时返回 None。
 

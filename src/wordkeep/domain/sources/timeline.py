@@ -70,6 +70,8 @@ def select_period(year: int, kind: str, key: str) -> Selection:
     >>> select_period(2024, "month", "2").period.end
     datetime.date(2024, 2, 29)
     """
+    if type(year) is not int or not isinstance(key, str):
+        raise ValueError("无效的年度时段")
     if kind == "day":
         day = date.fromisoformat(key)
         if day.year == year:
@@ -106,7 +108,7 @@ class Timeline:
             AnnualSummary.for_year(records[0].day.year, records),
         )
 
-    @property
+    @cached_property
     def years(self) -> tuple[int, ...]:
         """按由近到远的顺序列出有记录的年份。"""
         return tuple(dict.fromkeys(r.day.year for r in self.records))
@@ -128,9 +130,17 @@ class Timeline:
         )
         return replace(self, period=period, selection=None)
 
-    def select(self, kind: str, key: str) -> Timeline:
-        """按回顾年份设置时段，重复选择同一时段保持选中。"""
-        selected = select_period(self.review.year, kind, key)
-        if not any(selected.period.includes(r) for r in self.review.records):
+    def select(self, kind: str, key: str, *, year: int | None = None) -> Timeline:
+        """校验整段选择后一起返回回顾和分析范围，省略年份时沿用当前回顾。"""
+        year = self.review.year if year is None else year
+        if year not in self.years:
+            raise ValueError("该年没有记录")
+        selected = select_period(year, kind, key)
+        review = self.review
+        if year != review.year:
+            review = AnnualSummary.for_year(year, self.records)
+        if not any(selected.period.includes(r) for r in review.records):
             raise EmptyPeriodError("该时段没有记录")
-        return replace(self, selection=selected, period=selected.period)
+        if review is self.review and selected == self.selection:
+            return self
+        return replace(self, review=review, selection=selected, period=selected.period)

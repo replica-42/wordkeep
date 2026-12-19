@@ -21,8 +21,8 @@
     record_id 生成唯一标识，ordered_records 按原文时间倒序排列 Record。
     Timeline.start(records) 默认展示全部原文，回顾最新年份。visible 给出当前
     AnalysisRange 内的记录。select_period(year, kind, key) 将图表选择转为
-    Selection。Timeline.select 在回顾年份内选择时段，时段有效但没有记录时
-    抛出 EmptyPeriodError。
+    Selection。Timeline.select(kind, key, year=...) 生成同时更新回顾年份和时段的
+    时间线，省略 year 使用当前回顾年份。时段有效但没有记录时抛出 EmptyPeriodError。
     AnnualSummary.for_year 汇总年内记录，days 中每个 CalendarDay 包含日期、
     日历位置、记录数和颜色等级。excerpts 返回含原文与建议摘句的 Excerpt 元组。
 """

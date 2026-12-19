@@ -6,7 +6,7 @@ config() 返回引擎所需的 WordCloudConfig，文字蒙版用透明背景，�
 
 TextMaskSettings 记录文字、字体、尺寸、字号和粗斜体选项。font_size 为
 None 时自动适配。Mask.from_text(recipe, image) 将确认过的配方与预览绑定，
-保留逐字导出所需的字形坐标。
+Mask.font_size 给出实际试排字号，glyphs 保留逐字导出所需的字形坐标。
 
 >>> Layout(CloudSettings(width=640, height=320)).canvas
 (640, 320)

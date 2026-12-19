@@ -188,3 +188,84 @@ def test_analysis_progress_and_failure_use_real_runner_recovery(tmp_path, source
         assert any(e.task and e.task.progress == 1 for e in events)
     finally:
         api.shutdown()
+
+
+def test_explicit_period_is_atomic_and_preserves_previous_year_on_error(
+    api, source, control
+):
+    """换年与选时段同时提交，失败或重复选择均保留原有状态。"""
+    with source.open("a", encoding="utf-8") as stream:
+        stream.write('{"create_at":"2025-12-31","content":"walk"}\n')
+    control.finish(api.import_files([source]))
+    original = api.version
+    control.finish(api.set_review_year(2025, expected=original))
+    assert api.revision == original.revision and api.version != original
+    assert (
+        api.set_period("month", "3", expected=original).reason
+        == Reason.REVISION_CHANGED
+    )
+    annual = api.analyze_year()
+    assert api.set_period("month", "3", year=2026).reason == Reason.BUSY
+    control.finish(annual)
+    previous = api.snapshot()
+    assert previous.years == (2026, 2025)
+    review = api.workspace.review_result
+    events = []
+    disconnect = api.changed.connect(lambda: events.append(api.snapshot()))
+    for year, kind, key, reason in (
+        (2026, "month", "13", Reason.INVALID_PERIOD),
+        (2026, "month", "2", Reason.EMPTY_SCOPE),
+        (2026, "day", "2025-12-31", Reason.INVALID_PERIOD),
+        (2026, "hour", "24", Reason.INVALID_PERIOD),
+        (2024, "month", "3", Reason.INVALID_PERIOD),
+    ):
+        assert api.set_period(kind, key, year=year).reason == reason
+        assert api.snapshot() == previous and api.workspace.review_result is review
+    control.finish(api.set_period("month", "3", year=2026, expected=previous.version))
+    march = api.snapshot()
+    assert march.review_year == 2026 and march.selection.kind == "month"
+    assert march.period == AnalysisRange(date(2026, 3, 1), date(2026, 3, 31))
+    assert api.workspace.review_result is None
+    control.finish(api.set_period("month", "03", year=2026))
+    assert events == [march]
+    disconnect()
+    control.finish(api.set_period("day", "2025-12-31", year=2025))
+    control.finish(api.set_period("hour", "14", year=2026))
+    assert api.snapshot().period == AnalysisRange.year(2026, 14)
+
+
+def test_stale_version_blocks_commands_before_side_effects(
+    analyzed, source, control, tmp_path
+):
+    """跨入口命令统一核对版本，过期请求不提交任务、写文件或刷新界面。"""
+    api = analyzed
+    old = api.version
+    control.finish(api.set_layout("width", 420, expected=old))
+    before = api.snapshot()
+    changes = Mock()
+    disconnect = api.changed.connect(changes)
+    dest = tmp_path / "词云.png"
+    for op in (
+        api.import_files([source], expected=old),
+        api.remove_article("a", expected=old),
+        api.set_period("month", "3", year=2026, expected=old),
+        api.clear_period(expected=old),
+        api.set_year(None, expected=old),
+        api.set_dates(date(2026, 2, 1), date(2026, 3, 31), expected=old),
+        api.set_review_year(2026, expected=old),
+        api.analyze(expected=old),
+        api.analyze_year(expected=old),
+        api.set_word_membership("walk", Membership.STOPWORDS, expected=old),
+        api.update_word_list("books", Membership.DICTIONARY, expected=old),
+        api.set_mask(tmp_path / "未读取.png", expected=old),
+        api.set_layout("width", 300, expected=old),
+        api.generate_cloud(expected=old),
+        api.export_png(dest, expected=old),
+        api.export_glyph_zip(dest, expected=old),
+    ):
+        assert op.status == Status.BLOCKED and op.reason == Reason.REVISION_CHANGED
+    assert api.snapshot() == before
+    assert not control.work and not dest.exists()
+    assert api.preferences.word_lists.read() == api.workspace.inputs.lists
+    changes.assert_not_called()
+    disconnect()

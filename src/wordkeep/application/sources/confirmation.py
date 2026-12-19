@@ -61,7 +61,7 @@ class ImportConfirmation:
         commit()
         return None
 
-    def _waiting(self, task_id: int | None, reason: Reason | None = None) -> bool:
+    def _waiting(self, task_id: str | None, reason: Reason | None = None) -> bool:
         """核对等待中的操作，按提供的任务号和原因过滤迟到的确认。"""
         op = self._jobs.current
         return bool(
@@ -81,13 +81,13 @@ class ImportConfirmation:
         self.clear()
         return self._jobs.settle(status, reason)
 
-    def cancel(self, task_id: int | None) -> Operation:
+    def cancel(self, task_id: str | None) -> Operation:
         """取消导入或替换并保留工作区原状。"""
         if not self._waiting(task_id):
             return Operation.blocked(Reason.NOT_CANCELLABLE)
         return self._finish(Status.CANCELLED)
 
-    def accept(self, selected: Iterable[int] | None, task_id: int | None) -> Operation:
+    def accept(self, selected: Iterable[int] | None, task_id: str | None) -> Operation:
         """接受清单中的可用行，索引按扫描顺序从零开始。"""
         review = self.review
         if not review or not self._waiting(task_id, Reason.IMPORT_REVIEW):
@@ -111,7 +111,7 @@ class ImportConfirmation:
             )
         return self._finish(Status.SUCCEEDED)
 
-    def replace(self, accepted: bool, task_id: int | None) -> Operation:
+    def replace(self, accepted: bool, task_id: str | None) -> Operation:
         """确认时再次核对来源版本，随后完成原任务。"""
         if not self._waiting(task_id, Reason.CONFIRM_REPLACE):
             return Operation.blocked(Reason.INVALID_ARGUMENT)

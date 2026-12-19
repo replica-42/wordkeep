@@ -22,7 +22,7 @@ def test_cancel_after_worker_finished_and_retry_after_failure(
     task = api.snapshot().task
     assert task.cancellable and task.id == op.task_id
     assert api.analyze().reason == api.generate_cloud().reason == Reason.BUSY
-    assert api.cancel(task.id + 1).reason == Reason.NOT_CANCELLABLE
+    assert api.cancel(task.id + "-other").reason == Reason.NOT_CANCELLABLE
     control.run()
     assert api.cancel(task.id) is op and op.status == Status.CANCELLING
     control.deliver()

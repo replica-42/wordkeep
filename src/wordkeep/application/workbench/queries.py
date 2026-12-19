@@ -9,7 +9,9 @@ from typing import Literal
 
 from wordkeep.application.tasks import Reason, Status, Task, TaskRunner
 from wordkeep.domain.analysis import StaleReason
-from wordkeep.domain.sources import AnalysisRange
+from wordkeep.domain.cloud import TextMaskSettings
+from wordkeep.domain.sources import AnalysisRange, Selection
+from wordkeep.domain.wordlists import Membership
 from wordkeep.domain.workspace import Revision, Workspace
 from wordkeep.engines.analysis import Term
 
@@ -22,6 +24,7 @@ class Action(StrEnum):
     IMPORT = "import"
     REVIEW = "review"
     WORDS = "words"
+    WORD_LIST = "word_list"
     MASK = "mask"
     ANALYZE = "analyze"
     PERIOD = "period"
@@ -37,6 +40,7 @@ class Interaction:
     in_settings: bool = False
     dialog_open: bool = False
     confirming_settings: bool = False
+    date_draft: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +54,53 @@ class Layout:
     font: str
     colormap: str
     mask: str | None
+    mask_recipe: TextMaskSettings | None
+    mask_font_size: int | None
+
+    @property
+    def mask_kind(self) -> Literal["none", "text", "image"]:
+        """区分普通画布、文字蒙版和图片蒙版。"""
+        if self.mask is None:
+            return "none"
+        return "text" if self.mask_recipe else "image"
+
+
+@dataclass(frozen=True, slots=True)
+class Output:
+    """当前成图的实际像素尺寸和排入的词数。"""
+
+    width: int
+    height: int
+    rendered_words: int
+
+
+@dataclass(frozen=True, slots=True)
+class WordListSummary:
+    """按生效归属统计的词条数，跨表重复的词只计入个人词典。"""
+
+    dictionary: int
+    stopwords: int
+
+
+@dataclass(frozen=True, slots=True)
+class WordChange:
+    """单个词的归属预查，前后相同表示该词已经在目标归属中。"""
+
+    word: str
+    before: Membership
+    after: Membership
+
+
+@dataclass(frozen=True, slots=True)
+class Version:
+    """跨入口操作的校验依据，同时记录工作区修订、回顾年份和图表选择。"""
+
+    revision: Revision
+    review_year: int | None
+    selection: Selection | None
+
+
+type Expected = Version | Revision | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,17 +112,31 @@ class Snapshot:
     filename: str
     total_count: int
     scope_count: int
+    years: tuple[int, ...]
+    selection: Selection | None
+    word_lists: WordListSummary | None
     review_year: int | None
     term_count: int | None
     stale_reason: StaleReason | None
     layout: Layout
-    has_output: bool
+    output: Output | None
     task: Task | None
     confirmation: Reason | None
     error: str
     closing: bool
     in_settings: bool
     dialog_open: bool
+    date_draft: bool
+
+    @property
+    def version(self) -> Version:
+        """根据同一份快照派生版本，进度通知和纯界面操作不改变版本。"""
+        return Version(self.revision, self.review_year, self.selection)
+
+    @property
+    def has_output(self) -> bool:
+        """是否已有当前排版的成图。"""
+        return self.output is not None
 
     @property
     def period(self) -> AnalysisRange | None:
@@ -91,8 +156,12 @@ class Snapshot:
             return Reason.INVALID_PERIOD
         return None if self.scope_count else Reason.EMPTY_SCOPE
 
-    def unavailable(self, action: Action) -> Reason | None:
-        """按关闭、忙碌、待确认、界面占用和业务条件的顺序给出阻止原因。"""
+    def unavailable(
+        self, action: Action, *, expected: Expected = None
+    ) -> Reason | None:
+        """先校验预期版本，再核对任务、界面占用和业务条件。"""
+        if expected is not None and expected not in (self.revision, self.version):
+            return Reason.REVISION_CHANGED
         if self.closing:
             return Reason.CLOSING
         if self.task and self.task.status != Status.WAITING:
@@ -109,6 +178,14 @@ class Snapshot:
             return Reason.SETTINGS
         if self.dialog_open:
             return Reason.DIALOG
+        if self.date_draft and action in (
+            Action.ANALYZE,
+            Action.GENERATE,
+            Action.EXPORT,
+        ):
+            return Reason.INVALID_PERIOD
+        if action == Action.WORD_LIST:
+            return None if self.word_lists is not None else Reason.NO_WORD_LISTS
         if action in (Action.IMPORT, Action.LAYOUT, Action.MASK):
             return None
         if action in (Action.PERIOD, Action.REVIEW):
@@ -132,11 +209,12 @@ class Snapshot:
 
 @dataclass(frozen=True, slots=True)
 class TermCount:
-    """单个词的出现总次数和命中篇数。"""
+    """单个词的出现总次数、命中篇数和当前生效的归属。"""
 
     word: str
     occurrences: int
     document_count: int
+    membership: Membership = Membership.NORMAL
 
 
 def snapshot(
@@ -156,13 +234,20 @@ def snapshot(
     if confirmation is None and interaction.confirming_settings:
         confirmation = Reason.CONFIRM_SETTINGS
     analysis = work.current_analysis
+    lists = work.inputs.lists.words if work.inputs else None
+    output = work.output
     return Snapshot(
         revision=work.revision,
         source="records" if timeline else "articles" if articles else "empty",
         filename=filename,
         total_count=len(timeline.records) if timeline else len(articles),
         scope_count=len(timeline.visible) if timeline else len(articles),
+        years=timeline.years if timeline else (),
         review_year=timeline.review.year if timeline else None,
+        selection=timeline.selection if timeline else None,
+        word_lists=WordListSummary(len(lists.dictionary), len(lists.stopwords))
+        if lists
+        else None,
         term_count=len(analysis.terms) if analysis is not None else None,
         stale_reason=work.stale_reason,
         layout=Layout(
@@ -172,14 +257,19 @@ def snapshot(
             str(settings.font_path or ""),
             settings.colormap,
             mask.name if mask else None,
+            mask.recipe if mask else None,
+            mask.font_size if mask else None,
         ),
-        has_output=work.output is not None,
+        output=Output(output.width, output.height, len(output.layout.placements))
+        if output
+        else None,
         task=jobs.task,
         confirmation=confirmation,
         error=jobs.error,
         closing=jobs.closing,
         in_settings=interaction.in_settings,
         dialog_open=interaction.dialog_open,
+        date_draft=interaction.date_draft,
     )
 
 
@@ -202,6 +292,8 @@ def terms(
     result = work.current_analysis
     if result is None or limit == 0:
         return ()
+    assert work.inputs is not None
+    lists = work.inputs.lists
     key = query.strip().casefold()
     rows: Iterable[Term] = result.terms
     if key:
@@ -211,6 +303,6 @@ def terms(
         field = "text" if sort_by == "word" else sort_by
         rows = sorted(rows, key=attrgetter(field), reverse=not ascending)
     return tuple(
-        TermCount(t.text, t.occurrences, t.document_count)
+        TermCount(t.text, t.occurrences, t.document_count, lists.membership(t.text))
         for t in islice(rows, offset, offset + limit)
     )

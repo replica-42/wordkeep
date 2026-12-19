@@ -142,7 +142,7 @@ class CloudStudio(QObject):
         """返回当前画布、字体、配色、蒙版与可导出的成图信息。"""
         state = self.api.snapshot()
         layout = state.layout
-        output = self.api.workspace.output
+        output = state.output
         mask = self._mask
         width, height = layout.width, layout.height
         target = int(width * layout.scale), int(height * layout.scale)
@@ -164,7 +164,7 @@ class CloudStudio(QObject):
             words=layout.max_words,
             scale=layout.scale,
             mask=layout.mask or "",
-            textMaskApplied=bool(mask and mask.recipe),
+            textMaskApplied=layout.mask_kind == "text",
             hasMaskGlyphs=bool(mask and mask.glyphs),
             maskImage=self._urls.get("mask", ""),
             maskPreview=self._urls.get("example", ""),
@@ -179,7 +179,7 @@ class CloudStudio(QObject):
             image=self._urls.get("cloud", ""),
             imageWidth=output.width if output else 0,
             imageHeight=output.height if output else 0,
-            wordCount=len(output.rendered_words) if output else 0,
+            wordCount=output.rendered_words if output else 0,
             exportable=bool(output),
             hint="请选择系统字体或导入字体文件。"
             if state.term_count and not layout.font

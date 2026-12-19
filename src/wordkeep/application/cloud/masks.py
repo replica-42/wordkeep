@@ -7,6 +7,13 @@ from wordkeep.engines.cloud import TextMaskResult, generate_text_mask
 from wordkeep.infrastructure.imports import read_image
 
 
+def prepare_mask(value: TextMaskSettings | Path) -> Mask:
+    """按完整文字配方或图片路径生成蒙版，预览与应用共用同一入口。"""
+    if isinstance(value, TextMaskSettings):
+        return render_mask(value)
+    return read_mask(value)
+
+
 def read_mask(path: Path) -> Mask:
     """读取本次会话的图片，按原文件名和像素尺寸创建蒙版。"""
     width, height, data = read_image(path)

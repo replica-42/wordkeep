@@ -2,9 +2,13 @@
 
 WorkbenchAPI 将导入、分析和成图命令绑定到同一个工作区与任务执行器。
 snapshot() 返回 Snapshot，unavailable(Action) 返回阻止原因或 None。
-Interaction 描述宿主占用情况，Layout 和 TermCount 用于只读展示。
-terms() 默认按出现次数降序分页，sort_by 和 ascending 只用于当前查询。
-set_word_membership 直接保存所选词的归属，analyze 按最新词表分析当前范围。
+Interaction 描述宿主占用和日期草稿。快照提供年份、图表选择、词表摘要
+WordListSummary、排版 Layout 和成图信息 Output。传入 expected=快照.version
+可核对工作台、内容和回顾选择。任务号在工作台重开后失效。
+terms() 返回含归属的 TermCount，sort_by 和 ascending 只用于当前查询。
+preview_word_membership 返回 WordChange 元组，update_word_list 保存全局归属。
+set_word_membership 供词频行操作使用，analyze 按最新词表分析当前范围。
+preview_mask 只试排文字或读取图片，set_mask 应用或清除蒙版。
 open_workspace(preferences) 从用户配置、词表和排版偏好恢复 Workspace。
 
 示例
@@ -18,6 +22,24 @@ open_workspace(preferences) 从用户配置、词表和排版偏好恢复 Worksp
     ...     api.shutdown()
     'no_source'
     ()
+
+    导入前添加专名。按旧版本重复提交时，调用方需先读取当前状态。
+
+    >>> from wordkeep.domain.wordlists import Membership
+    >>> with TemporaryDirectory() as folder:
+    ...     api = WorkbenchAPI(Preferences(Path(folder)))
+    ...     initial = api.version
+    ...     api.update_word_list(
+    ...         "拾言", Membership.DICTIONARY, expected=initial
+    ...     ).status.value
+    ...     api.word_list(Membership.DICTIONARY)
+    ...     api.update_word_list(
+    ...         "拾言", Membership.NORMAL, expected=initial
+    ...     ).reason.value
+    ...     api.shutdown()
+    'succeeded'
+    ('拾言',)
+    'revision_changed'
 
     在临时目录中打开工作区，读取文件并按默认选择导入。
 
@@ -40,16 +62,24 @@ from wordkeep.application.workbench.queries import (
     Action,
     Interaction,
     Layout,
+    Output,
     Snapshot,
     TermCount,
+    Version,
+    WordChange,
+    WordListSummary,
 )
 
 __all__ = [
     "Action",
     "Interaction",
     "Layout",
+    "Output",
     "Snapshot",
     "TermCount",
+    "Version",
+    "WordChange",
+    "WordListSummary",
     "WorkbenchAPI",
     "open_workspace",
 ]

@@ -6,6 +6,7 @@ from typing import Any
 
 from wordkeep.application import TermCount, WorkbenchAPI
 from wordkeep.domain.sources import Article, Record
+from wordkeep.domain.wordlists import Membership
 from wordkeep.engines.analysis import Term
 
 type Documents = tuple[Record, ...] | tuple[Article, ...]
@@ -181,11 +182,6 @@ class DetailModels:
         """组合当前词频页与对应的词表归属。"""
         inputs = self.api.workspace.inputs
         analysis = self.api.workspace.current_analysis
-        dictionary, stopwords = (
-            (inputs.lists.words.dictionary, inputs.lists.words.stopwords)
-            if inputs
-            else (frozenset(), frozenset())
-        )
         count = len(self.terms.rows)
         return dict(
             **self.terms.navigation(),
@@ -201,8 +197,8 @@ class DetailModels:
             rows=[
                 dict(
                     word=t.word,
-                    dictionary=t.word in dictionary,
-                    stopwords=t.word in stopwords,
+                    dictionary=t.membership == Membership.DICTIONARY,
+                    stopwords=t.membership == Membership.STOPWORDS,
                     count=f"{t.occurrences:,}",
                     docs=f"{t.document_count:,}",
                 )

@@ -10,7 +10,7 @@ None 并设置 review。Review.decision 用 Decision.MOVE 表示跨表移动，�
 Decision.CLEAN 表示清理已有的重复词。moves 和 duplicates 分别列出两类
 词语。核对后用 save(confirm=True) 提交。文件变化时抛出
 WordListChanged，草稿保留到调用 reload() 重新加载。save_word_lists 提交
-词频表中的批量修改。WordListStore 在原文和 WordListSnapshot 之间转换。
+全局词表或词频行的批量修改。WordListStore 在原文和 WordListSnapshot 之间转换。
 
 >>> from pathlib import Path
 >>> from tempfile import TemporaryDirectory

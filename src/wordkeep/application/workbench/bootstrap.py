@@ -50,7 +50,11 @@ class Workbench:
             runner = AnalysisRunner(HanLPAnnotator)
         self.preferences = preferences
         self.workspace = open_workspace(preferences)
-        self.jobs = TaskRunner(dispatch=dispatch, executor=executor)
+        self.jobs = TaskRunner(
+            workspace_id=self.workspace.revision.workspace_id,
+            dispatch=dispatch,
+            executor=executor,
+        )
         self.sources = SourceCommands(self.workspace, self.jobs)
         self.analysis = AnalysisCommands(self.workspace, preferences, self.jobs, runner)
         self.cloud = CloudCommands(

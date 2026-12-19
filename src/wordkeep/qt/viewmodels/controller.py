@@ -96,8 +96,9 @@ class Workbench(Reading):
         w = self.api.workspace
         if source:
             self.result_index = 0
-        if period:
+        if not after.date_draft:
             self._dates = None
+        if period:
             self.details.posts.replace(w.timeline.visible if w.timeline else ())
             self.postPageChanged.emit()
         if analysis:
@@ -114,7 +115,10 @@ class Workbench(Reading):
         self._studio.refresh()
         if after.task or analysis or after.error:
             self._notice = ""
-        self.changed.emit()
+        if source and self._dates is not None:
+            self._finish_dates()
+        else:
+            self.changed.emit()
 
     def _report(self, message: str) -> None:
         """发布需要用户处理的错误并通知视图刷新。"""
@@ -199,14 +203,11 @@ class Workbench(Reading):
             settings=snapshot.in_settings,
             filename=snapshot.filename,
             fileHint=self.represented_file or snapshot.filename,
-            canAnalyze=count is None
-            and not self._dates
-            and snapshot.unavailable(Action.ANALYZE) is None,
+            canAnalyze=count is None and snapshot.unavailable(Action.ANALYZE) is None,
             canImport=snapshot.unavailable(Action.IMPORT) is None,
-            canGenerate=not self._dates
-            and snapshot.unavailable(Action.GENERATE) is None,
+            canGenerate=snapshot.unavailable(Action.GENERATE) is None,
             canLayout=snapshot.unavailable(Action.LAYOUT) is None,
-            canExport=not self._dates and snapshot.exportable,
+            canExport=snapshot.exportable,
             detailIndex=self.detail_index,
             resultIndex=self.result_index,
         )
@@ -246,8 +247,12 @@ class Workbench(Reading):
             if left > right:
                 raise ValueError
         except ValueError:
+            editing = self._dates is not None
             self._dates = (start, end)
-            self.changed.emit()
+            if editing:
+                self.changed.emit()
+            else:
+                self._sync_interaction()
             return
         self.api.set_dates(left, right)
         self._finish_dates()
@@ -256,7 +261,7 @@ class Workbench(Reading):
         """重新选回原来的时段时工作区版本保持不变，仍需结束界面的日期草稿。"""
         if self._dates is not None:
             self._dates = None
-            self.changed.emit()
+            self._sync_interaction()
 
     @Slot(str)
     def setAnalysisYear(self, year: str) -> None:
@@ -314,8 +319,7 @@ class Workbench(Reading):
     @Slot()
     def analyze(self) -> None:
         """分析当前范围，等待日期输入完整后再提交。"""
-        if not self._dates:
-            self.api.analyze()
+        self.api.analyze()
 
     @Slot()
     def analyzeYear(self) -> None:
@@ -365,6 +369,7 @@ class Workbench(Reading):
                 self._in_settings,
                 self._dialog and not applying,
                 self.settings_session.confirming,
+                date_draft=self._dates is not None,
             )
         )
 
