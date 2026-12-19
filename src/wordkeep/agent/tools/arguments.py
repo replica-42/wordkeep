@@ -44,14 +44,14 @@ class ImportFiles(Change):
     目录与 ZIP 递归读取普通文章。文章优先读取 Markdown 顶层 date，
     其次读取文件名开头的 YYYY-MM-DD。记录文件请直接选中，每行需要 text 或
     content，日期 created_at 或 create_at 可省略。
-    调用即确认，直接导入全部有效文件。保留当前内容时明确传 mode="append"。
-    默认 replace 会替换全部，仅在空工作台或用户明确要求替换时使用。
+    调用即确认，默认追加全部有效文件，保留当前内容和分析范围。
+    仅在用户明确要求替换全部内容时传 mode="replace"。
     imported_count 为本次导入篇数，追加时 outside_scope_count 为新增中范围外的篇数。
     skipped_files、failed_files 和 scan_skipped 分别列出重复项、失败项和跳过统计。
     """
 
     paths: Annotated[list[Text], Field(min_length=1, max_length=500)]
-    mode: Literal["replace", "append"] = "replace"
+    mode: Literal["append", "replace"] = "append"
 
 
 class RemoveFile(Change):

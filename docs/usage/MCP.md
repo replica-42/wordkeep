@@ -76,7 +76,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 | 工具 | 校验 | 参数和结果 |
 | --- | --- | --- |
 | `get_state` | 查询 | 当前素材、范围、分析设置、分析结果、工作台错误、词表摘要、排版、成图、任务和受限原因。有当前原文或词语时附上 `focus`。传 `options=true` 还会列出字体和调色盘名称。 |
-| `import_files` | 版本 | `paths` 为本机绝对路径数组。可混选 JSONL、NDJSON、TXT、MD、DOC、DOCX、ZIP 和文件夹。文件夹与 ZIP 递归读取普通文章。一次导入全部有效项。保留已有内容和范围时传 `mode="append"`。默认 `mode="replace"` 会替换全部。 |
+| `import_files` | 版本 | `paths` 为本机绝对路径数组。可混选 JSONL、NDJSON、TXT、MD、DOC、DOCX、ZIP 和文件夹。文件夹与 ZIP 递归读取普通文章。默认 `mode="append"` 追加全部有效项并保留范围。仅在明确要求替换全部时传 `mode="replace"`。 |
 | `list_files` | 查询 | 列出工作区全部来源，按文件名和路径排序。每项含文件名 `name`、绝对路径 `path` 和剩余篇数 `document_count`。返回文件总数 `total` 和下一页起点 `next_offset`，可传 `expected_version` 核对版本。 |
 | `remove_file` | 版本 | 传 `list_files` 返回的 `path`。直接移除这个文件的所有原文，包括筛选范围外的内容。ZIP 整包移除，文件夹内的普通文档按文件移除。磁盘原件保留。 |
 | `remove_article` | 版本 | 传 `search_documents` 返回的 `document_id`，从工作区移除当前范围内的一篇文章或一条记录。移除最后一篇后工作区清空，保留原文件。 |
@@ -101,7 +101,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 记录文件逐行读取日期，允许省略日期字段。普通文章优先使用 Markdown 文档头的 `date`，其次取文件名开头的 `YYYY-MM-DD`。参阅[导入示例](Usage.md#1-导入内容并分析词频)。一份 JSONL 内也能同时包含有日期和无日期的原文，此时 `source="records"`，日期覆盖情况由 `dated_count` 和 `undated_count` 给出。
 
-1. 调用 `get_state`，用返回的版本调用 `import_files(paths=["/Users/mei/日记.jsonl", "/Users/mei/随笔.md"], mode="append", expected_version=…)`。下一步使用导入结果中的 `version`。
+1. 调用 `get_state`，用返回的版本调用 `import_files(paths=["/Users/mei/日记.jsonl", "/Users/mei/随笔.md"], expected_version=…)`。下一步使用导入结果中的 `version`。
 2. `source="mixed"` 表示同时有记录和普通文章。`total_count`、`dated_count`、`undated_count` 分别是总篇数、有日期篇数、无日期篇数。`scope_count` 是当前分析篇数。`imported_count` 是本次导入篇数，追加时 `outside_scope_count` 表示其中落在当前范围外的篇数。
 3. 一起统计时调用 `set_scope(kind="all", expected_version=…)`，只分析无日期原文可用 `kind="undated"`。每次切换后用新版本调用 `analyze` 和 `list_terms`。
 4. 判断当前范围时以 `scope` 为准，取值为 `all`、`undated` 或 `range`，空工作区为 `null`。当 `scope="range"` 时，`period` 给出日期和可选小时。即使日期跨度覆盖所有年份，范围也只包含有日期的原文。

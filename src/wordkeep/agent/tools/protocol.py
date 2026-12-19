@@ -69,7 +69,8 @@ def make_server(bridge: Bridge, resources: Resources, version: str) -> Server[An
             "先调用 get_state。写操作原样传入最新 version 作为 expected_version。"
             "revision_changed 时重读状态并核对用户意图。"
             "导入、替换和移除由助手按用户意图确认，调用即生效。"
-            "保留现有内容时明确传 mode=append。窗口已有的手动确认由用户处理。"
+            "导入默认追加，用户明确要求替换全部时才传 mode=replace。"
+            "窗口已有的手动确认由用户处理。"
             "文件工具使用本机绝对路径。移除整个文件前请先用 list_files 核对来源和篇数。"
             "取消等待不会取消窗口任务，请使用 cancel_task。" + RULES
         ),

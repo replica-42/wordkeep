@@ -82,6 +82,8 @@ def test_http_tools(tmp_path, font_path):
             for tool in listed.tools:
                 if tool.name in {"list_files", "search_documents", "read_document"}:
                     assert tool.annotations.readOnlyHint
+                if tool.name == "import_files":
+                    assert tool.inputSchema["properties"]["mode"]["default"] == "append"
             initial = await call(session, "get_state", options=True)
             assert (
                 initial["fonts"] == ["测试字体"]

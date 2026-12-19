@@ -60,7 +60,7 @@ with TemporaryDirectory() as directory:
 
 工作台通过 [`open_workspace(preferences)`](../src/wordkeep/application/workbench/__init__.py) 恢复排版和分析设置。[Preferences](../src/wordkeep/application/settings/__init__.py) 默认使用桌面版用户目录。开发和测试时可传入临时目录，隔离 `config.json`、`wordlists/` 和 `workspace/`。
 
-用 `api.import_files(paths, append=True)` 追加文章和记录。普通文章按来源与正文去重。记录文件按路径和行号跳过已在工作区的记录。用 `api.remove_document(key)` 按内部标识移除当前范围的原文，原文件保持不变。
+Python 工作台用 `api.import_files(paths, append=True)` 追加文章和记录。MCP 的 `import_files` 默认追加，只有显式传入 `mode="replace"` 时替换全部。普通文章按来源与正文去重。记录文件按路径和行号跳过已在工作区的记录。用 `api.remove_document(key)` 按内部标识移除当前范围的原文，原文件保持不变。
 
 文章和记录的日期均可选。Markdown 顶层 `date` 优先于文件名日期，JSONL 逐行提供日期。通过 `api.snapshot()` 读取 `dated_count` 和 `undated_count`。从 `wordkeep.domain.sources` 导入 `Scope` 后，可用 `api.set_scope(Scope.UNDATED)` 只选无日期原文，用 `api.set_scope(Scope.ALL)` 恢复全部。
 
