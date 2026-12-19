@@ -1,4 +1,4 @@
-"""管理当前窗口的本机连接、令牌和插件导出。"""
+"""管理当前窗口的本机连接、监听端口和插件导出。"""
 
 import json
 from dataclasses import replace
@@ -9,7 +9,7 @@ from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
 from wordkeep.agent.access import AgentSettings
-from wordkeep.agent.connection import Connection
+from wordkeep.agent.connection import Connection, local_url
 from wordkeep.agent.plugins import Package, install_prompt
 from wordkeep.application import WorkbenchAPI
 from wordkeep.infrastructure.storage import atomic_write
@@ -21,6 +21,7 @@ class AgentConnection(QObject):
     """连接设置即时生效，实际业务状态始终从当前工作台读取。"""
 
     changed = Signal()
+    feedback = Signal(str)
 
     def __init__(
         self,
@@ -41,19 +42,25 @@ class AgentConnection(QObject):
         try:
             self._settings = AgentSettings.load(self._profile)
         except ValueError, OSError:
-            self._settings = AgentSettings()
-            self._error = "连接配置读取失败，请重新设置。"
+            self._settings = AgentSettings(enabled=False)
+            self._error = "无法读取 MCP 连接配置，请检查应用数据目录后重新启用。"
+
+    @property
+    def _url(self) -> str:
+        """服务关闭后仍可按已保存的端口导出安装包。"""
+        return local_url(self._settings.port)
 
     @Property(dict, notify=changed)
     def state(self) -> dict[str, Any]:
-        """向界面提供可见配置，令牌仅在主动复制时交给剪贴板。"""
+        """向界面提供连接配置、监听结果和操作反馈。"""
         settings = self._settings
         return dict(
             enabled=settings.enabled,
             running=self._running,
             error=self._error,
             notice=self._notice,
-            url=self._connection.url if self._connection else "",
+            port=settings.port,
+            url=self._url,
         )
 
     def start(self) -> None:
@@ -64,12 +71,13 @@ class AgentConnection(QObject):
             or self.api.snapshot().closing
         ):
             return
+        self._error = ""
         self._connection = Connection(
             self.api,
             self._post,
-            self._settings,
             lambda: (self._studio.fonts, tuple(self._studio.palettes)),
             self._started,
+            port=self._settings.port,
             version=app_version(),
         )
         self._connection.start()
@@ -79,6 +87,8 @@ class AgentConnection(QObject):
         """接受后台服务就绪或端口冲突通知。"""
         self._running = not message
         self._error = message
+        if message:
+            self._notice = ""
         self.changed.emit()
 
     def stop(self) -> None:
@@ -89,60 +99,70 @@ class AgentConnection(QObject):
         self._running = False
 
     def _save(self, settings: AgentSettings, notice: str = "") -> None:
-        """写入后让新请求使用更新后的开关和令牌。"""
+        """先保存，再按新配置启停服务。保存端口失败时保留原监听。"""
         try:
             settings.save(self._profile)
         except OSError:
-            self._notice = ""
-            self._error = "连接设置保存失败，请检查应用数据目录。"
+            self._notice = "连接设置保存失败，请检查应用数据目录。"
             if not settings.enabled and self._settings.enabled:
                 self.stop()
                 self._settings = settings
-                self._error = "本次连接已关闭，但未能保存设置，请检查应用数据目录。"
+                self._notice = ""
+                self._error = (
+                    "本次 MCP 连接已关闭，但未能保存设置，请检查应用数据目录。"
+                )
             self.changed.emit()
             return
         self.stop()
         self._settings = settings
         self._notice = notice
         self._error = ""
-        self.start()
-        self.changed.emit()
+        if settings.enabled:
+            self.start()
+        else:
+            self.changed.emit()
 
     @Slot(bool)
     def setEnabled(self, enabled: bool) -> None:
-        """首次允许连接时生成令牌，关闭时停止服务。"""
-        settings = replace(self._settings, enabled=enabled)
-        self._save(settings.rotated() if enabled and not settings.token else settings)
+        """启停本机连接，保留已选端口。"""
+        self._save(replace(self._settings, enabled=enabled))
+
+    @Slot(int)
+    def setPort(self, port: int) -> None:
+        """修改端口，或在占用解除后重试当前端口。"""
+        if port == self._settings.port:
+            if self._settings.enabled and self._error:
+                self.stop()
+                self.start()
+            return
+        try:
+            settings = replace(self._settings, port=port)
+        except ValueError as error:
+            self._inform(str(error))
+            return
+        self._save(settings, "端口已更新，请同步修改客户端地址或重新导出插件。")
 
     @Slot()
-    def resetToken(self) -> None:
-        """使旧令牌失效，重启当前窗口的监听。"""
-        self._save(self._settings.rotated(), "令牌已重置，请更新客户端配置。")
-
-    @Slot(bool)
-    def copy(self, config: bool) -> None:
-        """复制通用 MCP 客户端 JSON 配置或单独的访问令牌。"""
-        if not self._running or self._connection is None:
-            return
-        value = self._settings.token
-        if config:
-            entry = dict(
-                type="http",
-                url=self._connection.url,
-                headers={"Authorization": f"Bearer {value}"},
-            )
-            value = json.dumps({"mcpServers": {"wordkeep": entry}}, indent=2)
+    def copyConfig(self) -> None:
+        """复制当前地址的通用 MCP 客户端 JSON 配置。"""
+        entry = dict(type="http", url=self._url)
+        value = json.dumps({"mcpServers": {"wordkeep": entry}}, indent=2)
         QGuiApplication.clipboard().setText(value)
-        self._notice = "已复制连接配置。" if config else "已复制访问令牌。"
-        self.changed.emit()
+        self._inform("已复制连接配置。")
 
     @Slot()
     def copyInstallPrompt(self) -> None:
-        """复制客户端安装指令，保留当前连接的实际地址。"""
-        if self._running and self._connection is not None:
-            QGuiApplication.clipboard().setText(install_prompt(self._connection.url))
-            self._notice = "已复制安装指令，可粘贴给本机 Agent。"
+        """复制安装指令，保留用户对服务开关的选择。"""
+        QGuiApplication.clipboard().setText(install_prompt(self._url))
+        self._inform("已复制安装指令，可粘贴给本机 Agent。")
+
+    def _inform(self, message: str) -> None:
+        """设置页就地提示，工作台复用底部状态栏。"""
+        if self.api.snapshot().in_settings:
+            self._notice = message
             self.changed.emit()
+        else:
+            self.feedback.emit(message)
 
     @Slot(str, result=QUrl)
     def packageDestination(self, kind: str) -> QUrl:
@@ -156,9 +176,8 @@ class AgentConnection(QObject):
             return
         try:
             path = export_path(Path(url.toLocalFile()), ".zip")
-            atomic_write(path, Package(kind).build(app_version()))
+            atomic_write(path, Package(kind).build(app_version(), url=self._url))
         except (OSError, ValueError) as error:
-            self._notice = f"安装包导出失败。{error}"
+            self._inform(f"安装包导出失败。{error}")
         else:
-            self._notice = f"已导出 · {path.name}"
-        self.changed.emit()
+            self._inform(f"已导出 · {path.name}")

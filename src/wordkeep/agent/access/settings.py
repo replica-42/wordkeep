@@ -1,8 +1,7 @@
-"""保存本机 Agent 连接开关和访问令牌。"""
+"""保存本机 Agent 连接开关和监听端口。"""
 
 import json
-import secrets
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from wordkeep.infrastructure.storage import atomic_write
@@ -12,38 +11,37 @@ PORT = 17942
 
 @dataclass(frozen=True, slots=True)
 class AgentSettings:
-    """令牌只写入本地配置和用户主动复制的请求头。"""
+    """连接默认启用，端口固定到用户选择的值。"""
 
-    enabled: bool = False
-    token: str = field(default="", repr=False)
+    enabled: bool = True
+    port: int = PORT
+
+    def __post_init__(self) -> None:
+        """配置文件和界面共用同一组校验，排除自动分配端口的 0。"""
+        if type(self.enabled) is not bool:
+            raise ValueError("连接开关格式无效")
+        if type(self.port) is not int or not 1 <= self.port <= 65535:
+            raise ValueError("端口应为 1 到 65535 之间的整数。")
 
     @classmethod
     def load(cls, profile: Path) -> AgentSettings:
-        """首次打开时关闭服务。损坏的配置由设置页提示用户重新配置。"""
+        """首次启动直接使用默认值，旧版配置保留开关并清理废弃字段。"""
+        path = profile / "agent.json"
         try:
-            data = json.loads((profile / "agent.json").read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return cls()
-        if not isinstance(data, dict) or type(data.get("enabled")) is not bool:
+        if not isinstance(data, dict) or "enabled" not in data:
             raise ValueError("连接配置格式无效")
-        token = data.get("token", "")
-        if (
-            not isinstance(token, str)
-            or (token or data["enabled"])
-            and (len(token) < 32 or not token.isascii() or not token.isprintable())
-        ):
-            raise ValueError("请重置连接令牌")
-
-        # 旧配置中的目录字段随下一次保存移除，客户端仍可沿用原令牌。
-        return cls(data["enabled"], token)
+        settings = cls(enabled=data["enabled"], port=data.get("port", PORT))
+        if "port" not in data:
+            settings.save(profile)
+        return settings
 
     def save(self, profile: Path) -> None:
-        """只写回连接开关和访问令牌。"""
+        """原子写回开关和端口。"""
+        profile.mkdir(parents=True, exist_ok=True)
         atomic_write(
             profile / "agent.json",
-            json.dumps(dict(enabled=self.enabled, token=self.token), indent=2),
+            json.dumps(dict(enabled=self.enabled, port=self.port), indent=2),
         )
-
-    def rotated(self) -> AgentSettings:
-        """生成新的随机访问令牌，保留连接开关。"""
-        return replace(self, token=secrets.token_urlsafe(32))

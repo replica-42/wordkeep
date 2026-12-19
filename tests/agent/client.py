@@ -12,11 +12,9 @@ from PIL import Image
 
 
 @asynccontextmanager
-async def client(url, token, *, version=None):
-    """使用 HTTP 客户端的授权请求头完成真实握手。"""
-    async with httpx.AsyncClient(
-        headers={"Authorization": f"Bearer {token}"}, trust_env=False, timeout=30
-    ) as http:
+async def client(url, *, version=None):
+    """通过本机地址直接完成 HTTP 握手。"""
+    async with httpx.AsyncClient(trust_env=False, timeout=30) as http:
         async with streamable_http_client(url, http_client=http) as (reader, writer, _):
             async with ClientSession(reader, writer) as session:
                 result = await session.initialize()

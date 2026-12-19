@@ -1,9 +1,9 @@
-"""从设置页开启 MCP，用实际客户端和真实 Qt 工作台交替操作。"""
+"""验证 MCP 随窗口启停，用实际客户端和真实 Qt 工作台交替操作。"""
 
 import asyncio
 import json
+import socket
 from concurrent.futures import ThreadPoolExecutor
-from functools import partial
 from unittest.mock import patch
 from zipfile import ZipFile
 
@@ -12,19 +12,18 @@ import pytest
 from PySide6.QtCore import Qt, QUrl
 
 from tests.agent.client import call, client
-from tests.e2e.ui import application, launch
+from tests.e2e.ui import application, available_port, launch
 from wordkeep.agent.access import AgentSettings
-from wordkeep.agent.connection import Connection
+from wordkeep.agent.connection import local_url
 from wordkeep.qt.adapters import app_version
 
 
 def remote(ui, action):
     """在独立客户端线程运行请求，窗口线程持续交付工作台回调。"""
-    settings = AgentSettings.load(ui.root / "profile")
     url = ui.work.agent.state["url"]
 
     async def invoke():
-        async with client(url, settings.token, version=app_version()) as session:
+        async with client(url, version=app_version()) as session:
             return await action(session)
 
     with ThreadPoolExecutor(1) as worker:
@@ -45,10 +44,17 @@ def running(ui):
 
 def test_export_agent_packages(tmp_path):
     """关闭连接时从同一菜单导出三种格式，保留连接偏好。"""
+    profile = tmp_path / "profile"
+    disabled = AgentSettings(enabled=False, port=21432)
+    disabled.save(profile)
     with launch(application(), tmp_path, "agent-packages") as ui:
         ui.click("openSettings")
         ui.click("settingsSection4")
-        assert not ui.item("copyInstallPrompt").isVisible()
+        assert not ui.work.agent.state["enabled"]
+        with patch("wordkeep.qt.viewmodels.agent.QGuiApplication") as gui:
+            ui.click("copyInstallPrompt")
+            prompt = gui.clipboard.return_value.setText.call_args.args[0]
+            assert local_url(disabled.port) in prompt
         for name, member in (
             ("exportPortablePlugin", "plugin.json"),
             ("exportClaudePlugin", ".claude-plugin/plugin.json"),
@@ -59,8 +65,122 @@ def test_export_agent_packages(tmp_path):
             path = ui.file(name, "agentPackageFile", f"{name}.zip")
             with ZipFile(path) as package:
                 assert member in package.namelist()
+                if member.endswith("plugin.json"):
+                    mcp = ".mcp.json" if member.startswith(".") else "mcp.json"
+                    config = json.loads(package.read(mcp))["mcpServers"]["wordkeep"]
+                    assert config["url"] == local_url(disabled.port)
             assert path.name in ui.work.agent.state["notice"]
-        assert not (tmp_path / "profile/agent.json").exists()
+        assert AgentSettings.load(profile) == disabled
+        assert not ui.work.agent.state["running"]
+
+
+def test_invalid_agent_profile_keeps_window_offline(tmp_path):
+    """损坏的配置留给用户处理，打开工作台时保留原文件。"""
+    path = tmp_path / "profile/agent.json"
+    path.parent.mkdir()
+    path.write_text('{"enabled": true, "port": 0}', encoding="utf-8")
+    with launch(application(), tmp_path, "agent-invalid") as ui:
+        state = ui.work.agent.state
+        assert state["error"] and not state["enabled"] and not state["running"]
+        assert json.loads(path.read_text(encoding="utf-8"))["port"] == 0
+        assert ui.item("importPosts").isEnabled()
+
+
+def test_port_conflict_keeps_workbench_available(tmp_path):
+    """占用端口后照常导入，从提示进入设置换端口，客户端直连同一份原文。"""
+    profile = tmp_path / "profile"
+    source = tmp_path / "游记.txt"
+    source.write_text("西湖散步", encoding="utf-8")
+    with socket.create_server(("127.0.0.1", 0)) as occupied:
+        port = occupied.getsockname()[1]
+        AgentSettings(port=port).save(profile)
+        with launch(application(), tmp_path, "agent-conflict") as ui:
+            warning = ui.item("agentWarning")
+            ui.wait(warning.isVisible, "工作台显示端口占用提示")
+            assert f"端口 {port} 已被占用" in warning.property("text")
+            assert not ui.work.agent.state["running"]
+            ui.checkpoint("warning")
+            ui.file("importPosts", "postsFile", source.name)
+            assert ui.work.api.snapshot().total_count == 1
+            ui.click("resolveAgentError")
+            field = ui.item("agentPort")
+            assert field.isVisible() and field.property("text") == str(port)
+            apply = ui.item("applyAgentPort")
+            assert apply.property("text") == "重试连接"
+            ui.checkpoint("port")
+            for invalid in ("0", "65536", ""):
+                field.setProperty("text", invalid)
+                assert not apply.isEnabled()
+            new_port = available_port()
+            field.setProperty("text", str(new_port))
+            ui.click("applyAgentPort")
+            running(ui)
+            expected = local_url(new_port)
+            assert ui.work.agent.state["url"] == expected
+            assert AgentSettings.load(profile) == AgentSettings(port=new_port)
+            ui.checkpoint("connected")
+            with patch("wordkeep.qt.viewmodels.agent.QGuiApplication") as gui:
+                ui.click("copyAgentConfig")
+                config = json.loads(
+                    gui.clipboard.return_value.setText.call_args.args[0]
+                )
+                assert config["mcpServers"]["wordkeep"] == dict(
+                    type="http", url=expected
+                )
+                ui.click("copyInstallPrompt")
+                prompt = gui.clipboard.return_value.setText.call_args.args[0]
+                assert expected in prompt and local_url(port) not in prompt
+            ui.click("backFromSettings")
+            assert not warning.isVisible()
+            state = remote(ui, lambda session: call(session, "get_state"))
+            assert state["total_count"] == 1
+
+    with launch(application(), tmp_path, "agent-reopen") as ui:
+        running(ui)
+        assert ui.work.agent.state["url"] == expected
+
+
+def test_retry_after_port_released(tmp_path):
+    """占用解除后在原端口恢复连接，重试无需改写用户设置。"""
+    with socket.create_server(("127.0.0.1", 0)) as occupied:
+        port = occupied.getsockname()[1]
+        AgentSettings(port=port).save(tmp_path / "profile")
+        with launch(application(), tmp_path, "agent-retry") as ui:
+            ui.click("resolveAgentError")
+            occupied.close()
+            with patch("wordkeep.agent.access.settings.atomic_write") as save:
+                ui.click("applyAgentPort")
+                running(ui)
+                save.assert_not_called()
+            assert ui.work.agent.state["url"] == local_url(port)
+            assert remote(ui, lambda session: call(session, "get_state"))["in_settings"]
+
+
+def test_change_port_while_listening(tmp_path):
+    """保存失败保留原服务，成功后释放旧端口并在新端口接收请求。"""
+    with launch(application(), tmp_path, "agent-change-port") as ui:
+        running(ui)
+        agent = ui.work.agent
+        original = agent.state["url"]
+        ui.click("openSettings")
+        ui.click("settingsSection4")
+        new_port = available_port()
+        ui.click("agentPort")
+        ui.key("agentPort", Qt.Key_End)
+        for _ in str(agent.state["port"]):
+            ui.key("agentPort", Qt.Key_Backspace)
+        for digit in str(new_port):
+            ui.key("agentPort", Qt.Key(ord(digit)), digit)
+        with patch("wordkeep.agent.access.settings.atomic_write", side_effect=OSError):
+            ui.key("agentPort", Qt.Key_Return)
+        assert "保存失败" in agent.state["notice"]
+        assert agent.state["running"] and agent.state["url"] == original
+        ui.click("applyAgentPort")
+        running(ui)
+        assert agent.state["url"] == local_url(new_port)
+        with httpx.Client(trust_env=False) as http, pytest.raises(httpx.ConnectError):
+            http.post(original, json={})
+        assert remote(ui, lambda session: call(session, "get_state"))["in_settings"]
 
 
 @pytest.mark.integration
@@ -73,45 +193,26 @@ def test_connected_window(tmp_path, model_home):
         '{"create_at":"2025-05-02","content":"往年的回忆。"}\n',
         encoding="utf-8",
     )
-    with (
-        patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
-        launch(application(), tmp_path, "mcp") as ui,
-    ):
-        assert (
-            not ui.work.agent.state["enabled"]
-            and not (tmp_path / "profile/agent.json").exists()
-        )
+    with launch(application(), tmp_path, "mcp") as ui:
+        running(ui)
+        assert ui.work.agent.state["enabled"]
+        initial = remote(ui, lambda session: call(session, "get_state"))
+        assert initial["total_count"] == 0
         ui.click("openSettings")
         ui.click("settingsSection4")
         agent = ui.work.agent
         assert not {"mask", "source", "export"}.intersection(agent.state)
-        ui.click("toggleAgent")
-        running(ui)
         ui.checkpoint("connection")
         with patch("wordkeep.qt.viewmodels.agent.QGuiApplication") as gui:
             ui.click("copyInstallPrompt")
             prompt = gui.clipboard.return_value.setText.call_args.args[0]
             assert agent.state["url"] in prompt and "get_state" in prompt
-            assert AgentSettings.load(tmp_path / "profile").token not in prompt
+            assert "令牌" not in prompt and "Authorization" not in prompt
             ui.click("copyAgentConfig")
             config = json.loads(gui.clipboard.return_value.setText.call_args.args[0])[
                 "mcpServers"
             ]["wordkeep"]
-        assert config["url"] == agent.state["url"]
-        assert (
-            config["headers"]["Authorization"]
-            == "Bearer " + AgentSettings.load(tmp_path / "profile").token
-        )
-        ui.click("resetAgentToken")
-        running(ui)
-        with httpx.Client(trust_env=False) as http:
-            assert (
-                http.post(
-                    agent.state["url"], headers=config["headers"], json={}
-                ).status_code
-                == 401
-            )
-        assert AgentSettings.load(tmp_path / "profile").token not in str(agent.state)
+        assert config == {"type": "http", "url": agent.state["url"]}
 
         async def read(session):
             return await call(session, "get_state")
@@ -230,6 +331,7 @@ def test_connected_window(tmp_path, model_home):
             finally:
                 ui.work.api.cancel(task.task_id)
                 ui.ready()
+        saved = AgentSettings.load(tmp_path / "profile")
         ui.desktop.close_window()
         ui.desktop.activate()
         ui.wait(
@@ -238,6 +340,7 @@ def test_connected_window(tmp_path, model_home):
             timeout=60,
         )
         running(ui)
+        assert AgentSettings.load(tmp_path / "profile") == saved
         assert remote(ui, read)["version"] != exported["version"]
         ui.click("openSettings")
         ui.click("settingsSection4")
@@ -247,6 +350,15 @@ def test_connected_window(tmp_path, model_home):
         with httpx.Client(trust_env=False) as http, pytest.raises(httpx.ConnectError):
             http.post(url, json={})
 
+    with launch(application(), tmp_path, "mcp-reopen-disabled") as ui:
+        assert not ui.work.agent.state["enabled"]
+        assert not ui.work.agent.state["running"]
+        ui.click("openSettings")
+        ui.click("settingsSection4")
+        ui.click("toggleAgent")
+        running(ui)
+        assert AgentSettings.load(tmp_path / "profile") == saved
+
 
 def test_settings_removal_and_dates_in_window(tmp_path):
     """设置双向生效，移除最后一篇由窗口确认，日期输入期间两端同步暂停分析。"""
@@ -254,11 +366,7 @@ def test_settings_removal_and_dates_in_window(tmp_path):
     article.write_text("在西湖散步", encoding="utf-8")
     records = tmp_path / "记录.jsonl"
     records.write_text('{"create_at":"2026-03-02","content":"看书"}', encoding="utf-8")
-    with (
-        patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
-        launch(application(), tmp_path, "mcp-settings") as ui,
-    ):
-        ui.work.agent.setEnabled(True)
+    with launch(application(), tmp_path, "mcp-settings") as ui:
         running(ui)
 
         def tool(name, **kwargs):
@@ -334,11 +442,7 @@ def test_mixed_scope_read_and_remove_across_window_and_mcp(tmp_path, model_home)
     )
     article = tmp_path / "游记.txt"
     article.write_text("朋友一起去书店。", encoding="utf-8")
-    with (
-        patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
-        launch(application(), tmp_path, "mixed-scope") as ui,
-    ):
-        ui.work.agent.setEnabled(True)
+    with launch(application(), tmp_path, "mixed-scope") as ui:
         running(ui)
 
         def tool(name, **kwargs):
@@ -449,11 +553,7 @@ def test_mixed_file_review_and_cancel(tmp_path):
     records.write_text(
         '{"created_at":"2026-01-01","text":"读书"}\n' * 2, encoding="utf-8"
     )
-    with (
-        patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
-        launch(application(), tmp_path, "mixed-review") as ui,
-    ):
-        ui.work.agent.setEnabled(True)
+    with launch(application(), tmp_path, "mixed-review") as ui:
         running(ui)
 
         async def request(session):
@@ -536,11 +636,7 @@ def test_optional_dates_across_window_and_mcp(tmp_path):
     note.write_text("---\ndate: 2024-02-29T00:15+08:00\n---\n# 夜读", encoding="utf-8")
     trip = tmp_path / "2024-02-29 旅行.txt"
     trip.write_text("抵达", encoding="utf-8")
-    with (
-        patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
-        launch(application(), tmp_path, "document-dates") as ui,
-    ):
-        ui.work.agent.setEnabled(True)
+    with launch(application(), tmp_path, "document-dates") as ui:
         running(ui)
         ui.file("importPosts", "postsFile", diary.name)
         assert (

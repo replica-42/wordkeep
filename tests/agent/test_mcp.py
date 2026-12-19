@@ -7,10 +7,11 @@ from threading import Event, get_ident
 from unittest.mock import Mock
 
 import httpx
+import pytest
 from PIL import Image
 
 from tests.agent.client import call, client
-from wordkeep.agent.access import AgentSettings
+from wordkeep.agent.access import PORT, AgentSettings
 from wordkeep.agent.connection import Connection
 from wordkeep.application import Preferences, Status, WorkbenchAPI
 from wordkeep.engines.analysis import AnalysisResult, Term
@@ -56,16 +57,13 @@ async def host(root, font_path):
     ready = asyncio.Queue()
     for name in ("source", "mask", "export"):
         (root / name).mkdir()
-    settings = AgentSettings(enabled=True).rotated()
-    service = Connection(
-        api, post, settings, lambda: (fonts, palettes), ready.put_nowait, port=0
-    )
+    service = Connection(api, post, lambda: (fonts, palettes), ready.put_nowait, port=0)
     threads = set()
     api.changed.connect(lambda: threads.add(get_ident()))
     service.start()
     try:
         assert await asyncio.wait_for(ready.get(), 20) == ""
-        async with client(service.url, settings.token) as session:
+        async with client(service.url) as session:
             yield api, service, runner, session
         assert threads <= {get_ident()}
     finally:
@@ -88,9 +86,7 @@ def test_http_tools(tmp_path, font_path):
                 initial["fonts"] == ["测试字体"]
                 and initial["layout"]["font"] == "测试字体"
             )
-            assert str(tmp_path) not in str(
-                initial
-            ) and service.settings.token not in str(initial)
+            assert str(tmp_path) not in str(initial)
             assert "directories" not in initial
             v = initial["version"]
             await call(session, "analyze", error="invalid_argument")
@@ -331,36 +327,32 @@ def test_http_cancellation_and_progress(tmp_path, font_path):
     asyncio.run(exercise())
 
 
-def test_http_auth_paths_and_port_conflict(tmp_path, font_path):
-    """校验连接令牌、Host 和来源，文件工具使用客户端提供的绝对路径。"""
+def test_http_origin_paths_and_port_conflict(tmp_path, font_path):
+    """校验 Host 和来源，文件工具使用客户端提供的绝对路径。"""
 
     async def exercise():
         async with host(tmp_path, font_path) as (api, service, _, session):
-            authorized = {"Authorization": f"Bearer {service.settings.token}"}
             async with httpx.AsyncClient(trust_env=False) as http:
                 for headers, expected in (
-                    ({}, 401),
-                    ({"Authorization": "Bearer wrong"}, 401),
-                    ({**authorized, "Origin": "https://example.org"}, 403),
-                    ({**authorized, "Host": "example.org"}, 421),
+                    ({"Origin": "https://example.org"}, 403),
+                    ({"Host": "example.org"}, 421),
                 ):
                     result = await http.post(service.url, json={}, headers=headers)
                     assert result.status_code == expected
-                assert (
-                    await http.post(service.url + "/other", headers=authorized)
-                ).status_code == 404
+                assert (await http.post(service.url + "/other")).status_code == 404
+                assert (await http.get(service.url)).status_code == 405
             conflict = asyncio.Queue()
             other = Connection(
                 api,
                 asyncio.get_running_loop().call_soon_threadsafe,
-                service.settings,
                 lambda: ((), ()),
                 conflict.put_nowait,
                 port=service.port,
             )
             other.start()
             try:
-                assert "端口" in await asyncio.wait_for(conflict.get(), 20)
+                message = await asyncio.wait_for(conflict.get(), 20)
+                assert f"端口 {service.port} 已被占用" in message
             finally:
                 other.stop()
             v = (await call(session, "get_state"))["version"]
@@ -394,21 +386,38 @@ def test_http_auth_paths_and_port_conflict(tmp_path, font_path):
     asyncio.run(exercise())
 
 
-def test_old_agent_config_keeps_connection_only(tmp_path):
-    """旧目录字段不再参与任何文件操作，连接令牌保持有效。"""
-    settings = AgentSettings(enabled=True).rotated()
+def test_agent_settings_defaults_and_persistence(tmp_path):
+    """首次启动无需写入，改过的端口和开关下次启动仍然生效。"""
+    profile = tmp_path / "profile"
+    assert AgentSettings.load(profile) == AgentSettings(enabled=True, port=17942)
+    assert not profile.exists()
+    custom = AgentSettings(enabled=False, port=65535)
+    custom.save(profile)
+    assert AgentSettings.load(profile) == custom
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_old_agent_config_keeps_connection_only(tmp_path, enabled):
+    """迁移旧配置时保留开关，清理过期凭据和目录。"""
     path = tmp_path / "agent.json"
-    old = dict(
-        enabled=True, token=settings.token, source="old", mask=None, export="old"
-    )
+    old = dict(enabled=enabled, token="old", source="old", mask=None, export="old")
     path.write_text(json.dumps(old), encoding="utf-8")
-    loaded = AgentSettings.load(tmp_path)
-    assert loaded == settings
-    loaded.save(tmp_path)
+    assert AgentSettings.load(tmp_path) == AgentSettings(enabled=enabled)
     assert json.loads(path.read_text(encoding="utf-8")) == {
-        "enabled": True,
-        "token": settings.token,
+        "enabled": enabled,
+        "port": PORT,
     }
+
+
+@pytest.mark.parametrize("port", [0, -1, 65536, "17942", 1.5, True, None])
+def test_invalid_agent_port(tmp_path, port):
+    """拒绝无效端口并保留原文件。"""
+    path = tmp_path / "agent.json"
+    data = json.dumps({"enabled": True, "port": port})
+    path.write_text(data, encoding="utf-8")
+    with pytest.raises(ValueError, match="端口"):
+        AgentSettings.load(tmp_path)
+    assert path.read_text(encoding="utf-8") == data
 
 
 def test_client_disconnect_leaves_task_in_window(tmp_path, font_path):
@@ -434,7 +443,7 @@ def test_client_disconnect_leaves_task_in_window(tmp_path, font_path):
                 return runner.analyze.return_value
 
             runner.analyze.side_effect = hold
-            async with client(service.url, service.settings.token) as other:
+            async with client(service.url) as other:
                 request = asyncio.create_task(
                     other.call_tool(
                         "analyze", {"expected_version": imported["version"]}

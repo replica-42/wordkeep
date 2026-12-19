@@ -1,13 +1,14 @@
 """在独立线程运行 HTTP 事件循环，窗口停止服务时立即撤销工具访问。"""
 
 import asyncio
+import errno
 import logging
 import socket
 from collections.abc import Callable
 from threading import Thread
 from typing import TYPE_CHECKING
 
-from wordkeep.agent.access import PORT, AgentSettings
+from wordkeep.agent.access import PORT
 from wordkeep.agent.tools import Bridge, Resources
 from wordkeep.application import WorkbenchAPI
 from wordkeep.application.tasks import Dispatch
@@ -18,14 +19,18 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def local_url(port: int = PORT) -> str:
+    """提供本机服务地址，未启动时也可用默认端口生成安装指令。"""
+    return f"http://127.0.0.1:{port}/mcp"
+
+
 class Connection:
-    """一个窗口的一次监听。启动时固定当前令牌，重置令牌后重新绑定。"""
+    """为一个窗口在指定的本机端口监听，端口变更时由窗口重建服务。"""
 
     def __init__(
         self,
         api: WorkbenchAPI,
         post: Dispatch,
-        settings: AgentSettings,
         resources: Resources,
         notify: Callable[[str], None],
         *,
@@ -34,7 +39,6 @@ class Connection:
     ) -> None:
         """由 notify 在窗口线程接收启动结果，空字符串表示服务就绪。"""
         self.bridge = Bridge(api, post)
-        self.settings = settings
         self.resources = resources
         self.port = port
         self.version = version
@@ -45,12 +49,10 @@ class Connection:
     @property
     def url(self) -> str:
         """当前实例的本机地址。"""
-        return f"http://127.0.0.1:{self.port}/mcp"
+        return local_url(self.port)
 
     def start(self) -> None:
         """启用后在后台加载 SDK 和监听端口。"""
-        if not self.settings.enabled or not self.settings.token:
-            raise ValueError("请先启用连接并创建令牌")
         self._thread.start()
 
     def _signal(self, message: str) -> None:
@@ -68,15 +70,18 @@ class Connection:
                 asyncio.run(self._serve(listener))
         except OSError as error:
             logger.warning("本机 MCP 服务监听失败 %s", error)
-            self._signal(f"无法监听端口 {self.port}，请检查其他窗口是否已启用连接。")
+            if error.errno in (errno.EADDRINUSE, 10048):
+                self._signal(f"端口 {self.port} 已被占用，MCP 服务未启动。")
+            else:
+                self._signal(
+                    f"MCP 无法监听端口 {self.port}，请更换端口或查看应用日志。"
+                )
         except Exception:
             logger.exception("本机 MCP 服务异常退出")
-            self._signal("服务启动失败，请查看应用日志。")
+            self._signal("MCP 服务启动失败，请查看应用日志。")
 
     async def _serve(self, listener: socket.socket) -> None:
-        """只在启用后导入服务器模块。每个 HTTP 请求均校验连接令牌。"""
-        import secrets
-
+        """只在启用后导入服务器模块，限定本机请求的目标和来源。"""
         import uvicorn
         from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
         from mcp.server.transport_security import TransportSecuritySettings
@@ -87,7 +92,6 @@ class Connection:
         from wordkeep.agent.tools import make_server
 
         address = f"127.0.0.1:{self.port}"
-        auth = f"Bearer {self.settings.token}".encode("ascii")
         manager = StreamableHTTPSessionManager(
             make_server(self.bridge, self.resources, self.version),
             stateless=True,
@@ -97,9 +101,8 @@ class Connection:
         )
 
         async def app(scope: Scope, receive: Receive, send: Send) -> None:
-            """验证请求目标、来源和令牌。进度通过对应 POST 的事件流发送。"""
+            """验证请求目标和来源。进度通过对应 POST 的事件流发送。"""
             headers = Headers(scope=scope)
-            keys = headers.getlist("authorization")
             if scope["path"] != "/mcp":
                 reply = Response(status_code=404)
             elif self.bridge.closed.is_set():
@@ -108,12 +111,6 @@ class Connection:
                 reply = Response(status_code=421)
             elif headers.getlist("origin") not in ([], [f"http://{address}"]):
                 reply = Response(status_code=403)
-            elif len(keys) != 1 or not secrets.compare_digest(
-                keys[0].encode("latin-1"), auth
-            ):
-                reply = Response(
-                    status_code=401, headers={"WWW-Authenticate": "Bearer"}
-                )
             elif scope["method"] != "POST":
                 reply = Response(status_code=405, headers={"Allow": "POST"})
             else:

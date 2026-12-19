@@ -1,6 +1,7 @@
 """在临时用户目录下驱动实际 Qt Quick 窗口。"""
 
 import os
+import socket
 import sys
 import traceback
 from contextlib import contextmanager
@@ -23,6 +24,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 
 import wordkeep.qt
+from wordkeep.agent.access import AgentSettings
 from wordkeep.application import Preferences
 from wordkeep.qt.shell import Desktop
 
@@ -48,10 +50,19 @@ def application():
     return app
 
 
+def available_port():
+    """为测试窗口选一个系统分配的本机端口，避开开发中应用的默认地址。"""
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        return listener.getsockname()[1]
+
+
 @contextmanager
 def launch(app, root: Path, name: str):
     """在隔离目录中打开窗口，失败时保存操作步骤和截图。"""
-    desktop = Desktop(app, Preferences(root / "profile"), QML)
+    profile = root / "profile"
+    if not (profile / "agent.json").exists():
+        AgentSettings(port=available_port()).save(profile)
+    desktop = Desktop(app, Preferences(profile), QML)
     ui = Window(desktop, root, name)
     try:
         ui.step("打开工作台")

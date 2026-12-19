@@ -1,4 +1,4 @@
-"""从工作台快照整理可传递给客户端的字段，省略正文、令牌和字体路径。"""
+"""从工作台快照整理可传递给客户端的字段，省略正文和字体路径。"""
 
 import json
 from collections.abc import Callable

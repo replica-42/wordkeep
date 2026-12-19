@@ -230,6 +230,21 @@ ApplicationWindow {
                     color: root.work.statusKind === "stale" ? Theme.warm : Theme.muted
                     elide: Text.ElideRight
                 }
+                Label {
+                    id: agentWarning
+                    objectName: "agentWarning"
+                    visible: text.length > 0
+                    text: root.controller.agent.state.error
+                    textFormat: Text.PlainText
+                    color: Theme.warm
+                }
+                ActionButton {
+                    objectName: "resolveAgentError"
+                    visible: agentWarning.visible
+                    enabled: root.work.canImport
+                    text: root.controller.agent.state.enabled ? "更换端口" : "连接设置"
+                    onClicked: root.controller.openSettings(4)
+                }
                 ActionButton {
                     objectName: "cancelJob"
                     visible: root.work.cancellable
