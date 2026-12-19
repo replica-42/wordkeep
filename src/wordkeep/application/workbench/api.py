@@ -210,6 +210,25 @@ class WorkbenchAPI:
             return Operation.blocked(reason)
         return self._work.sources.remove(key)
 
+    def files(self) -> tuple[tuple[Path, int], ...]:
+        """按文件名和完整路径列出工作区中的来源及其剩余篇数，包含筛选范围外的原文。"""
+        counts = self.workspace.file_counts
+        return tuple(
+            (path, counts[path])
+            for path in sorted(counts, key=lambda p: (p.name.casefold(), str(p)))
+        )
+
+    @property
+    def removing_file(self) -> Path | None:
+        """返回窗口正在确认移除的来源文件。"""
+        return self._work.sources.confirmation.removing_file
+
+    def remove_file(self, path: Path, *, expected: Expected = None) -> Operation:
+        """请求从整个工作区移除文件关联的原文，确认后生效，保留磁盘文件。"""
+        if reason := self.unavailable(Action.REMOVE_FILE, expected=expected):
+            return Operation.blocked(reason)
+        return self._work.sources.confirmation.remove_file(path)
+
     def accept_import(
         self, selected: Iterable[int] | None = None, *, task_id: str | None = None
     ) -> Operation:
@@ -224,7 +243,7 @@ class WorkbenchAPI:
     def confirm_replace(
         self, accepted: bool, *, task_id: str | None = None
     ) -> Operation:
-        """确认替换全部内容或移除工作区最后一篇原文。"""
+        """确认替换全部、移除来源文件或移除工作区最后一篇原文。"""
         return self._work.sources.confirmation.replace(accepted, task_id)
 
     def cancel_import(self, task_id: str | None = None) -> Operation:

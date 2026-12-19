@@ -23,6 +23,7 @@ class Action(StrEnum):
 
     IMPORT = "import"
     REMOVE_DOCUMENT = "remove_document"
+    REMOVE_FILE = "remove_file"
     ANALYSIS_SETTINGS = "analysis_settings"
     REVIEW = "review"
     WORDS = "words"
@@ -229,7 +230,7 @@ class Snapshot:
             return Reason.INVALID_PERIOD
         if action == Action.REMOVE_DOCUMENT:
             return self._scope_reason()
-        if action == Action.SCOPE:
+        if action in (Action.SCOPE, Action.REMOVE_FILE):
             return None if self.total_count else Reason.NO_SOURCE
         if action == Action.WORD_LIST:
             return None if self.word_lists is not None else Reason.NO_WORD_LISTS
@@ -307,7 +308,7 @@ def snapshot(
     if source == "articles":
         filename = documents[0].label if total == 1 else f"{total:,} 篇文章"
     elif source == "records":
-        filename = work.records_path.name if work.records_path else f"{total:,} 条记录"
+        filename = work.records_path.name if work.records_path else f"{total:,} 篇原文"
     else:
         filename = f"{total:,} 篇原文" if documents else ""
     settings, mask = work.layout.settings, work.layout.mask

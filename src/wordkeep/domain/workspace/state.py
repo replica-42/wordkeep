@@ -1,5 +1,6 @@
 """统一管理一个工作台的素材、分析结果、排版与成图。"""
 
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -126,6 +127,15 @@ class Workspace:
     def remove_document(self, key: str) -> None:
         """按内部标识从工作区移除原文，磁盘文件保持原样。"""
         self._install(self._collection.remove(key))
+
+    @property
+    def file_counts(self) -> dict[Path, int]:
+        """从全部原文按实际文件路径统计剩余篇数，独立于日期筛选。"""
+        return Counter(doc.origin.path for doc in self.documents)
+
+    def remove_file(self, path: Path) -> None:
+        """一次移除指定来源的全部原文，只更新一次版本并清空失效结果。"""
+        self._install(self._collection.remove_file(path))
 
     @property
     def scope(self) -> AnalysisScope | None:

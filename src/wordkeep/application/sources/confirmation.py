@@ -1,7 +1,8 @@
-"""维护导入清单、待替换内容和对应的来源版本。"""
+"""维护导入清单、待确认的原文替换或文件移除及对应的来源版本。"""
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 
 from wordkeep.application.tasks import Operation, Reason, Status, TaskRunner
 from wordkeep.domain.sources import Batch, Document
@@ -24,7 +25,7 @@ class ImportConfirmation:
         self._work = workspace
         self._jobs = jobs
         self.review: ImportReview | None = None
-        self._replacement: tuple[Document, ...] | None = None
+        self._pending: tuple[Document, ...] | Path | None = None
         self._version = 0
 
     def begin(self) -> None:
@@ -39,8 +40,21 @@ class ImportConfirmation:
     def remove_last(self) -> Operation:
         """移除最后一篇前请求确认。"""
         self.begin()
-        self._replacement = ()
+        self._pending = ()
         return self._jobs.prompt("remove", Reason.CONFIRM_REPLACE)
+
+    @property
+    def removing_file(self) -> Path | None:
+        """当前等待确认的文件路径。"""
+        return self._pending if isinstance(self._pending, Path) else None
+
+    def remove_file(self, path: Path) -> Operation:
+        """锁定本次确认的来源版本，按工作区内的路径核对文件。"""
+        if path not in self._work.file_counts:
+            return Operation.blocked(Reason.INVALID_ARGUMENT)
+        self.begin()
+        self._pending = path
+        return self._jobs.prompt("remove_file", Reason.CONFIRM_REPLACE)
 
     def install(self, items: tuple[Document, ...], append: bool) -> None:
         """按已确认的导入方式追加或替换原文。"""
@@ -51,7 +65,7 @@ class ImportConfirmation:
 
     def prepare_replacement(self, items: tuple[Document, ...]) -> Reason:
         """单个文件替换全部原文前，在窗口等待确认。"""
-        self._replacement = items
+        self._pending = items
         return Reason.CONFIRM_REPLACE
 
     def _waiting(self, task_id: str | None, reason: Reason | None = None) -> bool:
@@ -67,7 +81,7 @@ class ImportConfirmation:
     def clear(self) -> None:
         """释放尚未提交的导入内容。"""
         self.review = None
-        self._replacement = None
+        self._pending = None
 
     def _finish(self, status: Status, reason: Reason | None = None) -> Operation:
         """清空导入草稿和待执行动作，再通知订阅者本次操作的终态。"""
@@ -75,7 +89,7 @@ class ImportConfirmation:
         return self._jobs.settle(status, reason)
 
     def cancel(self, task_id: str | None) -> Operation:
-        """取消导入或替换并保留工作区原状。"""
+        """取消导入、替换或移除，保留工作区原状。"""
         if not self._waiting(task_id):
             return Operation.blocked(Reason.NOT_CANCELLABLE)
         return self._finish(Status.CANCELLED)
@@ -112,8 +126,11 @@ class ImportConfirmation:
             return self.cancel(task_id)
         if not self.valid():
             return self._finish(Status.BLOCKED, Reason.REVISION_CHANGED)
-        assert self._replacement is not None
-        self._work.replace_documents(self._replacement)
+        assert self._pending is not None
+        if isinstance(self._pending, Path):
+            self._work.remove_file(self._pending)
+        else:
+            self._work.replace_documents(self._pending)
         return self._finish(Status.SUCCEEDED)
 
     def valid(self) -> bool:

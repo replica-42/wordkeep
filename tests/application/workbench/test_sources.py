@@ -306,3 +306,51 @@ def test_invalid_dates_report_the_file_and_keep_previous_analysis(
         failed = control.finish(api.import_files([path]), Status.FAILED)
         assert name in failed.error and hint in failed.error
         assert api.revision == previous and len(api.terms()) == 2
+
+
+def test_remove_file_groups_archive_but_separates_same_names(api, tmp_path, control):
+    """ZIP 按压缩包移除，同名的普通文件按各自的路径区分。"""
+    archive = tmp_path / "旅行.zip"
+    with ZipFile(archive, "w") as folder:
+        folder.writestr("上旬/随笔.txt", "walk walk")
+        folder.writestr("下旬/随笔.txt", "books books")
+    first = tmp_path / "随笔.txt"
+    second = tmp_path / "其他" / first.name
+    second.parent.mkdir()
+    first.write_text("morning walk", encoding="utf-8")
+    second.write_text("evening walk", encoding="utf-8")
+    control.finish(api.import_files([archive, first, second]), Status.WAITING)
+    control.finish(api.accept_import())
+    control.finish(api.analyze())
+    previous = api.snapshot()
+    assert api.workspace.file_counts == {archive: 2, first: 1, second: 1}
+    assert api.remove_file(tmp_path / "未知.txt").reason == Reason.INVALID_ARGUMENT
+    prompt = api.remove_file(archive)
+    assert api.removing_file == archive
+    assert api.confirm_replace(False) is prompt
+    assert api.snapshot() == previous and api.removing_file is None
+    request = api.remove_file(archive)
+    assert (
+        api.confirm_replace(True, task_id=prompt.task_id).reason
+        == Reason.INVALID_ARGUMENT
+    )
+    assert api.confirm_replace(True) is request
+    assert api.workspace.file_counts == {first: 1, second: 1}
+    assert api.revision.source == previous.revision.source + 1 and not api.terms()
+    api.remove_file(first)
+    control.finish(api.confirm_replace(True))
+    assert api.workspace.file_counts == {second: 1}
+    assert first.exists() and second.exists() and archive.exists()
+
+
+def test_remove_file_checks_source_version_and_remaining_count(api, source, control):
+    """逐篇移除后按剩余篇数确认。确认期间换源时保留新版本。"""
+    control.finish(api.import_files([source]))
+    documents = api.workspace.documents
+    control.finish(api.remove_document(documents[0].post.id))
+    assert api.workspace.file_counts == {source: len(documents) - 1}
+    pending = api.remove_file(source)
+    api.workspace.replace_documents(documents)
+    assert api.confirm_replace(True) is pending
+    assert pending.reason == Reason.REVISION_CHANGED
+    assert api.workspace.documents == documents

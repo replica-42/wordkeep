@@ -116,9 +116,19 @@ class DocumentCollection:
     def remove(self, key: str) -> DocumentCollection:
         """移除指定原文，当前范围变空时回到全部。最后一篇由确认流程清空。"""
         remaining = tuple(doc for doc in self.documents if doc.post.id != key)
+        if self.documents and not remaining:
+            raise ValueError("移除最后一篇原文需要确认")
+        return self._retain(remaining)
+
+    def remove_file(self, path: Path) -> DocumentCollection:
+        """按实际路径一次移除整个文件，包括记录文件的所有行或 ZIP 中的全部文章。"""
+        return self._retain(tuple(d for d in self.documents if d.origin.path != path))
+
+    def _retain(self, remaining: tuple[Document, ...]) -> DocumentCollection:
+        """只重建一次集合，尽量保留当前筛选和回顾年份。"""
         if len(remaining) == len(self.documents):
             return self
         if not remaining:
-            raise ValueError("移除最后一篇原文需要确认")
+            return DocumentCollection()
         updated = self.build(remaining, previous=self)
         return updated if updated.visible else updated.select(Scope.ALL)

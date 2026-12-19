@@ -13,7 +13,9 @@ WordListSummary、排版 Layout 和成图信息 Output。传入 expected=快照.
 documents() 返回当前范围的只读原文查询，search 按关键词或命中关系分页，
 read 通过搜索结果的 document_id 分段读取。每次请求重新获取当前范围。
 set_scope 选择全部或无日期，remove_document 按标识移除当前范围内的原文。
-移除工作区最后一篇原文需要窗口确认。移除仅改变工作区，保留磁盘上的文件。
+files() 按文件名和路径返回全部来源的 (路径, 剩余篇数) 元组，供窗口和 MCP 共用。
+remove_file(path) 按来源路径移除全部相关原文，覆盖当前筛选范围外的内容。
+整份移除或移除最后一篇原文需要窗口确认。移除仅改变工作区，保留磁盘上的文件。
 set_analysis_settings 保存最少出现次数，
 AnalysisSettings 给出当前次数和词长下限。empty_hint 给出分析无词时的提示。
 terms() 返回含归属的 TermCount，sort_by 和 ascending 只用于当前查询。

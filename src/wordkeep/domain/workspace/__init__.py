@@ -5,6 +5,8 @@ Workspace(layout=...) 接收初始排版。用 configure(inputs) 同步分析设
 追加原文，remove_document(key) 按内部标识移除一篇。documents 是有序原文元组，
 列表、检索和主分析共用 visible_documents 的顺序和标识。source 只区分导入来源，
 时间筛选和年度统计取决于 timeline 中有日期的原文。
+file_counts 从全部原文按文件路径汇总篇数。remove_file(path) 一次移除同一文件的
+全部原文，包括同一 ZIP 内的不同成员，文件夹中的普通文章按各自路径区分。
 
 替换后默认选择全部内容和最新回顾年份。追加保留当前筛选，移除后筛选结果为空时
 回到全部。增删时保留仍有原文的回顾年份，否则选择剩余的最新年份。
