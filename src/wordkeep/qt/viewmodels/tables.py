@@ -10,6 +10,7 @@ from wordkeep.application.sources import excerpt, term_documents
 from wordkeep.domain.sources import Document
 from wordkeep.domain.wordlists import Membership
 from wordkeep.engines.analysis import Term
+from wordkeep.qt.viewmodels.presentation import single_document
 
 type Documents = tuple[Document, ...]
 
@@ -168,7 +169,7 @@ class DetailModels:
             return dict(word="", counts="", docs=0, examples="")
         source = self.api.workspace.source
         counts = f"{term.occurrences:,} 次"
-        if source != "articles" or len(self.api.workspace.documents) > 1:
+        if not single_document(self.api.workspace):
             unit = {"articles": "篇文章", "records": "条记录"}.get(source, "篇原文")
             counts += f" · {term.document_count:,} {unit}"
         return dict(

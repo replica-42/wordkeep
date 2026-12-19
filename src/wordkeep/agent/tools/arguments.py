@@ -38,7 +38,9 @@ class ImportFiles(Change):
     """从素材授权目录读取相对或绝对路径。
 
     paths 可混选 JSONL、NDJSON、TXT、MD、DOC、DOCX、ZIP 和目录。
-    目录与 ZIP 递归读取普通文章，记录文件请直接选中。
+    目录与 ZIP 递归读取普通文章。文章优先读取 Markdown 顶层 date，
+    其次读取文件名开头的 YYYY-MM-DD。记录文件请直接选中，每行需要 text 或
+    content，日期 created_at 或 create_at 可省略。
     replace 替换全部。append 保留当前范围，追加记录或文章，跳过已导入的来源。
     批量导入按文件勾选。成功追加后 outside_scope_count 表示本次新增中落在范围外的篇数。
     waiting 时请用户在窗口确认。
@@ -119,9 +121,9 @@ class DocumentQuery(Arguments):
 
 
 class SearchDocuments(DocumentQuery):
-    """在当前分析范围搜索原文，返回 document_id、标题或日期及片段。
+    """在当前分析范围搜索原文，返回 document_id、标题、日期和片段。
 
-    query 按正文子串匹配，忽略大小写，导入后即可用。
+    标题、日期和时刻分别可为空。query 按正文子串匹配，忽略大小写，导入后即可用。
     term 按 list_terms 中的完整词语查询实际分词命中的文档，需要有效分析。
     两者选一，省略时浏览全部。offset 按篇计算，下一页传 next_offset。
     """

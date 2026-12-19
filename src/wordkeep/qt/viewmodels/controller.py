@@ -24,7 +24,12 @@ from wordkeep.qt.adapters import (
     reading_family,
 )
 from wordkeep.qt.viewmodels.agent import AgentConnection
-from wordkeep.qt.viewmodels.presentation import STALE, scope_state, task_state
+from wordkeep.qt.viewmodels.presentation import (
+    STALE,
+    scope_state,
+    single_document,
+    task_state,
+)
 from wordkeep.qt.viewmodels.reading import Reading
 from wordkeep.qt.viewmodels.settings import SettingsSession
 from wordkeep.qt.viewmodels.share import ShareCard
@@ -194,7 +199,6 @@ class Workbench(Reading):
         snapshot = self.api.snapshot()
         scope = scope_state(snapshot)
         records = snapshot.source == "records"
-        single = snapshot.total_count == 1 and not snapshot.dated_count
         count = snapshot.term_count
         return dict(
             **task_state(snapshot, self._notice, self._error),
@@ -203,7 +207,7 @@ class Workbench(Reading):
                 snapshot.source, "原文"
             ),
             unit="条" if records else "篇",
-            single=single,
+            single=single_document(self.api.workspace),
             analyzed=count is not None,
             numTerms=f"{count:,}" if count is not None else "—",
             hasTerms=bool(count),

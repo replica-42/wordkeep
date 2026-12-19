@@ -8,17 +8,24 @@ from wordkeep.application import WorkbenchAPI
 from wordkeep.application.sources import excerpt, term_documents
 from wordkeep.domain.sources import Document
 from wordkeep.engines.analysis import Term
+from wordkeep.qt.viewmodels.presentation import single_document
 from wordkeep.qt.viewmodels.tables import Page, highlight
 
 
 def caption(item: Document) -> tuple[str, str]:
     """以文件名或原始当地时间为标题，同时给出来源位置。"""
     stamp = item.timestamp
-    title = stamp.display.replace("T", " ") if stamp else ""
+    when = stamp.display.replace("T", " ") if stamp else ""
     if item.origin.line is not None:
         location = f"{item.origin.path.name} · 第 {item.origin.line:,} 行"
-        return title or item.label, location
-    return item.label, " · ".join(part for part in (title, item.location) if part)
+        return when or "无日期", location
+    # 元数据给出不同日期或额外时刻时，单独标明统计时间。
+    if when and not item.label.startswith(when):
+        location = f"文档日期 {when}"
+        if item.location:
+            location += f" · {item.location}"
+        return item.label, location
+    return item.label, item.location
 
 
 class Documents(QObject):
@@ -44,12 +51,6 @@ class Documents(QObject):
     def keyword(self) -> Term | None:
         """年度阅读和分享卡共用当前年度关键词。"""
         return self.term if self._annual else None
-
-    @property
-    def _single(self) -> bool:
-        """单篇普通文档直接显示全文，按时间筛选后仍保留列表与日期操作。"""
-        work = self.api.workspace
-        return len(work.documents) == 1 and not work.timeline
 
     @property
     def _page(self) -> Page[Document]:
@@ -80,7 +81,7 @@ class Documents(QObject):
             reading=bool(term or self.opened),
             word=term.text if term else "",
             annual=self._annual,
-            showText=bool(self.opened or self._single),
+            showText=bool(self.opened or single_document(self.api.workspace)),
             countText=f"{term.occurrences:,} 次 · {term.document_count:,} {self._unit}"
             if term
             else "",
@@ -147,7 +148,7 @@ class Documents(QObject):
     def document(self) -> dict[str, Any]:
         """普通阅读保留纯文本，命中阅读额外标出词语。"""
         item = self.opened
-        if item is None and self._single:
+        if item is None and single_document(self.api.workspace):
             item = self.api.workspace.documents[0]
         title, location = caption(item) if item else ("", "")
         word = self.term.text if self.term else ""

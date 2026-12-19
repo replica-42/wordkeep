@@ -460,3 +460,82 @@ def test_mixed_file_review_and_cancel(tmp_path):
             1,
         )
         ui.checkpoint("mixed-list")
+
+
+def test_optional_dates_across_window_and_mcp(tmp_path):
+    """两端从原文日期派生范围和时间精度，覆盖带日期的文章与无日期的记录。"""
+    diary = tmp_path / "笔记.ndjson"
+    diary.write_text(
+        '{"content":"待办"}\n{"content":"出门","create_at":"2024-02-29T23:42-06:00"}\n',
+        encoding="utf-8",
+    )
+    note = tmp_path / "2025-03-01 随笔.md"
+    note.write_text("---\ndate: 2024-02-29T00:15+08:00\n---\n# 夜读", encoding="utf-8")
+    trip = tmp_path / "2024-02-29 旅行.txt"
+    trip.write_text("抵达", encoding="utf-8")
+    with (
+        patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
+        launch(application(), tmp_path, "document-dates") as ui,
+    ):
+        ui.work.agent.setFolder("source", QUrl.fromLocalFile(str(tmp_path)))
+        ui.work.agent.setEnabled(True)
+        running(ui)
+        ui.file("importPosts", "postsFile", diary.name)
+        assert (
+            ui.item("dateCoverage").property("text") == "共 2 条 · 有日期 1 · 无日期 1"
+        )
+        assert ui.work.documents.page["rows"][1]["title"] == "无日期"
+
+        async def add_articles(session):
+            state = await call(session, "get_state")
+            assert state["source"] == "records" and state["undated_count"] == 1
+            return await call(
+                session,
+                "import_files",
+                paths=[note.name, trip.name],
+                mode="append",
+                expected_version=state["version"],
+            )
+
+        pending = remote(ui, add_articles)
+        assert pending["reason"] == "import_review"
+        ui.click("acceptImport")
+        ui.ready()
+        assert (
+            ui.item("dateCoverage").property("text") == "共 4 篇 · 有日期 3 · 无日期 1"
+        )
+        assert ui.work.state["years"] == ["2024"]
+        rows = ui.work.documents.page["rows"]
+        assert rows[1]["location"].startswith("文档日期 2024-02-29 00:15+08:00")
+        assert rows[2]["location"] == str(trip.resolve().parent)
+        ui.checkpoint("dates")
+        review = ui.work.api.workspace.timeline.review
+        assert review.active_days == 1 and len(review.records) == 3
+        assert sum(review.hours) == 2 and review.hours[0] == review.hours[23] == 1
+
+        async def verify_dates(session):
+            result = await call(session, "search_documents")
+            assert [
+                (d["title"], d["date"], d["time"], d["excerpt"])
+                for d in result["documents"]
+            ] == [
+                (None, "2024-02-29", "23:42:00", "出门"),
+                (note.name, "2024-02-29", "00:15:00", "夜读"),
+                (trip.name, "2024-02-29", None, "抵达"),
+                (None, None, None, "待办"),
+            ]
+            selected = await call(
+                session,
+                "set_scope",
+                kind="hour",
+                year=2024,
+                hour=0,
+                expected_version=result["version"],
+            )
+            assert selected["scope_count"] == 1
+
+        remote(ui, verify_dates)
+        (row,) = ui.work.documents.page["rows"]
+        assert row["title"] == note.name and "00:15+08:00" in row["location"]
+        ui.click("openArticle0")
+        assert ui.work.documents.document["plain"] == "夜读"

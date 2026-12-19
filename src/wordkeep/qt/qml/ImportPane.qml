@@ -142,13 +142,13 @@ ScrollView {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignRight
                 visible: panel.work.hasDates && panel.work.hasUndated
-                text: "共 " + panel.work.totalPosts + " 篇 · 有日期 " + panel.work.datedCount + " · 无日期 " + panel.work.undatedCount
+                text: "共 " + panel.work.totalPosts + " " + panel.work.unit + " · 有日期 " + panel.work.datedCount + " · 无日期 " + panel.work.undatedCount
                 wrapMode: Text.Wrap
                 color: Theme.muted
                 font.pixelSize: Theme.metaSize
             }
             Label {
-                visible: panel.work.singleRecordFile && !panel.work.hasUndated
+                visible: panel.work.singleRecordFile && !(panel.work.hasDates && panel.work.hasUndated)
                 text: "共 " + panel.work.totalPosts + " 条"
                 color: Theme.muted
                 font.pixelSize: Theme.metaSize

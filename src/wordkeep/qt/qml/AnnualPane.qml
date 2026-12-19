@@ -45,7 +45,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 12
                 visible: pane.work.hasUndated
-                text: "年度回顾只统计带日期的原文，已略过 " + pane.work.undatedCount + " 篇无日期原文。"
+                text: "年度回顾只统计带日期的原文，已略过 " + pane.work.undatedCount + " " + pane.work.unit + "无日期原文。"
                 color: Theme.muted
                 font.pixelSize: Theme.bodySize
                 wrapMode: Text.Wrap

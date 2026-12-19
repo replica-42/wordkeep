@@ -5,6 +5,7 @@ from typing import Any
 from wordkeep.application import Snapshot, Status
 from wordkeep.domain.analysis import StaleReason
 from wordkeep.domain.sources import Scope, Selection
+from wordkeep.domain.workspace import Workspace
 
 STALE = {
     StaleReason.WORD_LISTS: "词表已更新",
@@ -71,6 +72,11 @@ def selection_label(selection: Selection) -> tuple[str, str]:
         hour = period.hour
         return f"hour:{hour}", f"{day.year} 年 {hour:02d}:00–{hour + 1:02d}:00"
     return str(day), str(day)
+
+
+def single_document(work: Workspace) -> bool:
+    """只有一篇且没有日期时直接阅读全文，带日期的原文保留筛选列表。"""
+    return len(work.documents) == 1 and not work.timeline
 
 
 def scope_state(snapshot: Snapshot) -> dict[str, Any]:
