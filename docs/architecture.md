@@ -18,10 +18,12 @@
 | 功能 | 领域层 | 应用层 |
 | --- | --- | --- |
 | 工作台 | `workspace` 统一更新来源、时段、分析和成图版本 | `workbench` 组装命令、派生快照、检查操作条件、协调退出 |
-| 文章和记录 | `sources` 按来源和正文跳过重复文章、筛选时段、计算年度统计 | `sources` 调用文件解析，组织导入清单、文件追加、移除与替换确认 |
+| 原文 | `sources` 用 `Document` 保存正文、来源和可选时间，按文件来源和正文判重、筛选时段、计算年度统计 | `sources` 调用文件解析，组织导入清单、文件追加、移除与替换确认 |
 | 分析 | `analysis` 定义请求、缓存匹配和分析条件的变更规则 | `analysis` 切换时段、调度推理，核对输入后提交结果 |
 | 词云 | `cloud` 推导画布与排版参数 | `cloud` 恢复排版、预览蒙版、生成、换色和导出图片 |
 | 设置与词表 | `wordlists` 维护归属与词表快照，`analysis` 固定本次分析条件 | `settings` 读写偏好、处理词表保存冲突、同步分析条件 |
+
+[原文模型](../src/wordkeep/domain/sources/document.py)由普通文件和逐行记录共用。`DocumentOrigin` 保留文件路径与 ZIP 成员名或记录行号，`DocumentTime` 保留当地日期和可选时刻。`Post` 继续作为分词输入。当前工作区分别接收记录文件和普通文章，后续按[原文模型统一计划](document-refactor.md)迁移。
 
 `application.tasks` 管理任务号、进度、取消和结果投递。以导入为例，`sources` 保存待确认的清单，`tasks` 保留原任务号。用户确认后，`sources` 核对来源版本并将选中的内容提交给 `Workspace`。
 
@@ -45,15 +47,15 @@
 
 ```python
 from wordkeep.application import Preferences, WorkbenchAPI
-from wordkeep.domain.sources import Article, Record
+from wordkeep.domain.sources import Document, DocumentOrigin, DocumentTime
 from wordkeep.engines.analysis import AnalysisRunner
 from wordkeep.infrastructure.imports import read_image
 ```
 
-同一子包内，[timeline.py](../src/wordkeep/domain/sources/timeline.py) 直接从实现模块导入记录类型。
+同一子包内，[timeline.py](../src/wordkeep/domain/sources/timeline.py) 直接从实现模块导入原文类型。
 
 ```python
-from wordkeep.domain.sources.records import Record
+from wordkeep.domain.sources.document import Document
 ```
 
 ## 桌面窗口
