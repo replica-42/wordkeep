@@ -88,9 +88,9 @@ with TemporaryDirectory() as directory:
 
 ## Agent 插件与技能
 
-[插件包](../src/wordkeep/agent/plugins/)内的 [SKILL.md](../src/wordkeep/agent/plugins/skills/wordkeep/SKILL.md) 由两套插件和独立技能共用。修改工作流时更新这份文件，参数定义由 MCP 工具提供。客户端的清单和传输格式放在 [templates](../src/wordkeep/agent/plugins/templates/) 中。[Agent Plugins 规范](https://agent-plugins.org/specification)要求 HTTP 请求头使用固定值，访问令牌由客户端单独配置。
+[插件包](../src/wordkeep/agent/plugins/)内的 [SKILL.md](../src/wordkeep/agent/plugins/skills/wordkeep/SKILL.md) 由两套插件和独立技能共用。修改工作流时更新这份文件，参数定义由 MCP 工具提供。客户端的清单和传输格式放在 [templates](../src/wordkeep/agent/plugins/templates/) 中。两套模板均使用默认本机地址。
 
-Python 包和 PyInstaller 应用均从同一目录读取资源。`Package(kind).build(version)` 在导出时写入应用版本，按目标格式组装 ZIP。可用以下命令从仓库生成三个安装包。
+Python 包和 PyInstaller 应用均从同一目录读取资源。`Package(kind).build(version)` 按目标格式写入应用版本，保留模板的默认地址。窗口导出插件时传入 `url`，与复制的配置和安装指令共用当前端口。可用以下命令从仓库生成三个安装包。
 
 ```sh
 uv run --no-sync python - <<'PY'
@@ -130,6 +130,6 @@ uv run --no-sync python -m tools.bundle dist
 | macOS | `dist/wordkeep-app.app` | `dist/installer/wordkeep-qt-<版本>-mac-arm64.dmg` |
 | Windows | `dist/wordkeep-app/wordkeep-app.exe` | `dist/installer/wordkeep-qt-<版本>-win-x64.exe` |
 
-[构建脚本](../tools/bundle/)调用 [PyInstaller 配置](../tools/bundle/wordkeep.spec)，从与开发环境相同的入口收集运行库、QML、图标、整理指令和版本文件。推理图、分词器、字符映射和标签按[模型清单接口](../src/wordkeep/infrastructure/models/__init__.py)打包。许可目录里的 `packages.json` 列出实际随包依赖及对应的许可文本。
+[构建脚本](../tools/bundle/)调用 [PyInstaller 配置](../tools/bundle/wordkeep.spec)，从与开发环境相同的入口收集运行库、QML、图标、技能、插件模板和版本文件。推理图、分词器、字符映射和标签按[模型清单接口](../src/wordkeep/infrastructure/models/__init__.py)打包。许可目录里的 `packages.json` 列出实际随包依赖及对应的许可文本。
 
-[构建工作流](../.github/workflows/build.yml)在 Windows 上调用 [NSIS](../tools/bundle/installer.nsi)，沿用原安装目录、注册表标识和卸载入口。在 macOS 上，未指定证书时使用本地临时签名。发行环境使用 Developer ID 签名并在公证通过后装订票据。手动补发已有版本的 DMG 前，工作流会对照标签检查源码、资源、打包脚本、锁文件、项目许可和整理指令。
+[构建工作流](../.github/workflows/build.yml)在 Windows 上调用 [NSIS](../tools/bundle/installer.nsi)，沿用原安装目录、注册表标识和卸载入口。在 macOS 上，未指定证书时使用本地临时签名。发行环境使用 Developer ID 签名并在公证通过后装订票据。手动补发已有版本的 DMG 前，工作流会对照标签检查源码、资源、打包脚本、锁文件和项目许可。

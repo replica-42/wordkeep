@@ -6,7 +6,7 @@
 
 [连接本机 Agent](docs/usage/MCP.md)，让支持 MCP 的客户端在当前窗口检索和阅读原文、追加内容、查看来源文件、按篇或按文件移除原文、调整最少出现次数、分析文本、编辑词表和应用蒙版、生成并导出词云。
 
-在 **设置 → Agent 连接 → 导出安装包** 中选择客户端，导出带有拾言技能的插件或独立技能包。仓库中的 [SKILL.md](src/wordkeep/agent/plugins/skills/wordkeep/SKILL.md) 和[插件模板](src/wordkeep/agent/plugins/templates/)随应用分发。
+首页可 **导出安装包**，也可 **复制安装指令** 发给本机助手。MCP 默认随拾言窗口启动，本机客户端可直接连接 `http://127.0.0.1:17942/mcp`。在 **设置 → Agent 连接** 中可更换端口或关闭服务。仓库中的 [SKILL.md](src/wordkeep/agent/plugins/skills/wordkeep/SKILL.md) 和[插件模板](src/wordkeep/agent/plugins/templates/)随应用分发。
 
 [用 AI 整理词云素材](docs/usage/LLM_USAGE.md)。复制指令给 AI 助手，它会根据原文是否带日期，选择 JSONL 或普通文章格式。
 

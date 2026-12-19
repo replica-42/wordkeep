@@ -18,7 +18,7 @@
 
 ## 传输选型与生命周期
 
-首版采用**本机 Streamable HTTP**。服务在拾言进程内运行，用户启用后随工作台窗口启动和关闭。Agent 连接时直接使用当前工作台，断开后用户可以继续操作。
+首版采用**本机 Streamable HTTP**。服务在拾言进程内运行，默认随工作台窗口启动和关闭。Agent 连接时直接使用当前工作台，断开后用户可以继续操作。
 
 ```text
 Agent 宿主 ── HTTP /mcp ── wordkeep.agent ── Qt 线程投递 ──┐
@@ -28,8 +28,9 @@ Agent 宿主 ── HTTP /mcp ── wordkeep.agent ── Qt 线程投递 ─�
 
 ### 连接与文件访问
 
-- 在「设置 → Agent 连接」启用，默认关闭。服务采用 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)，只监听 `http://127.0.0.1:17942/mcp`，校验 `Host` 和 `Origin`，每次请求验证 Bearer 令牌。应用内可以复制配置、重置令牌和停止服务。
-- 地址使用稳定端口。当前[启动代码](../src/wordkeep/qt/bootstrap.py)只在 macOS 申请单实例锁。Windows 多开时由已绑定端口的窗口提供服务，其他窗口显示端口占用和处理方式，保留各自的工作台。
+- 服务默认启用，采用 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)，只监听 `127.0.0.1`，默认端口为 `17942`。本机客户端直连 `/mcp`。服务校验 `Host`，请求带有 `Origin` 时校验来源与监听地址一致。
+- 「设置 → Agent 连接」即时保存开关和端口。首次启动使用默认值，旧版 `agent.json` 自动保留开关并更新为 `enabled` 和 `port` 两项。切换端口只重启本窗口的服务，复制配置、安装指令和导出插件共用已保存的地址。
+- 后台线程绑定端口。端口已占用时，工作台照常打开，状态栏提供「更换端口」入口。Windows 多开时各窗口拥有独立工作台，已监听的窗口继续使用原端口。
 - 随[工作台窗口](../src/wordkeep/qt/shell/desktop.py)启停。最小化时继续服务。退出确认期间限制写操作，取消退出时恢复。确认关闭后停止接收请求，解除绑定，再释放工作台。macOS 从 Dock 重开会创建新工作台，必须重新读取状态。旧请求不能作用于新窗口。
 - Agent 使用本机绝对路径指定原文、蒙版和导出位置，应用按当前用户的文件权限执行。导出只创建新文件，同名时返回冲突。Agent 替换已有素材前先由用户在 Qt 确认，追加时按普通文件来源和正文去重，记录按实际路径与行号跳过已有行。
 
@@ -37,7 +38,7 @@ Agent 宿主 ── HTTP /mcp ── wordkeep.agent ── Qt 线程投递 ─�
 
 | 位置 | 职责 |
 | --- | --- |
-| [wordkeep.agent](../src/wordkeep/agent/__init__.py) | 定义工具、协议转换、HTTP 服务和鉴权。按工具清单调用工作台公开能力。协议处理与 Qt 事件循环分开执行。 |
+| [wordkeep.agent](../src/wordkeep/agent/__init__.py) | 定义工具、协议转换、HTTP 服务和请求来源校验。按工具清单调用工作台公开能力。协议处理与 Qt 事件循环分开执行。 |
 | [qt.viewmodels](../src/wordkeep/qt/viewmodels/agent.py)、`qt.adapters` | 随窗口启停服务，绑定现有 [WorkbenchAPI](../src/wordkeep/application/workbench/api.py) 和 [Dispatcher.post](../src/wordkeep/qt/adapters/dispatch.py)。查询、版本校验和提交均在工作台所属线程完成。 |
 | `application` | 给 Qt 和 Agent 提供同一套操作条件、查询和业务命令。通过[任务快照和命令结果](../src/wordkeep/application/tasks/operations.py)读取进度和执行结果，由 `api.changed` 驱动界面刷新。 |
 
@@ -136,11 +137,11 @@ Qt 和 Python 共用同一份 [WorkbenchAPI](../src/wordkeep/application/workben
 
 ## 接入测试
 
-[客户端测试](../tests/agent/test_mcp.py)通过本机 HTTP 调用全部 19 个工具，覆盖连接令牌、绝对路径、文件清单和整份移除、进度、断线、取消、原文查询与移除、分析设置、空结果、错误详情、词表、两类蒙版及导出。[Qt 端到端测试](../tests/e2e/test_agent.py)从设置页启用连接，使用真实模型生成词云，手动换色后校验导出内容，重开窗口核对版本变更。混合导入用例覆盖两端交替追加、筛选、按标识查看命中、移除和取消确认。
+[客户端测试](../tests/agent/test_mcp.py)通过本机 HTTP 调用全部 19 个工具，覆盖本机直连、目标与来源校验、绝对路径、文件清单和整份移除、进度、断线、取消、原文查询与移除、分析设置、空结果、错误详情、词表、两类蒙版及导出。[Qt 端到端测试](../tests/e2e/test_agent.py)验证端口占用时继续导入、换端口后直连、重开窗口和手动关闭后的连接状态，使用真实模型生成词云，手动换色后校验导出内容，重开窗口核对版本变更。混合导入用例覆盖两端交替追加、筛选、按标识查看命中、移除和取消确认。
 
-## 后续计划
+## 技能与插件
 
-**提供 Skill 和 Plugin。** 从[AI 整理指令](usage/LLM_USAGE.md)共用日期判断和文件校验规则。Skill 介绍词表、蒙版及典型操作顺序，Plugin 为支持的宿主打包 Skill 与 MCP 配置。保留应用内复制指令入口。
+首页和「设置 → Agent 连接」共用安装包导出和指令复制操作。[技能](../src/wordkeep/agent/plugins/skills/wordkeep/SKILL.md)介绍素材整理、词表、蒙版及典型操作顺序。[插件](../src/wordkeep/agent/plugins/)按宿主格式打包技能与当前 MCP 地址。
 
 年度回顾和分享卡保留在桌面端。
 
