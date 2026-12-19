@@ -79,6 +79,11 @@ class WordListEditor:
             self._text = value
 
     @property
+    def duplicate_count(self) -> int:
+        """当前编辑基准中，保存时可一并清理的跨表重复词数。"""
+        return len(self._base.duplicates)
+
+    @property
     def dirty(self) -> bool:
         """判断编辑内容是否偏离打开时的有效词表。"""
         return self._text != self._base.cleaned.text(self.kind)

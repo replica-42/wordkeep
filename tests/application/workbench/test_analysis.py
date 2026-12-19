@@ -253,6 +253,7 @@ def test_stale_version_blocks_commands_before_side_effects(
         api.set_year(None, expected=old),
         api.set_dates(date(2026, 2, 1), date(2026, 3, 31), expected=old),
         api.set_review_year(2026, expected=old),
+        api.set_analysis_settings(3, expected=old),
         api.analyze(expected=old),
         api.analyze_year(expected=old),
         api.set_word_membership("walk", Membership.STOPWORDS, expected=old),
@@ -269,6 +270,33 @@ def test_stale_version_blocks_commands_before_side_effects(
     assert api.preferences.word_lists.read() == api.workspace.inputs.lists
     changes.assert_not_called()
     disconnect()
+
+
+def test_analysis_settings_share_invalidation_and_version(analyzed, control):
+    """只有有效的新设置会写盘并让已有词频和成图失效。"""
+    api = analyzed
+    control.finish(api.generate_cloud())
+    before = api.snapshot()
+    assert before.analysis_settings.min_occurrences == 2
+    for invalid in (0, True, 1.5, 2**53):
+        assert api.set_analysis_settings(invalid).reason == Reason.INVALID_ARGUMENT
+    control.finish(api.set_analysis_settings(2))
+    assert api.snapshot() == before
+    api.set_interaction(Interaction(in_settings=True, confirming_settings=True))
+    assert api.set_analysis_settings(3).reason == Reason.CONFIRM_SETTINGS
+    control.finish(api.set_analysis_settings(3, from_settings=True))
+    api.set_interaction(Interaction())
+    after = api.snapshot()
+    assert (
+        after.version != before.version and after.stale_reason == StaleReason.SETTINGS
+    )
+    assert not after.has_output and api.terms() == ()
+    assert after.analysis_settings.min_occurrences == 3
+    assert api.preferences.inputs().config.min_occurrences == 3
+    assert (
+        before.analysis_settings.min_word_length
+        == after.analysis_settings.min_word_length
+    )
 
 
 def test_date_draft_and_committed_period(loaded, control, tmp_path):

@@ -1,7 +1,8 @@
 """设置页的草稿、离开确认与本地文档入口。"""
 
 import logging
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
@@ -20,8 +21,34 @@ LOG_LEVELS = (
 )
 
 
+@dataclass(slots=True)
+class OptionDraft:
+    """一次只编辑一个设置值，保存后用当前值更新比较基准。"""
+
+    key: str
+    saved: int | str
+    value: int | str
+
+    @property
+    def dirty(self) -> bool:
+        """当前值是否已修改。"""
+        return self.saved != self.value
+
+
+@dataclass(frozen=True, slots=True)
+class Confirmation:
+    """等待用户选择的唯一事项，保留保存成功后要前往的页面或关闭请求。"""
+
+    kind: Literal["leave", "review", "reload"]
+    destination: int | None = None
+
+
+BACK = -1
+QUIT = -2
+
+
 class SettingsSession(QObject):
-    """设置分区、整表编辑和退出确认的界面会话。"""
+    """分区只持有一份草稿，切页、返回和退出共用同一条确认流程。"""
 
     changed = Signal()
     layoutReset = Signal()
@@ -36,34 +63,41 @@ class SettingsSession(QObject):
         self.api = api
         self.preferences = api.preferences
         self.section = 0
-        self.pending: int | None = None
-        self.saved: dict[str, Any] = {}
-        self.draft: dict[str, Any] = {}
-        self.editor: WordListEditor | None = None
-        self.prompt: dict[str, Any] = {}
-        self.notice = self.error = self.cleanup = ""
+        self._draft: OptionDraft | WordListEditor | None = None
+        self._confirmation: Confirmation | None = None
+        self.notice = self.error = ""
 
     @property
     def dirty(self) -> bool:
-        """词表只由整表编辑器持有草稿，其他设置与打开时的值比较。"""
-        return self.editor.dirty if self.editor else self.draft != self.saved
+        """设置和整表编辑器各自比较草稿与打开时的值。"""
+        return self._draft is not None and self._draft.dirty
 
     @property
     def confirming(self) -> bool:
-        """是否正在确认离开、移动词语或重新载入词表。"""
-        return self.pending is not None or bool(self.prompt)
+        """是否正在等待用户决定保存、移词或重新加载。"""
+        return self._confirmation is not None
 
     @Property(dict, notify=changed)
     def state(self) -> dict[str, Any]:
-        """返回设置控件值、待保存状态与确认提示。"""
-        text = self.editor.text if self.editor else ""
+        """按当前草稿生成控件值和提示，所有确认文案均按需生成。"""
+        draft = self._draft
+        values: dict[str, Any] = {}
+        cleanup = ""
+        if isinstance(draft, WordListEditor):
+            values["text"] = draft.text
+            if draft.duplicate_count:
+                cleanup = (
+                    f"两份词表中有 {draft.duplicate_count} 个重复词，保存时可清理。"
+                )
+        elif isinstance(draft, OptionDraft):
+            values[draft.key] = draft.value
+        text = values.get("text", "")
         return dict(
             section=self.section,
-            prompt=self.prompt or self._navigation_prompt(),
-            cleanup=self.cleanup,
+            prompt=self._prompt(),
+            cleanup=cleanup,
             sections=list(SECTIONS),
-            draft=dict(text=text) if self.editor else dict(self.draft),
-            pending=self.pending is not None,
+            draft=values,
             dirty=self.dirty,
             count=len({line.strip() for line in text.splitlines() if line.strip()}),
             profile=str(self.preferences.profile),
@@ -73,167 +107,168 @@ class SettingsSession(QObject):
         )
 
     def open(self, section: int) -> None:
-        """读取指定设置分区并建立编辑基准。"""
-        self._load(section)
-
-    def _load(self, section: int) -> None:
-        """切换设置分区时清空旧草稿状态，载入目标分区的已保存值。"""
-        self.keepEditing()
+        """打开分区，只加载本次要编辑的值。"""
         self.section = section
-        self.notice = self.error = self.cleanup = ""
-        self.editor = None
-        self.prompt = {}
-        self.saved = {}
+        self.notice = self.error = ""
+        self._confirmation = None
+        self._draft = None
         try:
             if section == 0:
-                inputs = self.preferences.inputs()
-                self.saved = dict(minimum=inputs.config.min_occurrences)
+                minimum = self.preferences.inputs().config.min_occurrences
+                self._draft = OptionDraft("minimum", minimum, minimum)
             elif section == 3:
-                self.saved = dict(level=self.preferences.log_level())
+                level = self.preferences.log_level()
+                self._draft = OptionDraft("level", level, level)
             elif section in (1, 2):
                 kind = Membership.DICTIONARY if section == 1 else Membership.STOPWORDS
-                self.editor = self.api.edit_word_list(kind)
-                current = self.api.workspace.inputs
-                if current and current.lists.duplicates:
-                    self.cleanup = (
-                        f"两份词表中有 {len(current.lists.duplicates)} 个重复词，"
-                        "保存时可清理。"
-                    )
+                self._draft = self.api.edit_word_list(kind)
         except (OSError, ValueError) as error:
             self.error = str(error)
-        self.draft = dict(self.saved)
         self.changed.emit()
 
     @Slot(str, "QVariant")
     def edit(self, key: str, value: str | int | float) -> None:
-        """记录单项输入，保存操作由用户单独发起。"""
-        if self.prompt:
+        """确认期间保持原草稿，避免确认内容与实际提交内容不同。"""
+        draft = self._draft
+        if self.confirming:
             return
-        if key == "minimum":
-            value = int(value)
-        if key == "text" and self.editor:
-            self.editor.text = str(value)
-        elif key in self.draft and self.draft[key] != value:
-            self.draft[key] = value
+        if isinstance(draft, WordListEditor) and key == "text":
+            draft.text = str(value)
+        elif isinstance(draft, OptionDraft) and key == draft.key:
+            draft.value = int(value) if key == "minimum" else str(value)
         else:
             return
         self.notice = self.error = ""
         self.changed.emit()
 
-    def _navigation_prompt(self) -> dict[str, Any]:
-        """有待执行的跳转时，生成保存或放弃当前改动的确认内容。"""
-        if self.pending is None:
+    def _prompt(self) -> dict[str, Any]:
+        """根据当前确认事项和编辑器中的词表变更生成对话框。"""
+        pending = self._confirmation
+        if pending is None:
             return {}
-        return dict(
-            title=f"「{SECTIONS[self.section]}」有未保存的修改",
-            message="是否保存当前修改后继续？",
-            other="放弃改动",
-            action="discard",
-        )
-
-    @Slot(int)
-    def navigate(self, section: int) -> None:
-        """切换分区，负一返回工作台，负二请求关闭窗口。"""
-        if section == self.section or self.prompt or self.pending is not None:
-            return
-        if self.dirty:
-            self.pending = section
-            self.changed.emit()
-        else:
-            self._follow(section)
-
-    def _follow(self, section: int) -> None:
-        """继续此前请求的分区切换、关闭设置页或退出应用。"""
-        self.pending = None
-        self.editor = None
-        self.draft = dict(self.saved)
-        self.changed.emit()
-        if section in (-1, -2):
-            (self.closed if section == -1 else self.quitRequested).emit()
-        else:
-            self._load(section)
-
-    @Slot()
-    def keepEditing(self) -> None:
-        """取消离开或关闭请求并保留当前输入。"""
-        cancelled_close = self.pending == -2
-        if self.pending is None:
-            return
-        self.pending = None
-        if cancelled_close:
-            self.closeCancelled.emit()
-        self.changed.emit()
-
-    @Slot()
-    def save(self) -> None:
-        """写入当前分区，需要确认时先展示改动。"""
-        if not self.prompt and (self.dirty or self.cleanup):
-            self._save()
-
-    @Slot(str)
-    def resolvePrompt(self, action: str) -> None:
-        """根据用户选择保存、放弃、重新加载或继续编辑。"""
-        prompt, self.prompt = self.prompt, {}
-        if action == "save":
-            if prompt.get("action") == "reload":
-                self._load(self.section)
-            else:
-                self._save(confirm=bool(self.editor and self.editor.review))
-        elif action == "discard" and self.pending is not None:
-            self._follow(self.pending)
-        else:
-            if self.editor:
-                self.editor.cancel()
-            self.keepEditing()
-            self.changed.emit()
-
-    def _save(self, *, confirm: bool = False) -> None:
-        """提交当前分区的改动，遇到词表冲突或跨表移动时保留草稿等待处理。"""
-        self.notice = self.error = ""
-        try:
-            if self.editor:
-                if self.editor.save(confirm=confirm) is None:
-                    review = self.editor.review
-                    assert review
-                    messages = []
-                    if review.moves:
-                        messages.append(
-                            f"将从另一份词表移入 {len(review.moves)} 个词，"
-                            f"包括「{sorted(review.moves)[0]}」。"
-                        )
-                    if review.duplicates:
-                        messages.append(f"将清理 {len(review.duplicates)} 个重复词。")
-                    self.prompt = dict(
-                        title="确认词表改动",
-                        message="".join(messages),
-                        accept="确认保存",
-                    )
-                    self.changed.emit()
-                    return
-                self.cleanup = ""
-            elif self.section == 0:
-                self.preferences.set_analysis(self.draft["minimum"])
-                self.api.refresh_inputs()
-            elif self.section == 3:
-                level = self.draft["level"]
-                self.preferences.set_log_level(level)
-                logging.getLogger().setLevel(level)
-            self.saved = dict(self.draft)
-            self.notice = "词表已保存。" if self.editor else "设置已保存。"
-        except WordListChanged:
-            self.prompt = dict(
+        if pending.kind == "leave":
+            return dict(
+                title=f"「{SECTIONS[self.section]}」有未保存的修改",
+                message="是否保存当前修改后继续？",
+                other="放弃改动",
+                action="discard",
+            )
+        if pending.kind == "reload":
+            return dict(
                 title="词表已在其他地方修改",
                 message="重新加载会放弃本次编辑，读取磁盘上的最新词表。",
                 accept="重新加载",
                 cancel="继续编辑",
                 action="reload",
             )
+        assert isinstance(self._draft, WordListEditor) and self._draft.review
+        review = self._draft.review
+        messages = []
+        if review.moves:
+            messages.append(
+                f"将从另一份词表移入 {len(review.moves)} 个词，"
+                f"包括「{min(review.moves)}」。"
+            )
+        if review.duplicates:
+            messages.append(f"将清理 {len(review.duplicates)} 个重复词。")
+        return dict(title="确认词表改动", message="".join(messages), accept="确认保存")
+
+    @Slot(int)
+    def navigate(self, section: int) -> None:
+        """切换分区、返回工作台或关闭窗口，待保存时记住目标。"""
+        if section == self.section or self.confirming:
+            return
+        if self.dirty:
+            self._confirmation = Confirmation("leave", section)
+            self.changed.emit()
+        else:
+            self._finish(section)
+
+    def _finish(self, destination: int | None) -> None:
+        """一次完成当前操作。只有成功保存或放弃后才继续离开。"""
+        self._confirmation = None
+        if destination is None:
+            self.changed.emit()
+        elif destination in (BACK, QUIT):
+            self._draft = None
+            self.changed.emit()
+            (self.closed if destination == BACK else self.quitRequested).emit()
+        else:
+            self.open(destination)
+
+    def _stay(self, destination: int | None) -> None:
+        """撤销本次跳转和退出，保留可继续编辑的草稿。"""
+        self._confirmation = None
+        if isinstance(self._draft, WordListEditor):
+            self._draft.cancel()
+        if destination == QUIT:
+            self.closeCancelled.emit()
+        self.changed.emit()
+
+    @Slot()
+    def save(self) -> None:
+        """写入当前分区，允许直接保存历史重复词的清理结果。"""
+        cleanup = (
+            isinstance(self._draft, WordListEditor) and self._draft.duplicate_count
+        )
+        if not self.confirming and (self.dirty or cleanup):
+            self._save(None)
+
+    @Slot(str)
+    def resolvePrompt(self, action: str) -> None:
+        """只处理当前确认允许的操作，词表二次确认沿用同一个跳转目标。"""
+        pending = self._confirmation
+        if not pending:
+            return
+        if action == "cancel":
+            self._stay(pending.destination)
+        elif action == "discard" and pending.kind == "leave":
+            self._finish(pending.destination)
+        elif action == "save":
+            if pending.kind == "reload":
+                self._stay(pending.destination)
+                self.open(self.section)
+            else:
+                self._save(pending.destination, confirm=pending.kind == "review")
+
+    def _save(self, destination: int | None, *, confirm: bool = False) -> None:
+        """提交一次修改，失败时保留输入，待确认时保留原目标。"""
+        self.notice = self.error = ""
+        draft = self._draft
+        self._confirmation = None
+        try:
+            if isinstance(draft, WordListEditor):
+                if draft.save(confirm=confirm) is None:
+                    self._confirmation = Confirmation("review", destination)
+                    self.changed.emit()
+                    return
+                self.notice = "词表已保存。"
+            elif isinstance(draft, OptionDraft):
+                if draft.key == "minimum":
+                    op = self.api.set_analysis_settings(
+                        int(draft.value), from_settings=True
+                    )
+                    if op.status != Status.SUCCEEDED:
+                        self.error = (
+                            op.error or "无法保存分析设置，请检查最少出现次数。"
+                        )
+                        self._stay(destination)
+                        return
+                else:
+                    level = str(draft.value)
+                    self.preferences.set_log_level(level)
+                    logging.getLogger().setLevel(level)
+                draft.saved = draft.value
+                self.notice = "设置已保存。"
+        except WordListChanged:
+            self._confirmation = Confirmation("reload", destination)
+            self.changed.emit()
+            return
         except (OSError, ValueError) as error:
             self.error = str(error)
-            self.keepEditing()
-        self.changed.emit()
-        if not self.prompt and not self.error and self.pending is not None:
-            self._follow(self.pending)
+            self._stay(destination)
+            return
+        self._finish(destination)
 
     @Slot()
     def resetLayout(self) -> None:

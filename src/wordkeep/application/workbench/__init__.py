@@ -8,6 +8,8 @@ WordListSummary、排版 Layout 和成图信息 Output。传入 expected=快照.
 可核对工作台、内容和回顾选择。任务号在工作台重开后失效。
 documents() 返回当前范围的只读原文查询，search 按关键词或命中关系分页，
 read 通过搜索结果的 document_id 分段读取。每次请求重新获取当前范围。
+remove_article 按原文标识移除普通文章。set_analysis_settings 保存最少出现次数，
+AnalysisSettings 给出当前次数和词长下限。empty_hint 给出分析无词时的提示。
 terms() 返回含归属的 TermCount，sort_by 和 ascending 只用于当前查询。
 preview_word_membership 返回 WordChange 元组，update_word_list 保存全局归属。
 set_word_membership 供词频行操作使用，analyze 按最新词表分析当前范围。
@@ -63,6 +65,7 @@ from wordkeep.application.workbench.api import WorkbenchAPI
 from wordkeep.application.workbench.bootstrap import open_workspace
 from wordkeep.application.workbench.queries import (
     Action,
+    AnalysisSettings,
     DateDraft,
     Interaction,
     Layout,
@@ -76,6 +79,7 @@ from wordkeep.application.workbench.queries import (
 
 __all__ = [
     "Action",
+    "AnalysisSettings",
     "DateDraft",
     "Interaction",
     "Layout",

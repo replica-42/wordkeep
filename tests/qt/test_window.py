@@ -42,7 +42,12 @@ def test_settings_conflict_and_quit(ui):
     session.edit("text", "书店")
     assert not ui.window.close()
     assert api.confirmation == Reason.CONFIRM_SETTINGS
+    ui.click("wordPromptSave")
+    assert "移入" in session.state["prompt"]["message"]
+    session.edit("text", "确认期间忽略")
     ui.click("wordPromptCancel")
+    assert session.state["draft"]["text"] == "书店"
+    assert lists.read().membership("书店") == Membership.STOPWORDS
     assert ui.window.isVisible()
     assert session.dirty
     ui.click("backFromSettings")
@@ -54,6 +59,25 @@ def test_settings_conflict_and_quit(ui):
     assert lists.read().membership("书店") == Membership.DICTIONARY
     assert not api.snapshot().in_settings
     assert api.confirmation is None
+
+
+def test_settings_save_error_keeps_draft(ui):
+    """离开时写入失败，保留修改并允许重新提交。"""
+    ui.click("openSettings")
+    ui.work.settings.edit("minimum", 3)
+    ui.click("backFromSettings")
+    with patch.object(
+        ui.work.api.preferences, "set_analysis", side_effect=OSError("写入失败")
+    ):
+        ui.click("wordPromptSave")
+    state = ui.work.settings.state
+    assert state["dirty"] and not state["prompt"]
+    assert state["error"] == "写入失败" and state["draft"]["minimum"] == 3
+    assert ui.work.api.snapshot().in_settings and ui.work.api.confirmation is None
+    ui.work.dismissError()
+    ui.click("saveSettings")
+    assert not ui.work.settings.dirty
+    assert ui.work.api.snapshot().analysis_settings.min_occurrences == 3
 
 
 def test_task_completion_and_reopen(ui):

@@ -10,6 +10,9 @@ from wordkeep.engines.analysis import AnalysisConfig, Post
 # 带日期的记录按范围识别，普通文章按集合版本识别。
 type AnalysisScope = AnalysisRange | int
 
+# Qt 的数字输入和 JSON 客户端都能精确表示的最大整数。
+MAX_MIN_OCCURRENCES = 2**53 - 1
+
 
 class StaleReason(StrEnum):
     """提示用户当前需要重新分析的原因。"""
@@ -29,7 +32,7 @@ class AnalysisInputs:
 
     def __post_init__(self) -> None:
         """在使用缓存或调度推理前校验筛选条件和词表。"""
-        if self.config.min_occurrences > 2**53 - 1:
+        if self.config.min_occurrences > MAX_MIN_OCCURRENCES:
             raise ValueError("最少出现次数超出可保存的范围")
         _ = self.lists.words
 

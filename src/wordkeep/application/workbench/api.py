@@ -27,6 +27,7 @@ from wordkeep.application.workbench.queries import (
     Version,
     WordChange,
 )
+from wordkeep.domain.analysis import MAX_MIN_OCCURRENCES
 from wordkeep.domain.cloud import Mask, TextMaskSettings
 from wordkeep.domain.wordlists import Membership, WordListSnapshot
 from wordkeep.domain.workspace import Revision, Workspace
@@ -379,6 +380,37 @@ class WorkbenchAPI:
             self.workspace, self.preferences, kind, changed=self.changed.emit
         )
 
+    def set_analysis_settings(
+        self,
+        min_occurrences: int,
+        *,
+        expected: Expected = None,
+        from_settings: bool = False,
+    ) -> Operation:
+        """保存全局最少出现次数，复用分析条件同步和失效规则。设置页可提交自身草稿。"""
+        state = self.snapshot()
+        if reason := state.unavailable(
+            Action.ANALYSIS_SETTINGS, expected=expected, from_settings=from_settings
+        ):
+            return Operation.blocked(reason)
+        if (
+            type(min_occurrences) is not int
+            or not 1 <= min_occurrences <= MAX_MIN_OCCURRENCES
+        ):
+            return Operation.blocked(Reason.INVALID_ARGUMENT)
+        # 设置页的草稿基于打开时的磁盘值，保存时以用户提交的草稿为准。
+        if (
+            not from_settings
+            and state.analysis_settings
+            and state.analysis_settings.min_occurrences == min_occurrences
+        ):
+            return Operation()
+        try:
+            self.preferences.set_analysis(min_occurrences)
+        except (ValueError, OSError) as exc:
+            return self._work.jobs.fail(exc)
+        return self.refresh_inputs()
+
     def refresh_inputs(self) -> Operation:
         """设置或整表保存后重新读取输入，清除失效的分析和成图。"""
         if self._work.jobs.closing:
@@ -387,6 +419,7 @@ class WorkbenchAPI:
             sync_inputs(self.workspace, self.preferences)
         except (ValueError, OSError) as exc:
             return self._work.jobs.fail(exc)
+        self._work.jobs.error = ""
         self.changed.emit()
         return Operation()
 

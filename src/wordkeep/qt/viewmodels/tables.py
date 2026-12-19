@@ -46,21 +46,6 @@ def example_html(term: Term, posts: Documents) -> str:
 
 
 PAGE_SIZE = 50
-SHORT_TEXT_LIMIT = 400
-
-
-def empty_terms_hint(posts: Documents, minimum: int) -> str:
-    """按输入长度和实际最少出现次数解释空结果。"""
-    lines = []
-    if sum(len(entry.post.text) for entry in posts) < SHORT_TEXT_LIMIT:
-        lines.append("输入的文字可能太短了。")
-    lines.append(
-        f"一个词至少出现 {minimum} 次，才能放进词云。"
-        if minimum > 1
-        else "只出现 1 次的词也可以放进词云。"
-    )
-    lines.append("你可以在设置里调整「最少出现次数」。")
-    return "\n".join(lines)
 
 
 class Page[T]:
@@ -170,14 +155,10 @@ class DetailModels:
 
     def term_page(self) -> dict[str, Any]:
         """组合当前词频页与对应的词表归属。"""
-        inputs = self.api.workspace.inputs
-        analysis = self.api.workspace.current_analysis
         count = len(self.terms.rows)
         return dict(
             **self.terms.navigation(),
-            emptyHint=empty_terms_hint(self.term_sources, inputs.config.min_occurrences)
-            if inputs and analysis and not analysis.terms
-            else "",
+            emptyHint=self.api.snapshot().empty_hint,
             query=self.query,
             column=self.column,
             ascending=self.ascending,

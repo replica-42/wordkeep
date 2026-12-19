@@ -20,6 +20,8 @@
     task 是当前前台任务的 Task 快照或 None。set_interaction(Interaction(...))
     用于报告设置页和对话框占用。edit_dates(start, end, submit=False) 保存日期
     草稿，submit=True 时提交。date_draft 存在时暂停分析、生成和导出。
+    analysis_settings 给出最少出现次数和最小词长，读取失败时为 None。
+    empty_hint 解释已完成分析但没有符合条件词语的原因。
 
     跨入口提交命令可传 expected=快照.version。Version 包含工作台的 Revision、
     回顾年份和图表选择。若内容已改变，命令返回 Reason.REVISION_CHANGED。
@@ -44,6 +46,7 @@
     包含首尾两天。set_review_year(year) 单独切换回顾年份，保留主分析范围。
     set_period(kind, key, year=...) 同时选择回顾年份和月、日或小时，省略年份
     沿用当前回顾。clear_period() 恢复全年。
+    set_analysis_settings(min_occurrences) 保存最少出现次数，变化后清除过期结果。
     analyze() 分析当前范围，analyze_year() 计算年度关键词。两者优先复用有效结果。
     edit_word_list(kind) 返回整表编辑器，保存和冲突处理共用当前工作区。
     word_list(kind) 分页查询生效词条，memberships(words) 按词查询归属。
@@ -70,10 +73,14 @@
     ...     api.snapshot().filename, api.snapshot().scope_count
     ...     hit = api.documents().search("读书").documents[0]
     ...     api.documents().read(hit.document_id, offset=2, length=2).text
+    ...     api.set_analysis_settings(3, expected=api.version).status.value
+    ...     api.snapshot().analysis_settings.min_occurrences
     ...     api.shutdown()
     'succeeded'
     ('札记.txt', 1)
     '读书'
+    'succeeded'
+    3
 
 子包
     workbench 组装工作台、派生快照、管理退出。tasks 调度任务和确认。
@@ -86,6 +93,7 @@ from wordkeep.application.sources import ImportReview
 from wordkeep.application.tasks import Operation, Reason, Status, Task
 from wordkeep.application.workbench import (
     Action,
+    AnalysisSettings,
     DateDraft,
     Interaction,
     Output,
@@ -100,6 +108,7 @@ from wordkeep.domain.workspace import Revision
 
 __all__ = [
     "Action",
+    "AnalysisSettings",
     "DateDraft",
     "ImportReview",
     "Interaction",

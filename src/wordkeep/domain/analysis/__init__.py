@@ -21,6 +21,7 @@ True
 
 from wordkeep.domain.analysis.cache import AnalysisCache
 from wordkeep.domain.analysis.inputs import (
+    MAX_MIN_OCCURRENCES,
     AnalysisInputs,
     AnalysisRequest,
     AnalysisScope,
@@ -28,6 +29,7 @@ from wordkeep.domain.analysis.inputs import (
 )
 
 __all__ = [
+    "MAX_MIN_OCCURRENCES",
     "AnalysisCache",
     "AnalysisInputs",
     "AnalysisRequest",

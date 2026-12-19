@@ -23,6 +23,7 @@ class Action(StrEnum):
 
     IMPORT = "import"
     REMOVE_ARTICLE = "remove_article"
+    ANALYSIS_SETTINGS = "analysis_settings"
     REVIEW = "review"
     WORDS = "words"
     WORD_LIST = "word_list"
@@ -50,6 +51,14 @@ class DateDraft:
     source: int
     start: str
     end: str
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisSettings:
+    """当前统计使用的词长和次数下限。"""
+
+    min_occurrences: int
+    min_word_length: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +134,8 @@ class Snapshot:
     selection: Selection | None
     word_lists: WordListSummary | None
     review_year: int | None
+    analysis_settings: AnalysisSettings | None
+    empty_hint: str
     term_count: int | None
     stale_reason: StaleReason | None
     layout: Layout
@@ -166,7 +177,7 @@ class Snapshot:
         return None if self.scope_count else Reason.EMPTY_SCOPE
 
     def unavailable(
-        self, action: Action, *, expected: Expected = None
+        self, action: Action, *, expected: Expected = None, from_settings: bool = False
     ) -> Reason | None:
         """先校验预期版本，再核对任务、界面占用和业务条件。"""
         if expected is not None and expected not in (self.revision, self.version):
@@ -177,9 +188,15 @@ class Snapshot:
             allow_period = action == Action.PERIOD and self.task.kind == "annual"
             if not allow_period:
                 return Reason.BUSY
-        if self.confirmation:
+        # 设置页保存自己的草稿时可继续完成离开确认，其他入口等待用户处理。
+        saving = (
+            from_settings and action == Action.ANALYSIS_SETTINGS and self.in_settings
+        )
+        if self.confirmation and not (
+            saving and self.confirmation == Reason.CONFIRM_SETTINGS
+        ):
             return self.confirmation
-        if self.in_settings:
+        if self.in_settings and not saving:
             return Reason.SETTINGS
         if self.dialog_open:
             return Reason.DIALOG
@@ -193,7 +210,12 @@ class Snapshot:
             return None if self.source == "articles" else Reason.NO_ARTICLES
         if action == Action.WORD_LIST:
             return None if self.word_lists is not None else Reason.NO_WORD_LISTS
-        if action in (Action.IMPORT, Action.LAYOUT, Action.MASK):
+        if action in (
+            Action.IMPORT,
+            Action.ANALYSIS_SETTINGS,
+            Action.LAYOUT,
+            Action.MASK,
+        ):
             return None
         if action in (Action.PERIOD, Action.REVIEW):
             return None if self.source == "records" else Reason.NO_SOURCE
@@ -224,6 +246,28 @@ class TermCount:
     membership: Membership = Membership.NORMAL
 
 
+SHORT_TEXT_LIMIT = 400
+
+
+def _empty_hint(lengths: Iterable[int], minimum: int) -> str:
+    """按输入长度和实际最少出现次数解释空结果。"""
+    lines = []
+    total = 0
+    for size in lengths:
+        total += size
+        if total >= SHORT_TEXT_LIMIT:
+            break
+    else:
+        lines.append("输入的文字可能太短了。")
+    lines.append(
+        f"一个词至少出现 {minimum} 次，才能放进词云。"
+        if minimum > 1
+        else "只出现 1 次的词也可以放进词云。"
+    )
+    lines.append("你可以在设置里调整「最少出现次数」。")
+    return "\n".join(lines)
+
+
 def snapshot(
     work: Workspace,
     jobs: TaskRunner,
@@ -243,6 +287,13 @@ def snapshot(
         confirmation = Reason.CONFIRM_SETTINGS
     analysis = work.current_analysis
     lists = work.inputs.lists.words if work.inputs else None
+    config = work.inputs.config if work.inputs else None
+    hint = ""
+    if config and analysis is not None and not analysis.terms:
+        entries = timeline.visible if timeline else articles
+        hint = _empty_hint(
+            (len(entry.post.text) for entry in entries), config.min_occurrences
+        )
     output = work.output
     return Snapshot(
         revision=work.revision,
@@ -256,6 +307,12 @@ def snapshot(
         word_lists=WordListSummary(len(lists.dictionary), len(lists.stopwords))
         if lists
         else None,
+        analysis_settings=AnalysisSettings(
+            config.min_occurrences, config.min_word_length
+        )
+        if config
+        else None,
+        empty_hint=hint,
         term_count=len(analysis.terms) if analysis is not None else None,
         stale_reason=work.stale_reason,
         layout=Layout(
