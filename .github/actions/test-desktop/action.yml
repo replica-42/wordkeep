@@ -1,0 +1,34 @@
+name: Test Wordkeep desktop
+description: Run Qt Quick, desktop integration and end-to-end tests with failure artifacts
+inputs:
+  include-packaging:
+    description: Also check the MCP client, user profile and packaging
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Run desktop tests
+      id: desktop
+      shell: bash
+      env:
+        QT_QPA_PLATFORM: offscreen
+        QT_QUICK_BACKEND: software
+        PYTHONUTF8: '1'
+        PYTHONIOENCODING: utf-8
+        INCLUDE_PACKAGING: ${{ inputs.include-packaging }}
+      run: |
+        set -o pipefail
+        mkdir -p build/e2e
+        targets=(tests/qt tests/e2e)
+        if [[ "$INCLUDE_PACKAGING" == "true" ]]; then
+          targets+=(tests/agent tests/tools tests/application/test_preferences.py)
+        fi
+        uv run --no-sync python -m pytest -v --tb=short --junitxml=build/e2e/results.xml \
+          "${targets[@]}" 2>&1 | tee build/e2e/run.log
+    - name: Upload desktop failure diagnostics
+      if: failure() && steps.desktop.outcome == 'failure'
+      uses: actions/upload-artifact@v7
+      with:
+        name: desktop-failures-${{ runner.os }}-${{ github.run_attempt }}
+        path: build/e2e
+        retention-days: 7

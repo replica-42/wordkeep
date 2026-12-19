@@ -138,7 +138,7 @@ Agent 宿主 ── HTTP /mcp ── wordkeep.agent ── Qt 线程投递 ─�
 
 ## 工作台接口与验收
 
-Qt 和 Python 共用同一份 [WorkbenchAPI](../src/wordkeep/application/workbench/api.py)。这一阶段的验收覆盖[工作台命令](../tests/application/workbench/)、[窗口状态](../tests/qt/test_window.py)和[交替操作](../tests/e2e/test_workflows.py)。
+Qt 和 Python 共用同一份 [WorkbenchAPI](../src/wordkeep/application/workbench/api.py)。这一阶段的验收覆盖[工作台命令](../tests/application/workbench/)、[窗口状态](../tests/qt/test_window.py)和[命令与界面交替操作](../tests/qt/test_analysis.py)。
 
 | 工作项 | 已提供的接口 | 验收场景 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@ Qt 和 Python 共用同一份 [WorkbenchAPI](../src/wordkeep/application/workben
 
 ## 接入测试
 
-[客户端测试](../tests/agent/test_mcp.py)通过本机 HTTP 调用全部 19 个工具，覆盖本机直连、目标与来源校验、绝对路径、文件清单和整份移除、进度、断线、取消、原文查询与移除、分析设置、空结果、错误详情、词表、两类蒙版及导出。[Qt 端到端测试](../tests/e2e/test_agent.py)验证端口占用时继续导入、换端口后直连、重开窗口和手动关闭后的连接状态，使用真实模型生成词云，手动换色后校验导出内容，重开窗口核对版本变更。混合导入用例覆盖两端交替追加、筛选、按标识查看命中、移除和取消确认。
+[客户端测试](../tests/agent/test_mcp.py)通过本机 HTTP 调用全部 19 个工具，覆盖本机直连、目标与来源校验、绝对路径、文件清单和整份移除、进度、断线、取消、原文查询与移除、分析设置、空结果、错误详情、词表、两类蒙版及导出。[窗口集成测试](../tests/qt/test_agent.py)验证端口占用时继续导入、换端口后直连、重开窗口和手动关闭后的连接状态，以及两端交替追加、筛选、按标识查看命中、移除和取消确认。[Qt 端到端测试](../tests/e2e/test_agent.py)使用真实模型生成词云，手动换色后校验导出内容，重开窗口核对版本变更。
 
 ## 技能与插件
 

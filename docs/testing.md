@@ -22,27 +22,48 @@ uv run --no-sync python -m pytest -q -ra
 | `tests/engines tests/infrastructure` | 计算引擎、推理资源、文件解析和存储 |
 | `tests/domain tests/application` | 业务规则、状态、任务与工作台命令 |
 | `tests/agent` | 插件和技能 ZIP 布局、技能样例导入、MCP 客户端握手、19 个工具、原文检索与续读、逐篇和整份移除、分析设置与空结果提示、绝对路径与旧配置兼容、冲突、断线重连与取消 |
-| `tests/qt tests/e2e` | 桌面启动、窗口、文件管理、原文阅读、词表检索与编辑、成图、年度回顾与设置 |
+| `tests/qt/test_quick.py` | Qt Quick 组件交互、弹窗、鼠标与键盘操作 |
+| `tests/qt` | 上述组件及桌面启动、窗口与工作台同步、文档、词表、设置和 MCP 连接 |
+| `tests/e2e` | 8 条从用户入口到成品、任务结果或持久化状态的主流程 |
 | `tests/tools` | 模型准备、打包文件清单、安装标识与许可 |
 
 ## 验证本机 MCP 连接
 
 使用真实助手时，按[江边手记试用步骤](../agent-eval/README.md)逐条发送提示。三个素材文件可验证全文切换、词频单选与多选、词表预查、时间筛选、蒙版和换色后导出。另有[结果核对表](../agent-eval/expected.md)。
 
-`uv run --no-sync python -m pytest -q tests/agent tests/e2e/test_agent.py` 使用临时配置目录和系统分配的本机端口，需要允许绑定 `127.0.0.1`。测试通过 MCP Python SDK 发起真实 HTTP 请求。[窗口测试](../tests/e2e/test_agent.py)验证服务默认启动和手动关闭后的选择保留，核对安装包导出、复制指令、端口冲突时继续导入、切换端口后重新连接、设置双向同步、最后一篇文章的移除确认、日期编辑和生成期间的操作限制、真实分词、手动换色后的版本冲突、导出图像字节和重开窗口后的状态。
+`uv run --no-sync python -m pytest -q tests/agent tests/qt/test_agent.py tests/e2e/test_agent.py` 使用临时配置目录和系统分配的本机端口，需要允许绑定 `127.0.0.1`。测试通过 MCP Python SDK 发起真实 HTTP 请求。[窗口集成测试](../tests/qt/test_agent.py)检查服务启停、端口冲突与切换、安装包导出、复制指令、设置和文档的双向同步。[端到端测试](../tests/e2e/test_agent.py)通过客户端导入、分析、生成词云，在窗口换色后核对版本冲突和导出图像，重开窗口再核对版本。
+
+## 选择桌面测试层次
+
+- **组件交互**放在 [tests/qt/qml](../tests/qt/qml/)。`tst_*.qml` 由 pytest 按文件收集，每个文件在独立进程中使用 Qt Quick Test，加载正式组件和临时工作台。用 `mouseClick`、`keyClick` 操作，用 `SignalSpy` 检查实际收到的信号及参数，用 `tryCompare` 检查属性变化。布局影响点击位置时，先用 `waitForPolish` 确认布局已更新。
+- **窗口集成**放在 [tests/qt](../tests/qt/)。通过工作台命令准备前置状态，验证 Qt 与命令、持久化或 MCP 的联动。pytest-qt 和 [测试驱动](../tests/qt/ui.py) 共用一个 `QGuiApplication`。发起异步操作前先订阅对应信号。对跨对象状态使用 `ui.wait`，对前台任务与预览使用 `ui.ready()`。
+- **完整工作流**放在 [tests/e2e](../tests/e2e/)。保留词云生成换色与导出、追加与移除、改词重算、文字蒙版与字形导出、年度回顾与分享、取消生成与关窗、设置跨进程恢复，以及 MCP 与界面交替操作。
+
+超时只给未完成的操作设置退出上限。用例按信号、状态或输出内容判断结果。[同步规则检查](../tests/architecture/test_qt_waits.py)会报告 Python 和 QML 桌面测试中的固定延时调用。
+
+以「关于 → 开源许可」为例，先单独核对本地许可文件和支持链接，再在组件中按紧凑、宽屏两种尺寸验证鼠标实际点中按钮、弹窗打开、正文切换和关闭。可单独运行以下检查。
+
+```sh
+uv run --no-sync python -m pytest -v tests/qt/test_window.py -k 'local_licenses or about'
+uv run --no-sync python -m pytest -v tests/qt/test_quick.py -k tst_settings
+```
 
 ## 查看窗口操作
 
-[窗口流程](../tests/e2e/test_workflows.py)使用[测试驱动](../tests/e2e/ui.py)打开正式 QML 工作台，默认离屏渲染。每条流程单独创建配置和输入文件，复用系统字体扫描结果。可见模式默认每次操作前停留 350 毫秒。
+窗口默认离屏渲染，每条流程单独创建配置和输入文件。可见模式沿用相同的事件和状态条件。
 
 ```sh
-WORDKEEP_E2E_VISIBLE=1 WORDKEEP_E2E_DELAY_MS=500 uv run --no-sync python -m pytest -v tests/e2e
+WORDKEEP_E2E_VISIBLE=1 uv run --no-sync python -m pytest -v tests/e2e
 WORDKEEP_E2E_SCREENSHOTS=1 uv run --no-sync python -m pytest -v tests/e2e -k recolor
 ```
 
-PowerShell 可先运行 `$env:WORDKEEP_E2E_VISIBLE = "1"`，再执行测试命令。常用筛选词有 `docx`、`text_mask`、`review`、`restart` 和 `about`。重启用例从旧版配置和两份词表开始，在窗口修改分析设置，启动新进程后核对分析参数、词表与日志级别。
+PowerShell 可先运行 `$env:WORDKEEP_E2E_VISIBLE = "1"`，再执行测试命令。重启用例从旧版配置和两份词表开始，在窗口修改分析设置，启动新进程后核对分析参数、词表与日志级别。
 
-失败时查看 `build/e2e/<用例名>/failure.log` 中的操作、状态和异常，以及 `failure.png` 中的窗口现场。`WORDKEEP_E2E_ARTIFACTS` 可指定输出目录。[测试工作流](../.github/workflows/test.yml)在 macOS 上分开运行核心测试和窗口测试。窗口测试失败后上传 `build/e2e/` 下的日志和截图，保留 7 天。
+## 排查桌面测试失败
+
+`WORDKEEP_E2E_ARTIFACTS` 指定现场目录，默认是 `build/e2e/`。窗口失败时，查看场景目录下 `failure.log` 中的操作、坐标、状态和异常，以及 `failure.png` 中的画面。Qt Quick Test 按 QML 文件建立目录，在 `run.log` 中记录函数名、数据行和断言位置，按函数和数据行分别保存 `failure-*.png`。
+
+[日常测试](../.github/workflows/test.yml)和[安装包构建](../.github/workflows/build.yml)在 Windows、macOS 上共用[桌面测试步骤](../.github/actions/test-desktop/action.yml)。日常测试还在 macOS 运行代码检查、核心测试和 doctest。桌面测试失败后，在 GitHub Actions 下载 `desktop-failures-<系统>-<运行次数>`，其中包括控制台日志 `run.log`、JUnit 报告 `results.xml` 和各场景现场，保留 7 天。
 
 ## 安装包验收
 

@@ -10,31 +10,25 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-2025]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/prepare
       - name: Check Python code, formatting and types
+        if: runner.os == 'macOS'
         run: |
           uv run --no-sync ruff check .
           uv run --no-sync ruff format --check .
           uv run --no-sync mypy src
       - name: Test application, engines, architecture and doctests
+        if: runner.os == 'macOS'
         run: uv run --no-sync python -m pytest -q --ignore=tests/e2e --ignore=tests/qt
-      - name: Test Qt windows and end-to-end workflows
-        id: e2e
+      - name: Test Qt Quick, desktop integration and end-to-end workflows
+        uses: ./.github/actions/test-desktop
         timeout-minutes: 10
-        env:
-          QT_QPA_PLATFORM: offscreen
-          QT_QUICK_BACKEND: software
-        run: |
-          mkdir -p build/e2e
-          set -o pipefail
-          uv run --no-sync python -m pytest -v tests/qt tests/e2e 2>&1 | tee build/e2e/run.log
-      - name: Upload failed Qt workflows
-        if: failure() && steps.e2e.outcome == 'failure'
-        uses: actions/upload-artifact@v7
         with:
-          name: wordkeep-qt-e2e
-          path: build/e2e
-          retention-days: 7
+          include-packaging: ${{ runner.os == 'Windows' }}

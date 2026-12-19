@@ -23,10 +23,8 @@ jobs:
           Join-Path ${env:ProgramFiles(x86)} NSIS >> $env:GITHUB_PATH
       - uses: ./.github/actions/prepare
       - name: Test Qt, user profile and packaging
-        env:
-          QT_QPA_PLATFORM: offscreen
-          QT_QUICK_BACKEND: software
-        run: uv run --no-sync python -m pytest -q tests/agent tests/qt tests/e2e tests/tools tests/application/test_preferences.py
+        uses: ./.github/actions/test-desktop
+        timeout-minutes: 10
       - name: Build Qt installer
         shell: bash
         env:
@@ -91,10 +89,8 @@ jobs:
             .python-version pyproject.toml uv.lock LICENSE
       - uses: ./.github/actions/prepare
       - name: Test Qt, user profile and packaging
-        env:
-          QT_QPA_PLATFORM: offscreen
-          QT_QUICK_BACKEND: software
-        run: uv run --no-sync python -m pytest -q tests/agent tests/qt tests/e2e tests/tools tests/application/test_preferences.py
+        uses: ./.github/actions/test-desktop
+        timeout-minutes: 10
       - name: Build Qt DMG
         shell: bash
         env:
