@@ -13,11 +13,33 @@ ColumnLayout {
     readonly property bool busy: api.state.busy
     spacing: 0
 
+    function focusSearch() {
+        search.forceActiveFocus();
+        search.selectAll();
+    }
+
     RowLayout {
-        visible: pane.info.reading
         Layout.fillWidth: true
-        Layout.preferredHeight: Theme.toolbarHeight
+        Layout.preferredHeight: pane.info.reading ? Theme.toolbarHeight : Theme.controlHeight + 16
+        spacing: 4
+        WordSearch {
+            id: search
+            objectName: "searchArticles"
+            visible: !pane.info.reading
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            placeholderText: pane.info.showText ? "在本文中查找" : "搜索标题、正文、日期或来源"
+            text: pane.page.query
+            onSearchRequested: query => pane.documents.search(query)
+            onAccepted: {
+                if (pane.info.showText)
+                    body.jump(1);
+                else if (pane.page.rows.length)
+                    pane.documents.read(pane.page.rows[0].key);
+            }
+        }
         ActionButton {
+            visible: pane.info.reading
             objectName: "backFromReader"
             icon.source: "../assets/arrow-left.svg"
             text: !pane.info.word ? "返回原文列表"
@@ -26,10 +48,12 @@ ColumnLayout {
             onClicked: pane.documents.back()
         }
         Label {
+            visible: pane.info.reading
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             horizontalAlignment: Text.AlignRight
             objectName: "readingWord"
-            text: pane.info.word
+            text: pane.info.word || pane.doc.word
             textFormat: Text.PlainText
             color: Theme.green
             font.family: pane.api.readingFamily
@@ -46,9 +70,11 @@ ColumnLayout {
             font.pixelSize: Theme.metaSize
         }
         Label {
-            visible: pane.info.showText && !!pane.info.word && body.matches.length > 0
+            visible: pane.info.showText && (body.matches.length > 0
+                || (!pane.info.reading && pane.page.query.trim().length > 0))
+            Layout.leftMargin: 4
             objectName: "articlePosition"
-            text: (body.index + 1) + " / " + body.matches.length
+            text: body.matches.length ? (body.index + 1) + " / " + body.matches.length : "未找到"
             color: Theme.muted
             font.pixelSize: Theme.metaSize
         }
@@ -57,7 +83,7 @@ ColumnLayout {
             delegate: ActionButton {
                 required property int index
                 required property string modelData
-                visible: pane.info.showText && !!pane.info.word && body.matches.length > 1
+                visible: pane.info.showText && body.matches.length > 1
                 objectName: index ? "nextMatch" : "previousMatch"
                 enabled: body.matches.length > 1
                 square: true
@@ -77,16 +103,6 @@ ColumnLayout {
         Layout.fillHeight: true
         Layout.minimumHeight: 0
         spacing: 0
-        InputField {
-            visible: !pane.info.word
-            Layout.topMargin: 8
-            Layout.bottomMargin: 8
-            Layout.fillWidth: true
-            objectName: "searchArticles"
-            placeholderText: "搜索标题、日期或路径"
-            text: pane.page.query
-            onTextEdited: pane.documents.search(text)
-        }
         ListView {
             id: list
             Layout.fillWidth: true
@@ -155,7 +171,7 @@ ColumnLayout {
                             Layout.fillWidth: true
                             visible: !!row.modelData.excerpt
                             text: row.modelData.excerpt
-                            textFormat: pane.info.word ? Text.RichText : Text.PlainText
+                            textFormat: row.modelData.marked ? Text.RichText : Text.PlainText
                             maximumLineCount: 2
                             wrapMode: Text.Wrap
                             font.family: pane.api.readingFamily
@@ -255,7 +271,7 @@ ColumnLayout {
             TextArea {
                 id: body
                 objectName: "articleText"
-                property var matches: []
+                readonly property var matches: pane.doc.positions
                 property int index: -1
                 function jump(step) {
                     if (!matches.length)
@@ -270,21 +286,24 @@ ColumnLayout {
                     deselect();
                     index = -1;
                     (scroll.contentItem as Flickable).contentY = 0;
-                    const positions = [];
-                    if (pane.doc.word) {
-                        const value = getText(0, length);
-                        let start = 0;
-                        while ((start = value.indexOf(pane.doc.word, start)) !== -1) {
-                            positions.push(start);
-                            start += pane.doc.word.length;
-                        }
-                    }
-                    matches = positions;
                     jump(1);
                 }
+                function display() {
+                    // 切换格式时 Qt 会重新解释现有内容，先清空再按新格式写入原文。
+                    const format = pane.doc.word ? TextEdit.RichText : TextEdit.PlainText;
+                    if (textFormat !== format) {
+                        text = "";
+                        textFormat = format;
+                    }
+                    text = pane.doc.word
+                        ? '<p style="white-space:pre-wrap; margin:0; line-height:140%">' + pane.doc.text + '</p>'
+                        : pane.doc.plain;
+                    Qt.callLater(reset);
+                }
+                Component.onCompleted: display()
                 Connections {
-                    target: pane.documents
-                    function onDocumentChanged() { Qt.callLater(body.reset); }
+                    target: pane
+                    function onDocChanged() { body.display(); }
                 }
                 readOnly: true
                 selectByMouse: true
@@ -294,8 +313,7 @@ ColumnLayout {
                 padding: 6
                 rightPadding: 16
                 color: Theme.ink
-                text: pane.doc.word ? '<p style="white-space:pre-wrap; margin:0; line-height:140%">' + pane.doc.text + '</p>' : pane.doc.plain
-                textFormat: pane.doc.word ? TextEdit.RichText : TextEdit.PlainText
+                textFormat: TextEdit.PlainText
                 wrapMode: TextEdit.Wrap
                 font.family: pane.api.readingFamily
                 font.pixelSize: Theme.readingSize

@@ -109,6 +109,7 @@ ApplicationWindow {
                     SplitView.minimumWidth: 300
                     SplitView.preferredWidth: workspace.width * 0.43
                     DetailsPane {
+                        id: details
                         visible: !root.sheet
                         anchors.fill: parent
                         anchors.rightMargin: 8
@@ -347,6 +348,11 @@ ApplicationWindow {
         sequences: [StandardKey.Open]
         enabled: root.work.canImport && !root.modalOpen
         onActivated: root.chooseFiles(!!root.work.filename, false)
+    }
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: !!root.work.filename && !root.work.settings && !root.modalOpen
+        onActivated: details.findDocuments()
     }
     Shortcut {
         sequence: "Ctrl+,"

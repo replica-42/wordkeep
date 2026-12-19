@@ -1,11 +1,12 @@
 """让普通文章和逐行记录共用原文列表、命中列表与全文阅读位置。"""
 
+import re
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from wordkeep.application import WorkbenchAPI
-from wordkeep.application.sources import excerpt, term_documents
+from wordkeep.application.sources import excerpt, literal_pattern, term_documents
 from wordkeep.domain.sources import Document
 from wordkeep.engines.analysis import Term
 from wordkeep.qt.viewmodels.presentation import single_document
@@ -25,6 +26,61 @@ def caption(item: Document) -> tuple[str, str]:
             location += f" · {item.location}"
         return item.label, location
     return item.label, item.location
+
+
+def _matches(item: Document, pattern: re.Pattern[str]) -> bool:
+    """正文、标题、日期和来源任一命中即可，同篇只列一次。"""
+    if pattern.search(item.post.text):
+        return True
+    title, location = caption(item)
+    return any(
+        pattern.search(field)
+        for field in (title, location, str(item.origin.path), item.origin.member)
+    )
+
+
+_SENTENCE_END = re.compile(r"[。！？!?\r\n]|\.(?=\s)")
+
+
+def _search_excerpt(match: re.Match[str]) -> str:
+    """优先显示命中所在的句子，长句只截取附近的内容。
+
+    >>> _search_excerpt(
+    ...     literal_pattern("书店").search("下雨了。我去书店躲雨。雨停了。")
+    ... )
+    '我去书店躲雨。'
+    """
+    text = match.string
+    start = max(0, match.start() - 24)
+    end = match.end() + 32
+    left = text[start : match.start()]
+    right = text[match.end() : end]
+    if _SENTENCE_END.search(left):
+        left = _SENTENCE_END.split(left)[-1]
+    elif start:
+        left = "…" + left
+    if stop := _SENTENCE_END.search(right):
+        right = right[: stop.end()]
+    elif end < len(text):
+        right += "…"
+    return (left + match[0] + right).strip()
+
+
+def _preview(
+    item: Document, pattern: re.Pattern[str] | None, *, by_term: bool
+) -> tuple[str, bool]:
+    """返回片段和富文本标记。正文未命中时保留记录开头或文章的标题与来源。"""
+    text = item.post.text
+    if pattern and (match := pattern.search(text)):
+        snippet = excerpt(text, match.start()) if by_term else _search_excerpt(match)
+        marked, _ = highlight(snippet.replace("\n", " "), pattern)
+        return marked, True
+    if by_term:
+        # 分词结果可能没有完全相同的字面片段。
+        return excerpt(text, 0).replace("\n", " "), False
+    if item.origin.line is not None:
+        return text[:128].replace("\n", " "), False
+    return "", False
 
 
 class Documents(QObject):
@@ -77,16 +133,16 @@ class Documents(QObject):
 
     @Slot(str)
     def search(self, query: str) -> None:
-        """按标题、日期和来源位置搜索当前范围，保留原始顺序。"""
+        """按字面搜索当前范围，保留原始顺序和分析范围。"""
         self.query = query
-        key = query.strip().casefold()
         items = self.api.workspace.visible_documents
-        if key:
-            items = tuple(
-                item for item in items if key in " ".join(caption(item)).casefold()
-            )
+        if key := query.strip():
+            pattern = literal_pattern(key)
+            items = tuple(item for item in items if _matches(item, pattern))
         self.listing.replace(items)
         self.pageChanged.emit()
+        if self.current and not self.term:
+            self.documentChanged.emit()
 
     @Slot(int)
     def turn(self, step: int) -> None:
@@ -96,30 +152,32 @@ class Documents(QObject):
 
     @Property(dict, notify=pageChanged)
     def page(self) -> dict[str, Any]:
-        """每页只为可见行生成片段。完整正文在打开或复制时读取。"""
+        """只为当前页截取首次命中附近的片段。仅标题或来源命中时沿用原摘要。"""
         page = self._page
+        word = self.term.text if self.term else self.query.strip()
+        pattern = (
+            literal_pattern(word, case_sensitive=bool(self.term)) if word else None
+        )
         rows = []
         for item in page.visible():
             title, location = caption(item)
-            text = item.post.text
-            if self.term:
-                word = self.term.text
-                snippet = excerpt(text, text.find(word)).replace("\n", " ")
-                preview = highlight(snippet, word)
-            else:
-                preview = (
-                    text[:128].replace("\n", " ")
-                    if item.origin.line is not None
-                    else ""
-                )
+            preview, marked = _preview(item, pattern, by_term=bool(self.term))
             rows.append(
-                dict(key=item.post.id, title=title, location=location, excerpt=preview)
+                dict(
+                    key=item.post.id,
+                    title=title,
+                    location=location,
+                    excerpt=preview,
+                    marked=marked,
+                )
             )
         return dict(
             rows=rows,
             query=self.query,
             **page.navigation(),
-            label=f"共 {len(page.rows):,} {self._unit}",
+            label=f"找到 {len(page.rows):,} 篇原文"
+            if not self.term and word
+            else f"共 {len(page.rows):,} {self._unit}",
         )
 
     def _find(self, key: str) -> Document | None:
@@ -141,18 +199,26 @@ class Documents(QObject):
 
     @Property(dict, notify=documentChanged)
     def document(self) -> dict[str, Any]:
-        """普通阅读保留纯文本，命中阅读额外标出词语。"""
+        """回查优先标出分析词，普通阅读仅在正文命中时标出查询词。"""
         item = self.current
         title, location = caption(item) if item else ("", "")
-        word = self.term.text if self.term else ""
+        word = self.term.text if self.term else self.query.strip()
         text = item.post.text if item else ""
+        marked = ""
+        positions: list[int] = []
+        if text and word:
+            pattern = literal_pattern(word, case_sensitive=bool(self.term))
+            marked, positions = highlight(
+                text.replace("\r\n", "\n").replace("\r", "\n"), pattern
+            )
         return dict(
             title=title,
             location=location,
             key=item.post.id if item else "",
-            text=highlight(text, word) if word else "",
-            plain=text if not word else "",
-            word=word,
+            text=marked if positions else "",
+            plain=text if not positions else "",
+            word=word if positions else "",
+            positions=positions,
         )
 
     @Slot(str)

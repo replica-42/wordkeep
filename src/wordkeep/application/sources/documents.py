@@ -8,6 +8,15 @@ from wordkeep.domain.sources import Document
 from wordkeep.engines.analysis import Term
 
 
+def literal_pattern(query: str, *, case_sensitive: bool = False) -> re.Pattern[str]:
+    """界面和外部查询都按字面查找，词频回查可指定区分大小写。
+
+    >>> literal_pattern("a+b").findall("A+B 和 aab")
+    ['A+B']
+    """
+    return re.compile(re.escape(query), 0 if case_sensitive else re.IGNORECASE)
+
+
 def term_documents(entries: Sequence[Document], term: Term) -> Iterator[Document]:
     """按原文顺序逐篇返回分词命中的文档，同篇多次出现只返回一次。"""
     return (entry for entry in entries if entry.post.id in term.post_ids)
@@ -90,7 +99,7 @@ class DocumentScope:
                 for entry in term_documents(self.entries, match):
                     yield entry, entry.post.text.find(term)
             return
-        pattern = re.compile(re.escape(query), re.IGNORECASE) if query else None
+        pattern = literal_pattern(query) if query else None
         for entry in self.entries:
             if pattern is None:
                 yield entry, 0

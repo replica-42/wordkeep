@@ -16,6 +16,7 @@ SourceCommands.load 返回 Operation。需要选择文件时由 ImportReview 提
 
 DocumentScope.search 返回 DocumentPage，documents 中的 DocumentHit 含片段与标识。
 标题和日期独立可选。read 按标识返回 DocumentText 或 None。
+literal_pattern 按字面编译查询，窗口与外部查询的正文匹配都忽略大小写。
 term_documents 复用分词命中关系，excerpt 截取原文片段，供窗口与外部查询共同使用。
 
 >>> from pathlib import Path
@@ -30,6 +31,7 @@ from wordkeep.application.sources.documents import (
     DocumentScope,
     DocumentText,
     excerpt,
+    literal_pattern,
     term_documents,
 )
 from wordkeep.application.sources.imports import (
@@ -46,6 +48,7 @@ __all__ = [
     "ImportReview",
     "SourceCommands",
     "excerpt",
+    "literal_pattern",
     "validate_paths",
     "read_batch",
     "read_records",

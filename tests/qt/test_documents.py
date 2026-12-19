@@ -6,12 +6,82 @@ from zipfile import ZipFile
 import pytest
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QTextDocumentFragment
+from PySide6.QtTest import QTest
 
 from tests.qt.scenario import POSTS, WindowCase
 
 
 class DocumentTests(WindowCase):
     """检查文档导入、原文阅读和年度回顾的界面联动。"""
+
+    def test_search_document_fields_and_pages(self):
+        """正文、标题、日期及来源共用一份有序结果，翻页和返回全文保留查询。"""
+        archive = self.root / "行记.zip"
+        with ZipFile(archive, "w") as z:
+            z.writestr("旧城/街角.txt", "路过一家二手书店。")
+            z.writestr("旧城/书店.txt", "店主送了一张明信片。")
+            for index in range(51):
+                z.writestr(f"海滨/{index:02}.txt", f"在灯塔下等第 {index} 班船。")
+        with self.window() as ui:
+            ui.work.api.import_files([self.source, archive], confirmed=True)
+            ui.ready()
+            docs = ui.work.documents
+            docs.search(" 书店 ")
+            rows = docs.page["rows"]
+            self.assertEqual(len(rows), 4)
+            self.assertEqual(sum(row["marked"] for row in rows), 3)
+            title_hit = next(row for row in rows if row["title"] == "书店.txt")
+            docs.read(title_hit["key"])
+            self.assertEqual(docs.document["plain"], "店主送了一张明信片。")
+            self.assertFalse(ui.item("articlePosition").isVisible())
+            docs.back()
+            for query, count in (("旧城", 2), ("行记.zip", 53), ("2026-03", 4)):
+                docs.search(query)
+                self.assertEqual(len(docs.page["rows"]), min(50, count))
+                self.assertEqual(docs.page["label"], f"找到 {count} 篇原文")
+            docs.search("灯塔")
+            docs.turn(1)
+            (last,) = docs.page["rows"]
+            docs.read(last["key"])
+            self.assertEqual(docs.document["positions"], [1])
+            docs.back()
+            self.assertEqual(docs.page["page"], 1)
+            self.assertEqual(docs.page["query"], "灯塔")
+            docs.search(".*")
+            self.assertEqual(docs.page["rows"], [])
+            docs.search("")
+            self.assertEqual(docs.page["page"], 0)
+            ui.work.setAnalysisYear("2026")
+            docs.search("灯塔")
+            self.assertEqual(docs.page["rows"], [])
+            docs.search("朋友")
+            self.assertEqual(len(docs.page["rows"]), 8)
+
+    def test_find_in_single_article(self):
+        """单篇全文直接查找，按原文位置跳转，清空后恢复原始文本。"""
+        path = self.root / "航行.txt"
+        text = "  一封信 & <海>。\n📚灯塔下的书店。\n第二座灯塔。"
+        path.write_text(text, encoding="utf-8")
+        with self.window() as ui:
+            ui.resize(900, 660)
+            ui.work.api.import_files([path], confirmed=True)
+            ui.ready()
+            QTest.keyClick(ui.window, Qt.Key_F, Qt.ControlModifier)
+            self.assertTrue(ui.item("searchArticles").hasActiveFocus())
+            ui.key("searchArticles", Qt.Key_unknown, "灯塔")
+            body = ui.item("articleText")
+            ui.wait(lambda: body.property("selectedText") == "灯塔", "全文选中灯塔")
+            self.assertEqual(ui.item("articlePosition").property("text"), "1 / 2")
+            ui.click("previousMatch")
+            self.assertEqual(ui.item("articlePosition").property("text"), "2 / 2")
+            self.assertEqual(body.property("selectedText"), "灯塔")
+            ui.checkpoint("single")
+            ui.work.documents.search("没有这个词")
+            self.assertEqual(ui.item("articlePosition").property("text"), "未找到")
+            self.assertEqual(body.property("text"), text)
+            ui.work.documents.search("")
+            self.assertFalse(ui.item("articlePosition").isVisible())
+            self.assertEqual(body.property("text"), text)
 
     def test_agent_actions_and_import_help(self):
         """从首页复制安装指令、导出技能，窄窗口导入后仍可打开安装选项。"""
@@ -85,6 +155,7 @@ class DocumentTests(WindowCase):
         """检查命中原文的摘录内容、顺序和返回入口。"""
         with self.window() as ui:
             self.prepare_analysis(ui)
+            ui.work.documents.search("书店")
             ui.click("readTerm")
             self.assertEqual(ui.item("readingWord").property("text"), "朋友")
             self.assertEqual(
@@ -97,6 +168,9 @@ class DocumentTests(WindowCase):
             ui.checkpoint("reader")
             ui.click("backFromReader")
             self.assertTrue(ui.item("readTerm").isVisible())
+            QTest.keyClick(ui.window, Qt.Key_F, Qt.ControlModifier)
+            self.assertEqual(ui.item("searchArticles").property("text"), "书店")
+            self.assertEqual(len(ui.work.documents.page["rows"]), 2)
 
     def test_article_large_archive_selection(self):
         """在超过两千篇的清单中滚动选择最后一篇。"""

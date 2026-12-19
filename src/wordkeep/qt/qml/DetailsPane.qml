@@ -14,6 +14,12 @@ ColumnLayout {
     readonly property bool showCounts: width >= 416
     spacing: 0
 
+    function findDocuments() {
+        api.closeReader();
+        api.setDetailTab(1);
+        documents.focusSearch();
+    }
+
     ImportPane {
         visible: !panel.reading
         Layout.fillWidth: true
@@ -190,6 +196,7 @@ ColumnLayout {
             }
         }
         DocumentPane {
+            id: documents
             api: panel.api
             onDateHelpRequested: panel.dateHelpRequested()
         }

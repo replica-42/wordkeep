@@ -3,10 +3,11 @@
 from collections.abc import Sequence
 from html import escape
 from itertools import islice
+from re import Pattern
 from typing import Any
 
 from wordkeep.application import TermCount, WorkbenchAPI
-from wordkeep.application.sources import excerpt, term_documents
+from wordkeep.application.sources import excerpt, literal_pattern, term_documents
 from wordkeep.domain.sources import Document
 from wordkeep.domain.wordlists import Membership
 from wordkeep.engines.analysis import Term
@@ -15,33 +16,48 @@ from wordkeep.qt.viewmodels.presentation import single_document
 type Documents = tuple[Document, ...]
 
 
-def highlight(text: str, word: str) -> str:
-    """转义原文和非空关键词，保留换行并突出显示命中词。
+def highlight(text: str, pattern: Pattern[str]) -> tuple[str, list[int]]:
+    """用原文中的大小写标出命中处，同时返回 Qt 选区所需的 UTF-16 起点。
 
-    >>> html = highlight("A&B <读书>", "读书")
-    >>> html.startswith("A&amp;B &lt;") and html.endswith(">读书</span>&gt;")
+    >>> html, starts = highlight("📚A&B <Read>", literal_pattern("read"))
+    >>> html.startswith("📚A&amp;B &lt;") and html.endswith(">Read</span>&gt;")
     True
+    >>> starts
+    [7]
     """
-    marker = (
-        '<span style="background-color:#dcebdd;color:#1c432e;font-weight:600">'
-        f"{escape(word)}</span>"
-    )
-    return marker.join(
-        escape(piece).replace("\n", "<br>") for piece in text.split(word)
-    )
+    parts = []
+    starts = []
+    cursor = offset = 0
+    for match in pattern.finditer(text):
+        prefix = text[cursor : match.start()]
+        word = match.group()
+        parts.append(escape(prefix))
+        parts.append(
+            '<span style="background-color:#dcebdd;color:#1c432e;font-weight:600">'
+            f"{escape(word)}</span>"
+        )
+        # Qt 的位置按原文计数，表情等补充字符占两个代码单元。
+        offset += len(prefix.encode("utf-16-le")) // 2
+        starts.append(offset)
+        offset += len(word.encode("utf-16-le")) // 2
+        cursor = match.end()
+    parts.append(escape(text[cursor:]))
+    return "".join(parts).replace("\n", "<br>"), starts
 
 
 def example_html(term: Term, posts: Documents) -> str:
     """为每个原文片段标上文章标题或记录日期。"""
     excerpts = []
+    pattern = literal_pattern(term.text, case_sensitive=True)
     for entry in islice(term_documents(posts, term), 3):
         body = entry.post.text
         text = excerpt(body, body.find(term.text))
         label = entry.label
         stamp = f'<span style="color:#68716e;font-size:12px">{escape(label)}</span>'
+        marked, _ = highlight(text, pattern)
         excerpts.append(
             '<p style="margin-top:0;margin-bottom:9px;line-height:132%">'
-            f"{stamp}<br>{highlight(text, term.text)}</p>"
+            f"{stamp}<br>{marked}</p>"
         )
     return "".join(excerpts)
 

@@ -42,6 +42,43 @@ class Workflows(WindowCase):
         self.assertEqual(ui.item("readTerm").property("text"), "查看 8 篇原文")
         ui.checkpoint("analysis")
 
+    def test_find_originals_and_navigate_matches(self):
+        """从文件页查找正文，打开长文跳转，再回到原有查询和日期范围。"""
+        note = self.root / "2026-03-05 远行.md"
+        note.write_text(
+            "途中经过一座小镇。\n" * 60 + "📚 <路标> A+B 在河边。\n再往前是 a+b。",
+            encoding="utf-8",
+        )
+        with self.window() as ui:
+            ui.resize(900, 660)
+            ui.work.api.import_files([self.source, note], confirmed=True)
+            ui.ready()
+            ui.choose("analysisYear", "2026")
+            revision = ui.work.api.revision
+            ui.click("filesTab")
+            QTest.keyClick(ui.window, Qt.Key_F, Qt.ControlModifier)
+            field = ui.item("searchArticles")
+            self.assertTrue(field.hasActiveFocus())
+            ui.key("searchArticles", Qt.Key_A, "a+b")
+            (row,) = ui.work.documents.page["rows"]
+            self.assertIn("&lt;路标&gt;", row["excerpt"])
+            self.assertIn(">A+B</span>", row["excerpt"])
+            ui.checkpoint("matches")
+            ui.click("openArticle0")
+            body = ui.item("articleText")
+            ui.wait(lambda: body.property("selectedText") == "A+B", "定位第一处")
+            self.assertEqual(ui.item("articlePosition").property("text"), "1 / 2")
+            ui.click("nextMatch")
+            self.assertEqual(body.property("selectedText"), "a+b")
+            ui.checkpoint("reader")
+            ui.click("backFromReader")
+            self.assertEqual(field.property("text"), "a+b")
+            QTest.keyClick(ui.window, Qt.Key_F, Qt.ControlModifier)
+            self.assertEqual(field.property("selectedText"), "a+b")
+            ui.key("searchArticles", Qt.Key_unknown, "书店")
+            self.assertEqual(len(ui.work.documents.page["rows"]), 2)
+            self.assertEqual(ui.work.api.revision, revision)
+
     @pytest.mark.integration
     @pytest.mark.usefixtures("model_home")
     def test_cancel_and_close_terminate_render_process(self):
