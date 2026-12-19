@@ -304,7 +304,7 @@ def test_term_focus_shares_selection_and_limits_payload(qtbot, tmp_path, model_h
 
 
 def test_settings_removal_and_dates_in_window(qtbot, tmp_path):
-    """设置双向生效，移除最后一篇由窗口确认，日期输入期间两端同步暂停分析。"""
+    """设置双向生效，助手移除最后一篇直接生效，日期输入期间两端同步暂停分析。"""
     article = tmp_path / "游记.txt"
     article.write_text("在西湖散步", encoding="utf-8")
     records = tmp_path / "记录.jsonl"
@@ -346,18 +346,13 @@ def test_settings_removal_and_dates_in_window(qtbot, tmp_path):
             expected_version=hits["version"],
             error="empty_scope",
         )
-        for button in ("articlePromptCancel", "articlePromptSave"):
-            waiting = tool(
-                "remove_article",
-                document_id=hits["documents"][0]["document_id"],
-                expected_version=hits["version"],
-            )
-            assert (
-                waiting["status"] == "waiting"
-                and waiting["reason"] == "confirm_replace"
-            )
-            assert "最后一篇" in ui.work.imports.state["prompt"]["title"]
-            ui.click(button)
+        removed = tool(
+            "remove_article",
+            document_id=hits["documents"][0]["document_id"],
+            expected_version=hits["version"],
+        )
+        assert removed["status"] == "succeeded" and not ui.work.imports.prompt
+        assert ui.item("emptyCanvas").isVisible()
         empty = tool("get_state")
         assert empty["source"] == "empty" and article.is_file()
 
@@ -480,14 +475,14 @@ def test_mixed_scope_read_and_remove_across_window_and_mcp(qtbot, tmp_path, mode
             expected_version=again["version"],
         )
         assert removed["dated_count"] == 1 and removed["undated_count"] == 0
-        for button in ("articlePromptCancel", "articlePromptSave"):
-            pending = tool(
-                "remove_article",
-                document_id=new_id,
-                expected_version=removed["version"],
-            )
-            assert pending["status"] == "waiting"
-            ui.click(button)
+        ui.click("removeArticle0")
+        assert "最后一篇" in ui.work.imports.state["prompt"]["title"]
+        args = dict(document_id=new_id, expected_version=removed["version"])
+        tool("remove_article", **args, error="confirm_replace")
+        assert tool("get_state")["confirmation"] == "confirm_replace"
+        ui.click("articlePromptCancel")
+        assert tool("remove_article", **args)["status"] == "succeeded"
+        assert not ui.work.imports.prompt
         assert (
             tool("get_state")["source"] == "empty"
             and record.is_file()
@@ -495,8 +490,8 @@ def test_mixed_scope_read_and_remove_across_window_and_mcp(qtbot, tmp_path, mode
         )
 
 
-def test_mixed_file_review_and_cancel(qtbot, tmp_path):
-    """从 MCP 发起混选，窗口按文件勾选，取消时保留原有内容。"""
+def test_manual_review_and_agent_import_are_isolated(qtbot, tmp_path):
+    """手动导入、移除仍需确认，MCP 独立提交自己的请求并同步界面。"""
     note = tmp_path / "文章.txt"
     note.write_text("今天去书店", encoding="utf-8")
     records = tmp_path / "记录.ndjson"
@@ -515,8 +510,9 @@ def test_mixed_file_review_and_cancel(qtbot, tmp_path):
                 expected_version=state["version"],
             )
 
-        pending = remote(ui, request)
-        assert pending["reason"] == "import_review"
+        initial = remote(ui, lambda session: call(session, "get_state"))
+        assert ui.work.dropPosts([QUrl.fromLocalFile(str(p)) for p in (note, records)])
+        ui.ready()
         assert ui.work.imports.candidates[1]["note"] == "2 篇原文"
         assert ui.item("acceptImport").property("text") == "导入 3 篇"
         assert ui.work.imports.preview["summary"] == "已选 2 个文件，共 3 篇原文"
@@ -528,11 +524,27 @@ def test_mixed_file_review_and_cancel(qtbot, tmp_path):
         ui.click("importRow1")
         assert ui.item("acceptImport").property("text") == "导入 1 篇"
         assert ui.work.imports.preview["summary"] == "已选 1 个文件，共 1 篇原文"
+        review = ui.work.api.import_review
+        remote(
+            ui,
+            lambda session: call(
+                session,
+                "import_files",
+                paths=[str(note)],
+                expected_version=initial["version"],
+                error="import_review",
+            ),
+        )
+        assert ui.work.api.import_review is review and ui.work.imports.selected == {0}
         ui.click("cancelImport")
         assert ui.work.api.snapshot().total_count == 0
-        remote(ui, request)
-        ui.click("acceptImport")
-        ui.ready()
+        confirmations = []
+        disconnect = ui.work.api.changed.connect(
+            lambda: confirmations.append(ui.work.api.confirmation)
+        )
+        imported = remote(ui, request)
+        assert imported["status"] == "succeeded" and imported["imported_count"] == 3
+        assert not ui.work.imports.review and not ui.work.imports.prompt
         state = remote(ui, lambda session: call(session, "get_state"))
         assert (state["total_count"], state["dated_count"], state["undated_count"]) == (
             3,
@@ -554,18 +566,27 @@ def test_mixed_file_review_and_cancel(qtbot, tmp_path):
         diary = next(row for row in listing["files"] if row["name"] == records.name)
         assert diary["document_count"] == 2 and selected["scope_count"] == 1
         args = dict(path=diary["path"], expected_version=listing["version"])
-        for action in ("articlePromptCancel", "articlePromptSave"):
-            pending = tool("remove_file", **args)
-            assert pending["status"] == "waiting"
-            assert tool("get_state")["task"]["kind"] == "remove_file"
-            prompt = ui.work.imports.state["prompt"]
-            assert (
-                records.name in prompt["message"]
-                and "2 篇在当前范围外" in prompt["message"]
-            )
-            ui.click(action)
-            if action == "articlePromptCancel":
-                assert tool("list_files") == listing
+        assert confirmations and not any(confirmations)
+        index = next(
+            i for i, row in enumerate(listing["files"]) if row["name"] == records.name
+        )
+        ui.click(f"removeFile{index}")
+        pending = tool("get_state")["task"]
+        assert pending["kind"] == "remove_file"
+        prompt = ui.work.imports.state["prompt"]
+        assert (
+            records.name in prompt["message"]
+            and "2 篇在当前范围外" in prompt["message"]
+        )
+        tool("remove_file", **args, error="confirm_replace")
+        assert tool("get_state")["task"] == pending
+        ui.click("articlePromptCancel")
+        assert tool("list_files") == listing
+        confirmations.clear()
+        result = tool("remove_file", **args)
+        disconnect()
+        assert result["status"] == "succeeded" and result["total_count"] == 1
+        assert confirmations and not any(confirmations)
         assert ui.item("sourceFiles").property("count") == 1
         assert tool("list_files")["files"][0]["name"] == note.name
         assert records.exists() and note.exists()
@@ -605,10 +626,9 @@ def test_optional_dates_across_window_and_mcp(qtbot, tmp_path):
                 expected_version=state["version"],
             )
 
-        pending = remote(ui, add_articles)
-        assert pending["reason"] == "import_review"
-        assert ui.work.imports.preview["summary"] == "现有 2 篇，追加后 4 篇"
-        ui.click("acceptImport")
+        appended = remote(ui, add_articles)
+        assert appended["status"] == "succeeded" and appended["imported_count"] == 2
+        assert appended["total_count"] == 4 and not ui.work.imports.review
         ui.ready()
         assert (
             ui.item("dateCoverage").property("text") == "共 4 篇 · 有日期 3 · 无日期 1"

@@ -12,14 +12,15 @@ from wordkeep.agent.access import AgentSettings
 
 @pytest.mark.integration
 def test_connected_window(qtbot, tmp_path, model_home):
-    """从客户端导入、分析、成图，手动换色后核对版本与导出，重启后核对版本更新。"""
+    """客户端连续完成批量导入、分析和成图，手动换色后核对导出，重启后核对版本。"""
     source = tmp_path / "记录.jsonl"
     source.write_text(
         '{"create_at":"2026-03-02","content":"和朋友去书店散步。"}\n'
-        '{"create_at":"2026-03-04","content":"去书店和朋友买书。"}\n'
-        '{"create_at":"2025-05-02","content":"往年的回忆。"}\n',
+        '{"create_at":"2026-03-04","content":"去书店和朋友买书。"}\n',
         encoding="utf-8",
     )
+    note = tmp_path / "2025-05-02.txt"
+    note.write_text("往年的回忆。", encoding="utf-8")
     with launch(qtbot, tmp_path, "mcp") as ui:
         running(ui)
         assert ui.work.agent.state["enabled"]
@@ -31,9 +32,10 @@ def test_connected_window(qtbot, tmp_path, model_home):
             imported = await call(
                 session,
                 "import_files",
-                paths=[str(source)],
+                paths=[str(source), str(note)],
                 expected_version=state["version"],
             )
+            assert imported["status"] == "succeeded" and imported["imported_count"] == 3
             scope = await call(
                 session,
                 "set_scope",

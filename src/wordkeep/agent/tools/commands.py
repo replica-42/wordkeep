@@ -26,7 +26,7 @@ from wordkeep.application import (
 )
 from wordkeep.application.sources import DocumentPage, DocumentText
 from wordkeep.domain.cloud import Mask, TextMaskSettings
-from wordkeep.domain.sources import Scope
+from wordkeep.domain.sources import Batch, ImportKind, Scope
 from wordkeep.domain.wordlists import Membership
 
 
@@ -43,6 +43,20 @@ def local_path(value: str) -> Path:
     if not path.is_absolute() or "\x00" in value:
         raise ValueError("请提供本机绝对路径。")
     return path
+
+
+def import_issues(batch: Batch) -> Data:
+    """只回报未导入的文件和扫描跳过统计，保留 ZIP 成员位置，省略原文。"""
+    failed: list[dict[str, str]] = []
+    skipped: list[dict[str, str]] = []
+    for row in batch.rows:
+        if row.documents:
+            continue
+        target = failed if row.kind == ImportKind.ERROR else skipped
+        target.append(dict(name=row.title, location=row.location, reason=row.detail))
+    return dict(
+        failed_files=failed, skipped_files=skipped, scan_skipped=dict(batch.skipped)
+    )
 
 
 def scope(api: WorkbenchAPI, target: args.SetScope) -> Operation:
@@ -330,12 +344,18 @@ class Commands:
             op = api.import_files(
                 tuple(local_path(path) for path in request.paths),
                 append=request.mode == "append",
+                confirmed=True,
+                on_batch=lambda batch: extra.update(import_issues(batch)),
                 expected=state.version,
             )
         elif isinstance(request, args.RemoveFile):
-            op = api.remove_file(local_path(request.path), expected=state.version)
+            op = api.remove_file(
+                local_path(request.path), confirmed=True, expected=state.version
+            )
         elif isinstance(request, args.RemoveDocument):
-            op = api.remove_document(request.document_id, expected=state.version)
+            op = api.remove_document(
+                request.document_id, confirmed=True, expected=state.version
+            )
         elif isinstance(request, args.SetScope):
             op = scope(api, request)
         elif isinstance(request, args.SetAnalysisSettings):
@@ -377,13 +397,21 @@ class Commands:
             image = None
             if op.status == Status.SUCCEEDED:
                 result.update(extra)
-                if isinstance(request, args.ImportFiles) and request.mode == "append":
-                    result["outside_scope_count"] = current.outside_after_append(state)
+                if isinstance(request, args.ImportFiles):
+                    imported = current.total_count
+                    if request.mode == "append":
+                        imported -= state.total_count
+                        result["outside_scope_count"] = current.outside_after_append(
+                            state
+                        )
+                    result["imported_count"] = imported
                 if isinstance(request, args.GenerateCloud) and request.thumbnail:
                     image = api.workspace.export_png
                     result["image_kind"] = "cloud"
             elif op.status == Status.FAILED:
                 result["reason"] = "operation_failed"
+                if isinstance(request, args.ImportFiles):
+                    result.update(extra, imported_count=0)
             return Reply(result, image)
 
         return Pending(op, finish)

@@ -37,24 +37,38 @@ class ImportConfirmation:
         self.review = ImportReview(batch, append)
         return Reason.IMPORT_REVIEW
 
-    def remove_last(self) -> Operation:
-        """移除最后一篇前请求确认。"""
-        self.begin()
-        self._pending = ()
-        return self._jobs.prompt("remove", Reason.CONFIRM_REPLACE)
-
     @property
     def removing_file(self) -> Path | None:
         """当前等待确认的文件路径。"""
         return self._pending if isinstance(self._pending, Path) else None
 
-    def remove_file(self, path: Path) -> Operation:
-        """锁定本次确认的来源版本，按工作区内的路径核对文件。"""
+    def remove_last(self, *, confirmed: bool) -> Operation:
+        """已按标识核对最后一篇时，通过空集合清空工作区。"""
+        return self._remove((), confirmed)
+
+    def remove_file(self, path: Path, *, confirmed: bool) -> Operation:
+        """只接受当前工作区内的来源路径。"""
         if path not in self._work.file_counts:
             return Operation.blocked(Reason.INVALID_ARGUMENT)
+        return self._remove(path, confirmed)
+
+    def _remove(self, target: Path | tuple[()], confirmed: bool) -> Operation:
+        """确认方式仅对本次移除生效，手动操作保留原任务号和来源版本。"""
+        if confirmed:
+            self._apply(target)
+            self._jobs.changed.emit()
+            return Operation()
         self.begin()
-        self._pending = path
-        return self._jobs.prompt("remove_file", Reason.CONFIRM_REPLACE)
+        self._pending = target
+        kind = "remove_file" if isinstance(target, Path) else "remove"
+        return self._jobs.prompt(kind, Reason.CONFIRM_REPLACE)
+
+    def _apply(self, target: tuple[Document, ...] | Path) -> None:
+        """两种确认方式共用来源移除和原文替换逻辑。"""
+        if isinstance(target, Path):
+            self._work.remove_file(target)
+        else:
+            self._work.replace_documents(target)
 
     def install(self, items: tuple[Document, ...], append: bool) -> None:
         """按已确认的导入方式追加或替换原文。"""
@@ -127,10 +141,7 @@ class ImportConfirmation:
         if not self.valid():
             return self._finish(Status.BLOCKED, Reason.REVISION_CHANGED)
         assert self._pending is not None
-        if isinstance(self._pending, Path):
-            self._work.remove_file(self._pending)
-        else:
-            self._work.replace_documents(self._pending)
+        self._apply(self._pending)
         return self._finish(Status.SUCCEEDED)
 
     def valid(self) -> bool:

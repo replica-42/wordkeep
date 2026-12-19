@@ -66,6 +66,31 @@ def test_cancel_append_and_reject_stale_replacement(api, tmp_path, control, sour
     assert api.snapshot().source == "empty" and api.snapshot().task is None
 
 
+def test_confirmed_import_checks_cancellation_and_source(loaded, control, tmp_path):
+    """读取完成后再取消或换源，已确认的批次也要丢弃，下一次手动导入仍需确认。"""
+    api = loaded
+    before = api.snapshot()
+    path = tmp_path / "随笔.txt"
+    path.write_text("江边散步", encoding="utf-8")
+    cancelled = api.import_files([path], confirmed=True)
+    control.run()
+    api.cancel(cancelled.task_id)
+    control.deliver()
+    assert cancelled.status == Status.CANCELLED and api.snapshot() == before
+
+    stale = api.import_files([path], confirmed=True)
+    control.run()
+    current = api.workspace.documents[:1]
+    api.workspace.replace_documents(current)
+    control.deliver()
+    assert stale.status == Status.BLOCKED and stale.reason == Reason.REVISION_CHANGED
+    assert api.workspace.documents == current and api.confirmation is None
+
+    manual = control.finish(api.import_files([path]), Status.WAITING)
+    assert manual.reason == Reason.CONFIRM_REPLACE
+    assert api.cancel_import() is manual and api.workspace.documents == current
+
+
 def test_failed_or_declined_import_preserves_source(
     analyzed, control, tmp_path, source
 ):

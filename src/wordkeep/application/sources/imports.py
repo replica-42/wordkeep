@@ -93,6 +93,8 @@ def read_batch(
         """记录按文件与行号检查来源，普通文章额外检查正文。"""
         if entry.error:
             raise ValueError(entry.error)
+        if entry.info is None and entry.path.suffix.lower() not in IMPORT_FORMATS:
+            raise ValueError("不支持的文件格式")
         source = DocumentOrigin(*entry.source)
         if entry.path.suffix.lower() in RECORD_FORMATS and entry.info is None:
             if source.path in seen:

@@ -15,7 +15,8 @@ read 通过搜索结果的 document_id 分段读取。每次请求重新获取�
 set_scope 选择全部或无日期，remove_document 按标识移除当前范围内的原文。
 files() 按文件名和路径返回全部来源的 (路径, 剩余篇数) 元组，供窗口和 MCP 共用。
 remove_file(path) 按来源路径移除全部相关原文，覆盖当前筛选范围外的内容。
-整份移除或移除最后一篇原文需要窗口确认。移除仅改变工作区，保留磁盘上的文件。
+窗口手动操作时，批量导入、替换、整份移除和移除最后一篇原文都需要用户确认。
+MCP 通过 confirmed=True 确认本次请求。两种入口都保留磁盘上的文件。
 set_analysis_settings 保存最少出现次数，
 AnalysisSettings 给出当前次数和词长下限。empty_hint 给出分析无词时的提示。
 terms() 返回含归属的 TermCount，sort_by 和 ascending 只用于当前查询。

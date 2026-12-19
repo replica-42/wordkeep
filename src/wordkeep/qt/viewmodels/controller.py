@@ -106,13 +106,16 @@ class Workbench(Reading):
             self.setPicking(False)
             self._documents.close_reader(reset_list=period)
             self.details.reset()
-            # 文件页管理全部来源。追加和整份移除留在本页，筛选后展示命中的原文。
+            # 追加和移除保留文件页。调用方已确认的移除同步完成，没有等待中的任务。
             keep_files = (
                 self.detail_index == 2
                 and after.total_count
                 and source
-                and before.task
-                and before.task.kind in ("append", "remove_file")
+                and (
+                    before.task.kind in ("append", "remove_file")
+                    if before.task
+                    else after.total_count < before.total_count
+                )
             )
             if not keep_files:
                 self.detail_index = 0 if after.term_count is not None else 1

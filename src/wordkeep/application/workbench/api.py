@@ -29,7 +29,7 @@ from wordkeep.application.workbench.queries import (
 )
 from wordkeep.domain.analysis import MAX_MIN_OCCURRENCES
 from wordkeep.domain.cloud import Mask, TextMaskSettings
-from wordkeep.domain.sources import Scope
+from wordkeep.domain.sources import Batch, Scope
 from wordkeep.domain.wordlists import Membership, WordListSnapshot
 from wordkeep.domain.workspace import Revision, Workspace
 from wordkeep.engines.analysis import AnalysisRunner
@@ -174,12 +174,15 @@ class WorkbenchAPI:
         paths: Sequence[Path],
         *,
         append: bool = False,
+        confirmed: bool = False,
+        on_batch: Callable[[Batch], None] | None = None,
         expected: Expected = None,
     ) -> Operation:
         """统一读取记录文件、普通文档、目录与 ZIP。
 
-        替换已有原文时，单个文件由窗口确认，批量文件统一在清单中确认。
-        append=True 时保留当前筛选并追加原文。批量导入返回等待选择的操作，
+        append=True 时保留当前筛选并追加原文。confirmed=True 表示调用方已确认
+        本次操作，直接提交全部可用项。on_batch 在工作台线程接收本次扫描结果。
+        默认由窗口确认替换和批量选择。批量导入返回等待选择的操作，
         查看 import_review 后用同一任务号提交行号。下面使用默认同步执行方式。
 
         >>> from tempfile import TemporaryDirectory
@@ -202,13 +205,17 @@ class WorkbenchAPI:
         """
         if reason := self.unavailable(Action.IMPORT, expected=expected):
             return Operation.blocked(reason)
-        return self._work.sources.load(tuple(paths), append)
+        return self._work.sources.load(
+            tuple(paths), append, confirmed=confirmed, on_batch=on_batch
+        )
 
-    def remove_document(self, key: str, *, expected: Expected = None) -> Operation:
-        """按内部标识移除当前范围内的原文，工作区最后一篇需要确认。"""
+    def remove_document(
+        self, key: str, *, confirmed: bool = False, expected: Expected = None
+    ) -> Operation:
+        """按标识移除当前范围内的原文，最后一篇默认交给窗口确认。"""
         if reason := self.unavailable(Action.REMOVE_DOCUMENT, expected=expected):
             return Operation.blocked(reason)
-        return self._work.sources.remove(key)
+        return self._work.sources.remove(key, confirmed=confirmed)
 
     def files(self) -> tuple[tuple[Path, int], ...]:
         """按文件名和完整路径列出工作区中的来源及其剩余篇数，包含筛选范围外的原文。"""
@@ -223,11 +230,13 @@ class WorkbenchAPI:
         """返回窗口正在确认移除的来源文件。"""
         return self._work.sources.confirmation.removing_file
 
-    def remove_file(self, path: Path, *, expected: Expected = None) -> Operation:
-        """请求从整个工作区移除文件关联的原文，确认后生效，保留磁盘文件。"""
+    def remove_file(
+        self, path: Path, *, confirmed: bool = False, expected: Expected = None
+    ) -> Operation:
+        """移除来源文件关联的全部原文。调用方已确认时直接生效，保留磁盘文件。"""
         if reason := self.unavailable(Action.REMOVE_FILE, expected=expected):
             return Operation.blocked(reason)
-        return self._work.sources.confirmation.remove_file(path)
+        return self._work.sources.confirmation.remove_file(path, confirmed=confirmed)
 
     def accept_import(
         self, selected: Iterable[int] | None = None, *, task_id: str | None = None

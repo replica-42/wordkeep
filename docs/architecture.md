@@ -25,7 +25,7 @@
 
 [导入解析器](../src/wordkeep/infrastructure/imports/__init__.py)从文件中提取正文和可选时间。[导入与查询](../src/wordkeep/application/sources/__init__.py)按文件组织清单，为每篇原文分配独立标识。[原文集合](../src/wordkeep/domain/sources/__init__.py)统一维护顺序、筛选和时间索引。[工作区](../src/wordkeep/domain/workspace/__init__.py)用同一份有序原文校验分析请求和缓存。Qt 和 MCP 通过[工作台](../src/wordkeep/application/workbench/__init__.py)读取范围与计数，共用追加、筛选和逐篇移除操作。文件页和 MCP 的 `list_files` 通过 `WorkbenchAPI.files()` 读取同一份清单，由 `Workspace.file_counts` 按 `DocumentOrigin.path` 汇总所有原文。整份移除时按来源版本确认，工作区一次性更新集合和分析结果。
 
-`application.tasks` 管理任务号、进度、取消和结果投递。以导入为例，`sources` 保存待确认的清单，`tasks` 保留原任务号。用户确认后，`sources` 核对来源版本并将选中的内容提交给 `Workspace`。
+`application.tasks` 管理任务号、进度、取消和结果投递。手动批量导入时，`sources` 保存待确认的清单，`tasks` 保留原任务号，用户勾选后提交。MCP 在发起本次导入时确认全部可用项，读取完成后直接提交。两条路径都核对来源版本，再一次性更新 `Workspace`。
 
 正式生成词云或重新排版时，[词云调度器](../src/wordkeep/application/cloud/runner.py)从后台线程启动一次性进程，只传入词频、排版参数和蒙版。子进程返回 PNG 和布局，工作台核对版本后再接收。取消或关闭窗口时，调度器终止本次生成进程。分词与词云进程共用 `infrastructure.system.watch_parent_exit` 监听父进程退出。固定布局换色、蒙版预览和文件导出沿用原有执行方式。
 

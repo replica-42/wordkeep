@@ -51,9 +51,9 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 > 先看当前窗口打开了什么。导入我选好的《游记.docx》，分析后列出出现最多的 20 个词。先给我看建议排除的词，等我确认后再改词表。
 
-> 把「日记.jsonl」和「随笔.md」一起追加到当前窗口。等我勾选确认后，先统计全部内容，再单独列出无日期原文里的高频词。
+> 把「日记.jsonl」和「随笔.md」一起追加到当前窗口。告诉我追加了多少篇、跳过了哪些文件。先统计全部内容，再单独列出无日期原文里的高频词。
 
-> 从工作区移除整份「日记.jsonl」，保留其他文件。先告诉我会移除多少篇，等我在窗口里确认。
+> 从工作区移除整份「日记.jsonl」，保留其他文件。先告诉我会移除多少篇，等我在对话里同意后再移除。
 
 > 找出提到「书店」的记录，按日期列出原文片段。再读一下最近那条记录的全文，告诉我当时在读什么。
 
@@ -65,7 +65,9 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 > 我手动换好了配色，请把当前这版导出到桌面，文件名用「三月.png」。如果重名，保留原文件并换个名字。
 
-替换已有内容、批量选择文件、整份移除文件或移除最后一篇原文时，拾言会在窗口中等你确认。词表修改会保存在本机，对以后导入的内容也生效。个人词典帮助识别专名，命中的整词跳过词长和最低次数限制。停用词按整词排除。恢复为普通词会将它从两张表中移出。
+通过助手导入、替换或移除原文时，助手按你的要求确认操作，拾言直接更新窗口。如果想先看影响，可以告诉助手「等我同意再执行」。自己在窗口里操作时，仍可勾选文件、确认替换或取消移除。
+
+词表修改会保存在本机，对以后导入的内容也生效。个人词典帮助识别专名，命中的整词跳过词长和最低次数限制。停用词按整词排除。恢复为普通词会将它从两张表中移出。
 
 ## 工具调用约定
 
@@ -74,10 +76,10 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 | 工具 | 校验 | 参数和结果 |
 | --- | --- | --- |
 | `get_state` | 查询 | 当前素材、范围、分析设置、分析结果、工作台错误、词表摘要、排版、成图、任务和受限原因。有当前原文或词语时附上 `focus`。传 `options=true` 还会列出字体和调色盘名称。 |
-| `import_files` | 版本 | `paths` 为本机绝对路径数组。可混选 JSONL、NDJSON、TXT、MD、DOC、DOCX、ZIP 和文件夹。文件夹与 ZIP 递归读取普通文章。默认 `mode="replace"` 替换全部，`mode="append"` 追加并保留范围。 |
+| `import_files` | 版本 | `paths` 为本机绝对路径数组。可混选 JSONL、NDJSON、TXT、MD、DOC、DOCX、ZIP 和文件夹。文件夹与 ZIP 递归读取普通文章。一次导入全部有效项。保留已有内容和范围时传 `mode="append"`。默认 `mode="replace"` 会替换全部。 |
 | `list_files` | 查询 | 列出工作区全部来源，按文件名和路径排序。每项含文件名 `name`、绝对路径 `path` 和剩余篇数 `document_count`。返回文件总数 `total` 和下一页起点 `next_offset`，可传 `expected_version` 核对版本。 |
-| `remove_file` | 版本 | 传 `list_files` 返回的 `path`。在窗口确认后移除这个文件的所有原文，包括筛选范围外的内容。ZIP 整包移除，文件夹内的普通文档按文件移除。磁盘原件保留。 |
-| `remove_article` | 版本 | 传 `search_documents` 返回的 `document_id`，从工作区移除当前范围内的一篇文章或一条记录。移除最后一篇时在窗口确认。保留原文件。 |
+| `remove_file` | 版本 | 传 `list_files` 返回的 `path`。直接移除这个文件的所有原文，包括筛选范围外的内容。ZIP 整包移除，文件夹内的普通文档按文件移除。磁盘原件保留。 |
+| `remove_article` | 版本 | 传 `search_documents` 返回的 `document_id`，从工作区移除当前范围内的一篇文章或一条记录。移除最后一篇后工作区清空，保留原文件。 |
 | `set_scope` | 版本 | `kind="all"` 选全部内容，`kind="undated"` 只选无日期原文，`kind="year"` 配合 `year` 选全年。`month` 和 `hour` 同时传年份和对应数值。`day` 传日期，`range` 传含首尾的 `start`、`end`。日期格式为 YYYY-MM-DD。 |
 | `set_analysis_settings` | 版本 | 传正整数 `min_occurrences` 保存最少出现次数。设置对后续导入也生效。修改后按需重新分析。 |
 | `analyze` | 版本 | 分析当前范围，复用有效结果。`analysis="empty"` 表示已分析，符合筛选条件的词数为零。`empty_hint` 给出当前次数要求和短文本提示。 |
@@ -99,16 +101,18 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 记录文件逐行读取日期，允许省略日期字段。普通文章优先使用 Markdown 文档头的 `date`，其次取文件名开头的 `YYYY-MM-DD`。参阅[导入示例](Usage.md#1-导入内容并分析词频)。一份 JSONL 内也能同时包含有日期和无日期的原文，此时 `source="records"`，日期覆盖情况由 `dated_count` 和 `undated_count` 给出。
 
-1. 调用 `get_state`，用返回的版本调用 `import_files(paths=["/Users/mei/日记.jsonl", "/Users/mei/随笔.md"], mode="append", expected_version=…)`。遇到 `waiting` 时让用户在窗口选择文件，确认后重新读取状态。
-2. `source="mixed"` 表示同时有记录和普通文章。`total_count`、`dated_count`、`undated_count` 分别是总篇数、有日期篇数、无日期篇数。`scope_count` 是当前分析篇数。追加直接成功时，`outside_scope_count` 表示这一批在当前范围外的新增篇数。
+1. 调用 `get_state`，用返回的版本调用 `import_files(paths=["/Users/mei/日记.jsonl", "/Users/mei/随笔.md"], mode="append", expected_version=…)`。下一步使用导入结果中的 `version`。
+2. `source="mixed"` 表示同时有记录和普通文章。`total_count`、`dated_count`、`undated_count` 分别是总篇数、有日期篇数、无日期篇数。`scope_count` 是当前分析篇数。`imported_count` 是本次导入篇数，追加时 `outside_scope_count` 表示其中落在当前范围外的篇数。
 3. 一起统计时调用 `set_scope(kind="all", expected_version=…)`，只分析无日期原文可用 `kind="undated"`。每次切换后用新版本调用 `analyze` 和 `list_terms`。
 4. 判断当前范围时以 `scope` 为准，取值为 `all`、`undated` 或 `range`，空工作区为 `null`。当 `scope="range"` 时，`period` 给出日期和可选小时。即使日期跨度覆盖所有年份，范围也只包含有日期的原文。
+
+同批有文件读取失败时，仍会导入其他有效文件。`skipped_files` 列出重复项，`failed_files` 列出失败项，两者都包含名称、位置和原因。`scan_skipped` 按原因汇总文件夹和 ZIP 扫描时跳过的项目。追加时整批重复会返回成功，新增 0 篇。整批读取失败会返回 `operation_failed`。这两种情况都保留已有原文和分析结果。
 
 ## 从工作区移除一个文件
 
 调用 `list_files`，按文件名和路径核对来源。同一份 JSONL 含有 212 篇原文时，文件清单会返回一项，`document_count` 为 212。即使当前日期范围只选中了 148 篇，整份移除仍会影响这 212 篇。
 
-将这一项的 `path` 和清单的 `version` 分别传给 `remove_file` 的 `path` 和 `expected_version`。收到 `waiting` 后等用户在窗口确认或取消，再调用 `list_files` 查看剩余文件。只需移除其中一篇时，用 `search_documents` 查询标识，再调用 `remove_article`。
+将这一项的 `path` 和清单的 `version` 分别传给 `remove_file` 的 `path` 和 `expected_version`。调用成功后可用 `list_files` 核对剩余文件。只需移除其中一篇时，用 `search_documents` 查询标识，再调用 `remove_article`。
 
 ## 从词频回到原文
 
@@ -125,7 +129,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 - `get_state` 的 `analysis_settings` 包含最少出现次数 `min_occurrences` 和只读的最小词长 `min_word_length`。设置页编辑期间，Agent 读取的是已保存的值。
 - `date_draft=true` 表示窗口里有尚未提交的日期。完成日期编辑或用 `set_scope` 选定有效范围后，可以继续分析、生成和导出。
 - 操作失败时查看返回的 `message`，也可用 `get_state.error` 查看工作台的当前错误。生成和换色期间，请等待任务结束再应用或清除蒙版。
-- 收到 `waiting` 时，请用户在当前窗口处理确认或导入清单，随后重新读取状态。
+- 若操作因 `import_review` 或 `confirm_replace` 受阻，说明窗口里有用户手动发起的操作。等用户处理后重新调用 `get_state`，再核对目标和版本。
 - 收到 `revision_changed` 时，读取最新状态，核对用户刚才的操作再继续。收到 `mask_changed` 时，重新预览蒙版。
 - 收到 `busy` 时，通过 `get_state` 查看任务。断开客户端会结束本次等待，已提交的任务仍由窗口管理。重连后可以继续查看进度，或按任务号取消。
 - 文件路径返回 `invalid_argument` 时，请检查是否使用本机绝对路径，导出时还要包含文件名。

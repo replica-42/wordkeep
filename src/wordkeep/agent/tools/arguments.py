@@ -44,9 +44,10 @@ class ImportFiles(Change):
     目录与 ZIP 递归读取普通文章。文章优先读取 Markdown 顶层 date，
     其次读取文件名开头的 YYYY-MM-DD。记录文件请直接选中，每行需要 text 或
     content，日期 created_at 或 create_at 可省略。
-    replace 替换全部。append 保留当前范围，追加记录或文章，跳过已导入的来源。
-    批量导入按文件勾选。成功追加后 outside_scope_count 表示本次新增中落在范围外的篇数。
-    waiting 时请用户在窗口确认。
+    调用即确认，直接导入全部有效文件。保留当前内容时明确传 mode="append"。
+    默认 replace 会替换全部，仅在空工作台或用户明确要求替换时使用。
+    imported_count 为本次导入篇数，追加时 outside_scope_count 为新增中范围外的篇数。
+    skipped_files、failed_files 和 scan_skipped 分别列出重复项、失败项和跳过统计。
     """
 
     paths: Annotated[list[Text], Field(min_length=1, max_length=500)]
@@ -57,7 +58,7 @@ class RemoveFile(Change):
     """按 list_files 返回的 path 移除整个来源，保留磁盘文件。
 
     移除该文件在工作区的全部原文，包括当前筛选范围外的原文及 ZIP 中的成员。
-    返回 waiting 时由用户在窗口确认，随后调用 list_files 核对结果。
+    先核对用户指定的来源、路径和受影响篇数。调用即确认，直接生效。
     """
 
     path: Text = Field(description="list_files 返回的完整文件路径")
@@ -66,7 +67,7 @@ class RemoveFile(Change):
 class RemoveDocument(Change):
     """从当前分析范围中移除一条记录或一篇普通文章，保留磁盘上的原文件。
 
-    document_id 来自 search_documents。最后一篇由用户在窗口确认。
+    document_id 来自 search_documents。调用即确认，移除最后一篇会清空工作区。
     移除后重新分析。当前范围变空时自动回到全部内容。
     """
 
@@ -261,7 +262,7 @@ class ExportPng(Change):
 class CancelTask(Arguments):
     """只取消与 get_state.task.id 一致且可取消的前台任务。
 
-    等待窗口确认时请用户处理。
+    窗口中由用户发起的待确认操作由用户自行处理。
     """
 
     task_id: Text

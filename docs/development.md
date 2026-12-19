@@ -46,7 +46,7 @@ with TemporaryDirectory() as directory:
         api.shutdown()
 ```
 
-默认在调用线程执行。桌面宿主可传入 `dispatch` 将进度和完成回调排回工作台所属线程，通过 `api.changed.connect(callback)` 订阅变化。导入遇到 `WAITING` 时，按 `reason` 处理文件清单、来源替换或最后一篇原文的移除，沿用同一任务号。退出前调用 `request_close()` 取消运行中的任务并释放资源。
+默认在调用线程执行。桌面宿主可传入 `dispatch` 将进度和完成回调排回工作台所属线程，通过 `api.changed.connect(callback)` 订阅变化。窗口操作遇到 `WAITING` 时，按 `reason` 处理文件清单、来源替换、整份移除或最后一篇原文的移除，沿用同一任务号。退出前调用 `request_close()` 取消运行中的任务并释放资源。
 
 `api.terms()` 默认按出现次数降序返回词频，次数相同的词按词语升序排列。传入 `sort_by="document_count"` 可按篇数降序查询，传入 `ascending=True` 可改为升序。每次查询先筛选、再排序、最后分页，工作台只读取本次传入的排序参数。工作台通过命中标识回查原文，跳过例句采集。
 
@@ -56,7 +56,7 @@ with TemporaryDirectory() as directory:
 
 ## 工作区与用户数据
 
-[工作区](../src/wordkeep/domain/workspace/__init__.py)统一维护原文、分析时段、回顾年份、词表快照、分析结果和成图。[导入模块](../src/wordkeep/application/sources/__init__.py)将[本地文件](../src/wordkeep/infrastructure/imports/)解析得到的字段组装成按文件分组的导入清单，调用方确认后再替换或追加。传给分词引擎的每篇原文只包含标识和正文。
+[工作区](../src/wordkeep/domain/workspace/__init__.py)统一维护原文、分析时段、回顾年份、词表快照、分析结果和成图。[导入模块](../src/wordkeep/application/sources/__init__.py)将[本地文件](../src/wordkeep/infrastructure/imports/)解析得到的字段组装成按文件分组的导入清单，确认后再替换或追加。MCP 为本次 `import_files`、`remove_file` 或 `remove_document` 传 `confirmed=True`，导入时用 `on_batch` 收集本批跳过和失败的文件。传给分词引擎的每篇原文只包含标识和正文。
 
 工作台通过 [`open_workspace(preferences)`](../src/wordkeep/application/workbench/__init__.py) 恢复排版和分析设置。[Preferences](../src/wordkeep/application/settings/__init__.py) 默认使用桌面版用户目录。开发和测试时可传入临时目录，隔离 `config.json`、`wordlists/` 和 `workspace/`。
 

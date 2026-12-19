@@ -5,6 +5,7 @@ import json
 from contextlib import asynccontextmanager
 from threading import Event, get_ident
 from unittest.mock import Mock
+from zipfile import ZipFile
 
 import httpx
 import pytest
@@ -121,14 +122,16 @@ def test_http_tools(tmp_path, font_path):
             )
             v = imported["version"]
             assert api.snapshot().total_count == 2
-            waiting = await call(
-                session, "import_files", paths=[str(source)], expected_version=v
+            replaced = await call(
+                session,
+                "import_files",
+                paths=[str(source)],
+                mode="replace",
+                expected_version=v,
             )
-            assert (
-                waiting["status"] == "waiting"
-                and waiting["reason"] == "confirm_replace"
-            )
-            api.confirm_replace(False, task_id=waiting["task_id"])
+            assert replaced["status"] == "succeeded" and replaced["imported_count"] == 2
+            assert replaced["version"] != v and api.confirmation is None
+            v = replaced["version"]
             for fields in (
                 dict(kind="year", year=2025),
                 dict(kind="day", day="2026-03-02"),
@@ -461,8 +464,8 @@ def test_client_disconnect_leaves_task_in_window(tmp_path, font_path):
     asyncio.run(exercise())
 
 
-def test_batch_review_append_and_change_after_preview(tmp_path, font_path):
-    """导入清单只由窗口裁定，追加保留已有文章，蒙版源文件改动后要求重新预览。"""
+def test_batch_append_and_change_after_preview(tmp_path, font_path):
+    """目录自动导入全部文章，重复追加保持版本，蒙版改动后要求重新预览。"""
 
     async def exercise():
         async with host(tmp_path, font_path) as (api, _, _, session):
@@ -471,17 +474,15 @@ def test_batch_review_append_and_change_after_preview(tmp_path, font_path):
             folder.mkdir()
             (folder / "a.md").write_text("一起散步", encoding="utf-8")
             (folder / "b.txt").write_text("读书", encoding="utf-8")
-            review = await call(
+            one = await call(
                 session,
                 "import_files",
                 paths=[str(folder)],
                 expected_version=state["version"],
             )
-            assert review["status"] == "waiting" and review["reason"] == "import_review"
-            assert api.snapshot().source == "empty"
-            api.accept_import([0], task_id=review["task_id"])
-            one = await call(session, "get_state")
-            assert one["source"] == "articles" and one["total_count"] == 1
+            assert one["status"] == "succeeded" and one["source"] == "articles"
+            assert one["total_count"] == one["imported_count"] == 2
+            assert api.import_review is None and api.snapshot().task is None
             two = await call(
                 session,
                 "import_files",
@@ -489,7 +490,9 @@ def test_batch_review_append_and_change_after_preview(tmp_path, font_path):
                 mode="append",
                 expected_version=one["version"],
             )
-            assert two["total_count"] == 2
+            assert two["total_count"] == 2 and two["imported_count"] == 0
+            assert two["version"] == one["version"]
+            assert two["skipped_files"][0]["name"] == "b.txt"
             page = await call(session, "search_documents", query="散步")
             (item,) = page["documents"]
             assert item["title"] == "a.md" and item["date"] is None
@@ -510,6 +513,71 @@ def test_batch_review_append_and_change_after_preview(tmp_path, font_path):
                 error="mask_changed",
             )
             assert api.snapshot().layout.mask_kind == "none"
+
+    asyncio.run(exercise())
+
+
+def test_import_usable_files_and_report_exclusions(tmp_path, font_path):
+    """自动提交可用项，按文件汇报错误。整批重复或替换失败时保留分析结果。"""
+    archive = tmp_path / "随笔.zip"
+    with ZipFile(archive, "w") as bundle:
+        bundle.writestr("三月/1.txt", "江边散步")
+        bundle.writestr("三月/2.md", "江边散步")
+        bundle.writestr("三月/3.txt", "")
+        bundle.writestr("三月/照片.png", b"")
+    records = tmp_path / "记录.jsonl"
+    records.write_text('{"text":"清晨"}\n{"text":"黄昏"}', encoding="utf-8")
+    broken = tmp_path / "格式错误.ndjson"
+    broken.write_text("{}", encoding="utf-8")
+    unsupported = tmp_path / "旧稿.pdf"
+    unsupported.write_bytes(b"")
+
+    async def exercise():
+        async with host(tmp_path, font_path) as (api, _, _, session):
+            original = await call(session, "get_state")
+            result = await call(
+                session,
+                "import_files",
+                paths=[str(p) for p in (archive, records, broken, unsupported)],
+                expected_version=original["version"],
+            )
+            assert result["status"] == "succeeded"
+            assert result["imported_count"] == result["total_count"] == 3
+            assert result["scan_skipped"] == {"其他格式": 1}
+            (duplicate,) = result["skipped_files"]
+            assert duplicate["name"] == "2.md" and "1.txt" in duplicate["reason"]
+            assert duplicate["location"] == "随笔.zip/三月"
+            errors = {item["name"]: item["reason"] for item in result["failed_files"]}
+            assert "正文为空" in errors["3.txt"]
+            assert "第 1 行" in errors[broken.name]
+            assert "不支持" in errors[unsupported.name]
+            assert "江边散步" not in str(result)
+            assert api.snapshot().task is None and api.import_review is None
+
+            ready = await call(session, "analyze", expected_version=result["version"])
+            version = ready["version"]
+            analysis = api.workspace.current_analysis
+            skipped = await call(
+                session,
+                "import_files",
+                paths=[str(records), str(records)],
+                mode="append",
+                expected_version=version,
+            )
+            assert skipped["imported_count"] == skipped["outside_scope_count"] == 0
+            assert len(skipped["skipped_files"]) == 2 and skipped["version"] == version
+            failed = await call(
+                session,
+                "import_files",
+                paths=[str(broken), str(unsupported)],
+                mode="replace",
+                expected_version=version,
+                error="operation_failed",
+            )
+            assert failed["imported_count"] == 0 and len(failed["failed_files"]) == 2
+            assert failed["version"] == version and failed["total_count"] == 3
+            assert analysis is not None and api.workspace.current_analysis is analysis
+            assert api.confirmation is None and api.snapshot().task is None
 
     asyncio.run(exercise())
 
@@ -742,6 +810,13 @@ def test_remove_article_by_document_id(tmp_path, font_path):
             await call(session, "remove_article", **args, error="revision_changed")
             remaining = await call(session, "search_documents")
             assert remaining["documents"][0]["title"] == "散步.txt"
+            last = await call(
+                session,
+                "remove_article",
+                document_id=remaining["documents"][0]["document_id"],
+                expected_version=remaining["version"],
+            )
+            assert last["status"] == "succeeded" and last["source"] == "empty"
             for name, body in files.items():
                 assert (tmp_path / "source" / name).read_text(encoding="utf-8") == body
 
@@ -762,13 +837,13 @@ def test_list_and_remove_files_by_path(tmp_path, font_path):
             assert (await call(session, "get_state"))["unavailable"][
                 "remove_file"
             ] == "no_source"
-            review = await call(
+            imported = await call(
                 session,
                 "import_files",
                 paths=[str(second), str(first)],
                 expected_version=empty["version"],
             )
-            api.accept_import(task_id=review["task_id"])
+            assert imported["status"] == "succeeded" and imported["total_count"] == 2
             await call(
                 session,
                 "list_files",
@@ -795,14 +870,14 @@ def test_list_and_remove_files_by_path(tmp_path, font_path):
                 error="invalid_argument",
             )
             first.rename(tmp_path / "已移动.txt")
-            pending = await call(
+            removed = await call(
                 session,
                 "remove_file",
                 path=page["files"][0]["path"],
                 expected_version=v,
             )
-            assert pending["status"] == "waiting"
-            api.confirm_replace(True, task_id=pending["task_id"])
+            assert removed["status"] == "succeeded" and removed["total_count"] == 1
+            assert api.confirmation is None and removed["version"] != v
             assert (await call(session, "list_files"))["files"] == more["files"]
             assert second.read_text(encoding="utf-8") == "夕阳"
 

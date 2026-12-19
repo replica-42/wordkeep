@@ -33,14 +33,17 @@
     reason 表示等待或阻止原因，error 保存失败说明。通过 changed.connect(fn)
     订阅工作台或单次操作的变化，fn 为无参回调，返回值用于取消订阅。
 
-    import_files(paths, *, append=False) 读取日期可选的记录和文章。
-    替换已有原文前由窗口确认。操作进入 WAITING 后，
+    import_files(paths, *, append=False, confirmed=False, on_batch=None)
+    读取记录和文章。on_batch 接收本次扫描的 Batch。默认由窗口确认替换和批量选择。
+    进入 WAITING 后，
     reason 为 IMPORT_REVIEW 时，从 import_review 取得 ImportReview 清单，
     用 accept_import(selected) 提交从 0 开始的行号。reason 为 CONFIRM_REPLACE
     时用 confirm_replace(accepted) 确认或放弃替换。两者均可用 cancel_import 取消。
     每一步可传入原 task_id。cancel(task_id) 请求中断正在执行的可取消任务。
     append=True 时追加新文件，已在列表中的来源会跳过。remove_document(key)
-    使用上述 document_id 从工作区移除当前范围的一篇原文，移除最后一篇前需要确认。
+    使用上述 document_id 从工作区移除当前范围的一篇原文。整份移除和移除最后一篇
+    默认由窗口确认。调用方已确认时，向本次导入或移除传 confirmed=True，
+    直接导入全部可用项或移除指定内容。
 
     set_scope(scope) 选择全部内容或无日期原文。set_year(year) 选择分析年份，
     None 恢复全部内容。set_dates(start, end)

@@ -1,4 +1,4 @@
-"""在工作台线程执行一次请求，让 HTTP 事件循环异步等待结果或用户确认。"""
+"""在工作台线程执行一次请求，让 HTTP 事件循环异步等待本次结果。"""
 
 import asyncio
 from collections.abc import Awaitable, Callable

@@ -13,7 +13,7 @@
 ## 交互约定
 
 - **按目标操作。** Agent 连续两次要求「分析范围设为三月」，范围仍是三月。界面保留再次点击三月回到全年的手势。
-- **用户可以随时接手。** 分析、生成、取消和确认沿用工作台流程。设置页正在确认整表修改时，Agent 等待用户处理。读取词频等查询保留用户的选中项和阅读位置。
+- **用户可以随时接手。** 分析、生成和取消沿用工作台流程。Agent 按用户意图确认自己发起的导入、替换和移除。窗口已有的手动确认由用户处理。读取词频等查询保留用户的选中项和阅读位置。
 - **以当前界面为准。** 用户在 Agent 预览后又换了素材或排版，针对旧预览的导出返回 `revision_changed`。
 
 ## 传输选型与生命周期
@@ -32,7 +32,7 @@ Agent 宿主 ── HTTP /mcp ── wordkeep.agent ── Qt 线程投递 ─�
 - 「设置 → Agent 连接」即时保存开关和端口。首次启动使用默认值，旧版 `agent.json` 自动保留开关并更新为 `enabled` 和 `port` 两项。切换端口只重启本窗口的服务，复制配置、安装指令和导出插件共用已保存的地址。
 - 后台线程绑定端口。端口已占用时，工作台照常打开，状态栏提供「更换端口」入口。Windows 多开时各窗口拥有独立工作台，已监听的窗口继续使用原端口。
 - 随[工作台窗口](../src/wordkeep/qt/shell/desktop.py)启停。最小化时继续服务。退出确认期间限制写操作，取消退出时恢复。确认关闭后停止接收请求，解除绑定，再释放工作台。macOS 从 Dock 重开会创建新工作台，必须重新读取状态。旧请求不能作用于新窗口。
-- Agent 使用本机绝对路径指定原文、蒙版和导出位置，应用按当前用户的文件权限执行。导出只创建新文件，同名时返回冲突。Agent 替换已有素材前先由用户在 Qt 确认，追加时按普通文件来源和正文去重，记录按实际路径与行号跳过已有行。
+- Agent 使用本机绝对路径指定原文、蒙版和导出位置，应用按当前用户的文件权限执行。导出只创建新文件，同名时返回冲突。工作台为空或用户明确要求替换时使用默认的 `replace`。保留已有素材时显式传 `mode="append"`，普通文章按来源和正文去重，记录按实际路径与行号跳过已有行。
 
 ### 模块职责
 
@@ -51,10 +51,10 @@ Agent 宿主 ── HTTP /mcp ── wordkeep.agent ── Qt 线程投递 ─�
 | 工具 | 输入和效果 |
 | --- | --- |
 | `get_state` | 返回版本、来源类型与数量、年份和范围、分析设置与状态、空结果提示、工作台错误、词表摘要、排版与已应用的蒙版、成图、任务及操作受限原因。可按需附带配色和字体选项。默认省略正文和完整路径。 |
-| `import_files` | 路径数组可以混选普通文章与记录文件。追加保留选中范围，文件清单和替换确认交给用户处理。 |
+| `import_files` | 路径数组可以混选普通文章与记录文件。一次导入全部有效项并返回 `imported_count`、`skipped_files`、`failed_files` 和 `scan_skipped`。追加保留选中范围，返回 `outside_scope_count`。 |
 | `list_files` | 分页返回整个工作区的文件清单。Qt 与 MCP 调用同一个 `WorkbenchAPI.files()`，按文件名和路径排序，计入筛选范围外的篇数。 |
-| `remove_file` | 按 `list_files` 返回的绝对路径和版本请求移除来源，窗口确认后一次更新工作区。同一压缩包中的成员统一移除。 |
-| `remove_article` | 按 `search_documents` 返回的 `document_id` 移除当前范围内的一篇文章或一条记录，保留磁盘文件。最后一篇由窗口确认。 |
+| `remove_file` | 按 `list_files` 返回的绝对路径和版本直接移除来源。同一压缩包中的成员统一移除。 |
+| `remove_article` | 按 `search_documents` 返回的 `document_id` 移除当前范围内的一篇文章或一条记录，保留磁盘文件。移除最后一篇后工作区清空。 |
 | `set_scope` | `all` 包括无日期原文，`undated` 只选无日期。全年、月份、日期和起止日期只筛选带日期的原文，小时筛选还要求有具体时刻。月和小时显式指定年份，日期范围包含首尾两天。 |
 | `set_analysis_settings` | 保存正整数 `min_occurrences`，Qt 与 MCP 共用设置文件、版本和结果失效规则。 |
 | `analyze` | 分析当前范围，复用有效结果。区分尚未分析、结果已过期、分析后没有符合条件的词。 |
@@ -131,8 +131,8 @@ Agent 宿主 ── HTTP /mcp ── wordkeep.agent ── Qt 线程投递 ─�
 工作台重开时创建新的实例标识。调用方原样传回 `task_id`，旧窗口的任务号在新窗口失效。
 
 - **版本校验。** [Snapshot.version](../src/wordkeep/application/workbench/queries.py) 由 `Revision`、回顾年份和图表选择派生。接入层将 `expected_version` 与当前快照的版本摘要比对，取消任务单独核对任务标识。桌面端在同一次调度中校验版本、检查可用性并提交命令。版本不符返回 `revision_changed`。任务进度、搜索和滚动位置不影响版本。
-- **任务交接。** 耗时命令订阅 `Operation.changed`，异步等待完成或用户确认。支持时转发进度。等待期间允许查询状态和取消，冲突的操作返回 `busy`。导入清单等待用户勾选时返回 `waiting` 和原因。用户处理后重新读取状态。
-- **取消任务。** 复用[主窗口「取消」和 Esc](../src/wordkeep/qt/qml/Main.qml)对应的 [TaskRunner.cancel](../src/wordkeep/application/tasks/runner.py)。读取原文时的导入与追加、当前范围分词、年度关键词分析和词云生成都响应任务停止信号。[词云调度器](../src/wordkeep/application/cloud/runner.py)收到信号后终止本次生成进程，保留上次有效成图。收到取消请求后先进入 `cancelling`，任务结束才报告 `cancelled`。导入清单的取消由确认流程处理。
+- **任务交接。** 耗时命令订阅 `Operation.changed`，异步等待完成并转发进度。运行期间允许查询状态和取消，冲突的操作返回 `busy`。MCP 提交导入、替换和移除时只为本次命令传 `confirmed=True`。若窗口已有手动确认，冲突的命令返回 `blocked` 和 `import_review` 或 `confirm_replace`，保留原任务及勾选项。
+- **取消任务。** 复用[主窗口「取消」和 Esc](../src/wordkeep/qt/qml/Main.qml)对应的 [TaskRunner.cancel](../src/wordkeep/application/tasks/runner.py)。读取原文时的导入与追加、当前范围分词、年度关键词分析和词云生成都响应任务停止信号。[词云调度器](../src/wordkeep/application/cloud/runner.py)收到信号后终止本次生成进程，保留上次有效成图。收到取消请求后先进入 `cancelling`，任务结束才报告 `cancelled`。手动导入清单由窗口确认或取消。
 - **连接中断。** [取消 MCP 请求](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation)或断线停止本次等待，已提交的工作台任务由用户或 `cancel_task` 控制。重连后先读状态。
 - **返回结果。** 按 [MCP 工具约定](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)提供结构化结果和简短说明。受阻或失败时标记 `isError`，附原因码。等待选择、分析结果为空各自保留业务含义。
 
@@ -150,7 +150,7 @@ Qt 和 Python 共用同一份 [WorkbenchAPI](../src/wordkeep/application/workben
 
 ## 接入测试
 
-[客户端测试](../tests/agent/test_mcp.py)通过本机 HTTP 调用全部 19 个工具，覆盖本机直连、目标与来源校验、绝对路径、文件清单和整份移除、进度、断线、取消、原文查询与移除、分析设置、空结果、错误详情、词表、两类蒙版及导出。[窗口集成测试](../tests/qt/test_agent.py)验证端口占用时继续导入、换端口后直连、重开窗口和手动关闭后的连接状态，以及两端交替追加、筛选、按标识查看命中、移除和取消确认。[Qt 端到端测试](../tests/e2e/test_agent.py)使用真实模型生成词云，手动换色后校验导出内容，重开窗口核对版本变更。
+[客户端测试](../tests/agent/test_mcp.py)通过本机 HTTP 调用全部 19 个工具，覆盖本机直连、目标与来源校验、绝对路径、文件清单和整份移除、进度、断线、取消、原文查询与移除、分析设置、空结果、错误详情、词表、两类蒙版及导出。[窗口集成测试](../tests/qt/test_agent.py)验证端口占用时继续导入、换端口后直连、重开窗口和手动关闭后的连接状态，以及两端交替追加、筛选、按标识查看命中、移除，以及手动确认与 MCP 请求的隔离。[Qt 端到端测试](../tests/e2e/test_agent.py)从 MCP 批量导入后连续完成真实模型分析与成图，手动换色后校验导出内容，重开窗口核对版本变更。
 
 ## 技能与插件
 
