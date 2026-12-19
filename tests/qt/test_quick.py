@@ -27,20 +27,30 @@ def test_qml(source, tmp_path):
     if env.get("WORDKEEP_E2E_VISIBLE") != "1":
         env["QT_QPA_PLATFORM"] = "offscreen"
     log = output / "run.log"
-    with log.open("wb") as stream:
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "tests.qt.quick",
-                str(tmp_path),
-                str(output),
-                str(source),
-            ],
-            env=env,
-            stdout=stream,
-            stderr=subprocess.STDOUT,
-            timeout=90,
+    log.unlink(missing_ok=True)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "tests.qt.quick",
+            str(tmp_path),
+            str(output),
+            str(source),
+        ],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=90,
+    )
+    report = log.read_bytes() if log.is_file() else b""
+    if result.stdout:
+        with log.open("ab") as stream:
+            stream.write(result.stdout)
+    if result.returncode or not report.strip():
+        reason = (
+            f"Qt Quick Test 退出码 {result.returncode}"
+            if result.returncode
+            else "Qt Quick Test 未生成报告"
         )
-    if result.returncode:
-        pytest.fail(log.read_text(encoding="utf-8", errors="replace"), pytrace=False)
+        details = (report + result.stdout).decode("utf-8", errors="replace")
+        pytest.fail(f"{reason}\n{details}", pytrace=False)

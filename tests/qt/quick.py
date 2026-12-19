@@ -50,5 +50,6 @@ class Setup(QObject):
 
 if __name__ == "__main__":
     profile, output, source = map(Path, sys.argv[1:])
-    args = [sys.argv[0], "-input", str(source), "-o", "-,txt", "-v1"]
+    # Windows 离屏运行时标准输出可能为空，让 Qt Test 直接写入报告文件。
+    args = [sys.argv[0], "-input", str(source), "-o", str(output / "run.log"), "-v1"]
     sys.exit(QUICK_TEST_MAIN_WITH_SETUP("wordkeep", Setup, args))
