@@ -178,7 +178,7 @@ class Reading(QObject):
         term = next((t for t in result.terms if t.text == word), None)
         if term:
             if work.timeline:
-                self._read_posts(term, work.timeline.visible)
+                self._read_posts(term, work.visible_documents)
             else:
                 self._articles.read_term(term)
 

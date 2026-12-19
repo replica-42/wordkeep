@@ -37,7 +37,8 @@ class Articles(QObject):
     @property
     def items(self) -> tuple[Document, ...]:
         """返回工作区中按导入顺序排列的文章。"""
-        return self.api.workspace.articles
+        work = self.api.workspace
+        return work.visible_documents if work.source == "articles" else ()
 
     def refresh(self, source_changed: bool) -> None:
         """按任务切换清单与确认提示，来源变化时重置阅读位置。"""

@@ -2,9 +2,9 @@
 
 from typing import Any
 
-from wordkeep.application import DateDraft, Snapshot, Status
+from wordkeep.application import Snapshot, Status
 from wordkeep.domain.analysis import StaleReason
-from wordkeep.domain.sources import Selection, Timeline
+from wordkeep.domain.sources import Scope, Selection
 
 STALE = {
     StaleReason.WORD_LISTS: "词表已更新",
@@ -73,22 +73,20 @@ def selection_label(selection: Selection) -> tuple[str, str]:
     return str(day), str(day)
 
 
-def scope_state(timeline: Timeline | None, draft: DateDraft | None) -> dict[str, Any]:
-    """根据时间线和未提交的日期输入生成范围与图表标签。"""
-    posts = timeline.records if timeline else ()
-    years = [str(y) for y in timeline.years] if timeline else []
-    count = len(timeline.visible) if timeline and not draft else 0
-    review_year = timeline.review.year if timeline else 0
-    start, end = (
-        (draft.start, draft.end)
-        if draft
-        else (
-            (str(timeline.period.start), str(timeline.period.end))
-            if timeline
-            else ("", "")
-        )
-    )
-    selection = timeline.selection if timeline and not draft else None
+def scope_state(snapshot: Snapshot) -> dict[str, Any]:
+    """用工作台快照中的范围、日期草稿和图表选择生成标签。"""
+    draft, period = snapshot.date_draft, snapshot.period
+    years = [str(y) for y in snapshot.years]
+    count = 0 if draft else snapshot.scope_count
+    review_year = snapshot.review_year or 0
+    if draft:
+        start, end = draft.start, draft.end
+    elif period:
+        start, end = str(period.start), str(period.end)
+    else:
+        start, end = "", ""
+    selection = None if draft else snapshot.selection
+    full_file = bool(years) and not draft and snapshot.scope is Scope.ALL
     year = start[:4]
     whole_year = year in years and start == f"{year}-01-01" and end == f"{year}-12-31"
     key = ""
@@ -103,17 +101,14 @@ def scope_state(timeline: Timeline | None, draft: DateDraft | None) -> dict[str,
     else:
         scope = f"{start}  –  {end}"
     return dict(
-        totalPosts=f"{len(posts):,}",
+        totalPosts=f"{snapshot.total_count:,}",
         scopeCount=f"{count:,}",
-        fullFile=bool(posts)
-        and not selection
-        and start == str(posts[-1].require_time().day)
-        and end == str(posts[0].require_time().day),
+        fullFile=full_file,
         scopeLabel=scope,
         start=start,
         end=end,
         years=years,
-        analysisYear=year if whole_year else "",
+        analysisYear=year if whole_year and not full_file else "",
         reviewYear=str(review_year),
         invalid=bool(draft),
         selectionKey=key,

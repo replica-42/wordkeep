@@ -90,14 +90,14 @@ class Workbench(Reading):
         after = self.api.snapshot()
         self._last = after
         source = before.revision.source != after.revision.source
-        period = source or before.period != after.period
+        period = source or before.scope != after.scope
         analysis = period or before.revision.analysis != after.revision.analysis
         year = source or before.review_year != after.review_year
         w = self.api.workspace
         if source:
             self.result_index = 0
         if period:
-            self.details.posts.replace(w.timeline.visible if w.timeline else ())
+            self.details.posts.replace(w.visible_documents if w.timeline else ())
             self.postPageChanged.emit()
         if analysis:
             self.closeReader()
@@ -178,18 +178,18 @@ class Workbench(Reading):
             return ""
         if w.records_path:
             return str(w.records_path)
-        if len(w.articles) == 1:
-            return str(w.articles[0].origin.path)
+        if len(w.documents) == 1:
+            return str(w.documents[0].origin.path)
         return ""
 
     @Property(dict, notify=changed)
     def state(self) -> dict[str, Any]:
         """合并业务快照与当前页签、输入草稿和提示。"""
         snapshot = self.api.snapshot()
-        scope = scope_state(self.api.workspace.timeline, snapshot.date_draft)
+        scope = scope_state(snapshot)
         articles = snapshot.source == "articles"
         if articles:
-            scope.update(scopeCount=f"{snapshot.scope_count:,}", scopeLabel="全部文章")
+            scope["scopeLabel"] = "全部文章"
         count = snapshot.term_count
         return dict(
             **task_state(snapshot, self._notice, self._error),
@@ -278,7 +278,7 @@ class Workbench(Reading):
         timeline = self.api.workspace.timeline
         if not timeline:
             return
-        if timeline.selection == select_period(timeline.review.year, kind, key):
+        if self.api.workspace.selection == select_period(timeline.year, kind, key):
             self.clearSelection()
         else:
             self.api.set_period(kind, key)

@@ -108,7 +108,7 @@ class DetailModels:
     @property
     def term_sources(self) -> Documents:
         """返回该次词频对应的全部原文。"""
-        return self.api.workspace.articles or tuple(self.posts.rows)
+        return self.api.workspace.visible_documents
 
     def reset(self) -> None:
         """新分析完成或原文变化时恢复默认查询。"""
@@ -142,8 +142,8 @@ class DetailModels:
             count=count,
             rows=[
                 dict(
-                    day=str(p.require_time().day),
-                    timestamp=p.require_time().display,
+                    day=str(p.timestamp.day) if p.timestamp else p.label,
+                    timestamp=p.timestamp.display if p.timestamp else p.label,
                     text=p.post.text,
                     marked=highlight(p.post.text, word)
                     if word
@@ -190,7 +190,7 @@ class DetailModels:
         term = self.current
         if term is None:
             return dict(word="", counts="", docs=0, examples="")
-        article = bool(self.api.workspace.articles)
+        article = self.api.workspace.source == "articles"
         counts = f"{term.occurrences:,} 次"
         if not article or len(self.term_sources) > 1:
             unit = "篇文章" if article else "条记录"
