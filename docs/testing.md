@@ -27,6 +27,8 @@ uv run --no-sync python -m pytest -q -ra
 
 ## 验证本机 MCP 连接
 
+使用真实助手时，按[江边手记试用步骤](../agent-eval/README.md)逐条发送提示。三个素材文件可验证全文切换、词频单选与多选、词表预查、时间筛选、蒙版和换色后导出。另有[结果核对表](../agent-eval/expected.md)。
+
 `uv run --no-sync python -m pytest -q tests/agent tests/e2e/test_agent.py` 使用临时配置目录和系统分配的本机端口，需要允许绑定 `127.0.0.1`。测试通过 MCP Python SDK 发起真实 HTTP 请求。[窗口测试](../tests/e2e/test_agent.py)验证服务默认启动和手动关闭后的选择保留，核对安装包导出、复制指令、端口冲突时继续导入、切换端口后重新连接、设置双向同步、最后一篇文章的移除确认、日期编辑和生成期间的操作限制、真实分词、手动换色后的版本冲突、导出图像字节和重开窗口后的状态。
 
 ## 查看窗口操作
