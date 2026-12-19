@@ -29,13 +29,15 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 > 先看当前窗口打开了什么。导入素材文件夹里的《游记.docx》，分析后列出出现最多的 20 个词。先给我看建议排除的词，等我确认后再改词表。
 
+> 把「日记.jsonl」和「随笔.md」一起追加到当前窗口。等我勾选确认后，先统计全部内容，再单独列出无日期文章里的高频词。
+
 > 找出提到「书店」的记录，按日期列出原文片段。再读一下最近那条记录的全文，告诉我当时在读什么。
 
 > 选中 2026 年 3 月的记录，分析后用加粗的「拾言」做文字蒙版。先给我看轮廓，再用实际词频生成一张词云给我看。
 
 > 我手动换好了配色，请把当前这版导出为「三月.png」。如果重名，保留原文件并换个名字。
 
-替换已有内容和挑选批量导入的文章时，拾言会在窗口中等你确认。词表修改会保存在本机，对以后导入的内容也生效。个人词典帮助识别专名，命中的整词跳过词长和最低次数限制。停用词按整词排除。恢复为普通词会将它从两张表中移出。
+替换已有内容、批量选择文件和移除最后一篇原文时，拾言会在窗口中等你确认。词表修改会保存在本机，对以后导入的内容也生效。个人词典帮助识别专名，命中的整词跳过词长和最低次数限制。停用词按整词排除。恢复为普通词会将它从两张表中移出。
 
 ## 工具调用约定
 
@@ -44,9 +46,9 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 | 工具 | 校验 | 参数和结果 |
 | --- | --- | --- |
 | `get_state` | 查询 | 当前素材、范围、分析设置、分析结果、工作台错误、词表摘要、排版、成图、任务、受限原因和目录授权状态。传 `options=true` 还会列出字体和调色盘名称。 |
-| `import_files` | 版本 | `paths` 为路径数组，相对于素材目录或位于其中的绝对路径。单个 JSONL 或 NDJSON 用 `mode="replace"`。TXT、MD、DOC、DOCX、ZIP 和递归读取的目录还可用 `mode="append"` 追加。 |
-| `remove_article` | 版本 | 传 `search_documents` 返回的 `document_id`，从本次分析移除这篇普通文章，保留原文件。移除最后一篇时在窗口确认。带日期的记录使用 `set_scope` 筛选。 |
-| `set_scope` | 版本 | 带日期记录可选 `kind="all"`，或用 `year` 选全年。`month` 和 `hour` 同时传年份和对应数值。`day` 传日期，`range` 传含首尾的 `start`、`end`。日期格式为 YYYY-MM-DD。 |
+| `import_files` | 版本 | `paths` 为路径数组，相对于素材目录或位于其中的绝对路径。可混选 JSONL、NDJSON、TXT、MD、DOC、DOCX、ZIP 和文件夹。文件夹与 ZIP 递归读取普通文章。默认 `mode="replace"` 替换全部，`mode="append"` 追加并保留范围。 |
+| `remove_article` | 版本 | 传 `search_documents` 返回的 `document_id`，从工作区移除当前范围内的一篇文章或一条记录。移除最后一篇时在窗口确认。保留原文件。 |
+| `set_scope` | 版本 | `kind="all"` 选全部内容，`kind="undated"` 只选无日期原文，`kind="year"` 配合 `year` 选全年。`month` 和 `hour` 同时传年份和对应数值。`day` 传日期，`range` 传含首尾的 `start`、`end`。日期格式为 YYYY-MM-DD。 |
 | `set_analysis_settings` | 版本 | 传正整数 `min_occurrences` 保存最少出现次数。设置对后续导入也生效。修改后按需重新分析。 |
 | `analyze` | 版本 | 分析当前范围，复用有效结果。`analysis="empty"` 表示已分析，符合筛选条件的词数为零。`empty_hint` 给出当前次数要求和短文本提示。 |
 | `list_terms` | 查询 | `query` 过滤词语，`sort_by` 可选 `occurrences`、`document_count`、`word`。默认按出现次数降序，`ascending=true` 改为升序。返回出现次数、覆盖篇数和词表归属。 |
@@ -63,11 +65,18 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 词频和词表分页的 `offset` 从 0 开始，`limit` 默认 50，范围 1–500。工具会同时返回结构化内容和 JSON 文本。蒙版和成图缩略图的长边最多 640 像素。
 
+## 一起分析日记和文章
+
+1. 调用 `get_state`，用返回的版本调用 `import_files(paths=["日记.jsonl", "随笔.md"], mode="append", expected_version=…)`。遇到 `waiting` 时让用户在窗口选择文件，确认后重新读取状态。
+2. `source="mixed"` 表示同时有记录和普通文章。`total_count`、`dated_count`、`undated_count` 分别是总篇数、有日期篇数、无日期篇数。`scope_count` 是当前分析篇数。追加直接成功时，`outside_scope_count` 表示这一批在当前范围外的新增篇数。
+3. 一起统计时调用 `set_scope(kind="all", expected_version=…)`，只分析无日期原文可用 `kind="undated"`。每次切换后用新版本调用 `analyze` 和 `list_terms`。
+4. 判断当前范围时以 `scope` 为准，取值为 `all`、`undated` 或 `range`，空工作区为 `null`。当 `scope="range"` 时，`period` 给出日期和可选小时。即使日期跨度覆盖所有年份，范围也只包含有日期的原文。
+
 ## 从词频回到原文
 
 导入后就可以用 `search_documents(query="书店")` 找出正文含「书店」的文档。核对词频表的覆盖篇数时，先分析，再用 `search_documents(term="书店")` 查询实际分词命中的文档。两个条件每次选一个。
 
-搜索结果中，`total` 是命中篇数，`documents` 中每篇只出现一次，包含标识、文章标题或记录日期、正文长度和片段。记录按时间倒序，文章按导入顺序。用 `read_document` 和对应的 `document_id` 可以分段读完原文，保留换行。
+搜索结果中，`total` 是命中篇数，`documents` 中每篇只出现一次，包含标识、文章标题或记录日期、正文长度和片段。有日期的原文按当地时间倒序排列，无日期的原文按导入顺序排在后面。用 `read_document` 和对应的 `document_id` 可以分段读完原文，保留换行。
 
 搜索和阅读都可以把 `next_offset` 传给下一次调用的 `offset`，值为空时已到末尾。可以同时传 `expected_version` 核对上一次返回的 `version`。切换时段或替换文件后，若收到 `document_not_found`，请在当前范围重新搜索。查询保留窗口里的选中词和阅读位置。
 

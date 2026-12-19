@@ -2,7 +2,7 @@
 
 目标是让一篇文章、一条日记和一条带时间的消息都用 `Document` 表示。工作区只维护一份原文集合，时间精度决定可用的统计，导入来源决定解析和重复判断。Qt 和 MCP 继续操作同一个工作台。
 
-**第一、二步已完成。** 两条导入路径共用 [Document](../src/wordkeep/domain/sources/document.py) 和[有序原文集合](../src/wordkeep/domain/sources/collection.py)。工作区支持跨来源追加、筛选和移除。Qt 与 MCP 仍分别导入普通文章和记录文件，第三步再开放混合操作与「无日期」选项。
+**前三步已完成。** 两条导入路径共用 [Document](../src/wordkeep/domain/sources/document.py) 和[有序原文集合](../src/wordkeep/domain/sources/collection.py)。Qt 与 MCP 均支持混合导入、跨来源追加、筛选和按标识移除。第四步将支持从文件名和 Markdown 元数据读取日期，以及导入缺少日期的 JSONL 记录。
 
 ## 实施顺序
 
@@ -48,5 +48,5 @@
 
 - 第一步已通过[导入测试](../tests/application/test_article_import.py)，同一 ZIP 中有 2,001 篇原文，其中一篇长 8,000,001 个字符，导入后再追加一篇。[窗口测试](../tests/e2e/test_workflows.py)验证从 2,001 篇清单中选取最后一篇。[日期测试](../tests/domain/test_timeline.py)覆盖无日期、仅日期和明确午夜。超出字节限制、读取取消、同名 ZIP 成员、重复正文与重复外部标识均沿用现有处理规则。
 - 第二步通过[工作区测试](../tests/domain/test_workspace.py)覆盖跨年混合、移除回退、范围切换和缓存复用。[原文查询测试](../tests/application/workbench/test_documents.py)核对跨文件重复外部标识、列表与词频命中顺序、重新导入、迟到任务以及成图和导出版本。
-- 第三步使用真实 Qt 窗口和 MCP 客户端验证双方看到的结果数量、阅读顺序、操作限制、追加与移除确认。
+- 第三步通过[工作台导入测试](../tests/application/workbench/test_sources.py)核对按文件勾选、重复来源和移除后重导。[端到端测试](../tests/e2e/test_agent.py)让 Qt 窗口与 MCP 客户端交替操作，核对混合追加、无日期筛选、命中顺序、年度统计、移除回退和取消确认。
 - 第四步覆盖日期冲突、闰日、时区偏移、缺失值及无效格式，核对整理指令和实际导入结果。
