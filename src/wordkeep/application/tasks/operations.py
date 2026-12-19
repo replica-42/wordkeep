@@ -29,7 +29,6 @@ class Reason(StrEnum):
     CONFIRM_REPLACE = "confirm_replace"
     CONFIRM_SETTINGS = "confirm_settings"
     NO_SOURCE = "no_source"
-    NO_ARTICLES = "no_articles"
     INVALID_PERIOD = "invalid_period"
     EMPTY_SCOPE = "empty_scope"
     NO_WORD_LISTS = "no_word_lists"

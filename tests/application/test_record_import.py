@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from wordkeep.application.sources import import_kind, read_records
+from wordkeep.application.sources import read_records, validate_paths
 from wordkeep.domain.sources import Document, DocumentOrigin
 from wordkeep.domain.workspace import Workspace
 
@@ -105,10 +105,7 @@ def test_local_clock_and_equal_times(tmp_path):
 
 def test_import_routing(tmp_path):
     path = tmp_path / "记录.ndjson"
-    assert import_kind([path]) == "records"
-    assert (
-        import_kind([tmp_path, tmp_path / "文章.zip", tmp_path / "a.MD"]) == "articles"
-    )
-    for invalid in ([], [path, path], [path, tmp_path], [tmp_path / "视频.mp4"]):
+    validate_paths([path, tmp_path, tmp_path / "文章.zip", tmp_path / "a.MD"])
+    for invalid in ([], [path, tmp_path / "视频.mp4"]):
         with pytest.raises(ValueError):
-            import_kind(invalid)
+            validate_paths(invalid)

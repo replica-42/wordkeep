@@ -3,13 +3,9 @@
 from pathlib import Path
 
 from wordkeep.application.sources.confirmation import ImportConfirmation
-from wordkeep.application.sources.imports import (
-    import_kind,
-    read_articles,
-    read_records,
-)
+from wordkeep.application.sources.imports import read_batch, validate_paths
 from wordkeep.application.tasks import Operation, Reason, TaskRunner
-from wordkeep.domain.sources import Batch, Document
+from wordkeep.domain.sources import Batch, ImportKind
 from wordkeep.domain.workspace import Workspace
 
 
@@ -22,59 +18,48 @@ class SourceCommands:
         self._jobs = jobs
         self.confirmation = ImportConfirmation(workspace, jobs)
 
-    def load(
-        self, paths: tuple[Path, ...], append: bool, *, confirm_replace: bool = False
-    ) -> Operation:
-        """单个新文档直接安装，目录和压缩包始终交给用户选择。"""
+    def load(self, paths: tuple[Path, ...], append: bool) -> Operation:
+        """同一批次共用追加方式和来源版本，批量导入按文件交给用户勾选。"""
         try:
-            kind = import_kind(paths)
+            validate_paths(paths)
         except (OSError, ValueError) as exc:
             return self._jobs.fail(exc)
-        w = self._work
+        work = self._work
         self.confirmation.begin()
+        append = append and bool(work.documents)
+        current = work.documents if append else ()
         first = paths[0]
-        if kind == "records":
-
-            def install(records: tuple[Document, ...]) -> Reason | None:
-                """当前已有文章时先请求替换确认，确认后再载入记录。"""
-                return self.confirmation.prepare_replacement(
-                    lambda: w.replace_documents(records),
-                    ask=w.source in ("articles", "mixed")
-                    or (confirm_replace and bool(w.documents)),
-                )
-
-            return self._jobs.start("import", lambda *_: read_records(first), install)
-
-        append = append and w.source == "articles"
-        current = w.documents if append else ()
         single = (
-            len(paths) == 1
-            and not first.is_dir()
-            and first.suffix.lower() != ".zip"
-            and (append or w.scope is None)
+            len(paths) == 1 and not first.is_dir() and first.suffix.lower() != ".zip"
         )
 
         def loaded(batch: Batch) -> Reason | None:
-            """核验来源版本，直接导入单篇有效文件或交由用户选择文章。"""
+            """直接打开一份有效文件，重复项与多选结果进入清单。"""
             if not self.confirmation.valid():
                 return Reason.REVISION_CHANGED
             if not batch.rows and not batch.skipped:
-                raise ValueError("没有找到 TXT、MD、DOC 或 DOCX 文章。")
-            if single and len(batch.rows) == len(batch.selected) == 1:
-                self.confirmation.install(batch.pick(batch.selected), append)
-                return None
+                raise ValueError("没有找到可导入的文件。")
+            if single and len(batch.rows) == 1:
+                row = batch.rows[0]
+                if row.kind == ImportKind.ERROR:
+                    raise ValueError(row.detail)
+                if row.documents:
+                    if work.documents and not append:
+                        return self.confirmation.prepare_replacement(row.documents)
+                    self.confirmation.install(row.documents, append)
+                    return None
             return self.confirmation.offer(batch, append)
 
         return self._jobs.start(
-            "articles",
-            lambda stop, progress: read_articles(paths, current, stop, progress),
+            "append" if append else "import",
+            lambda stop, progress: read_batch(paths, current, stop, progress),
             loaded,
         )
 
     def remove(self, key: str) -> Operation:
-        """按标识移除文章，移除最后一篇前请求确认。"""
+        """仅移除当前范围内的原文。确认条件按整个工作区的篇数判断。"""
         w = self._work
-        if not any(a.post.id == key and a.origin.line is None for a in w.documents):
+        if not any(item.post.id == key for item in w.visible_documents):
             return Operation.blocked(Reason.INVALID_ARGUMENT)
         if len(w.documents) == 1:
             return self.confirmation.remove_last()

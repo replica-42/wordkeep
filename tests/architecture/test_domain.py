@@ -26,7 +26,7 @@ forbidden = {
 assert forbidden.isdisjoint(sys.modules), forbidden.intersection(sys.modules)
 
 from threading import Event
-from wordkeep.application.sources import read_articles
+from wordkeep.application.sources import read_batch
 from wordkeep.application.workbench import open_workspace
 from wordkeep.application.settings import Preferences
 
@@ -34,7 +34,7 @@ workspace = open_workspace(Preferences(Path.cwd()))
 assert isinstance(workspace, Workspace)
 path = Path("标题.txt")
 path.write_text("正文", encoding="utf-8")
-batch = read_articles([path], (), Event(), lambda *_: None)
+batch = read_batch([path], (), Event(), lambda *_: None)
 workspace.append_documents(batch.pick(batch.selected))
 assert workspace.request().posts[0].text == "正文"
 assert not any(name.startswith("PySide6.") for name in sys.modules)

@@ -1,4 +1,4 @@
-"""定义普通文章的清单和重复判定规则。"""
+"""按文件组织导入清单，判定普通文章的重复来源与正文。"""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -34,18 +34,18 @@ class ImportKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Candidate:
-    """导入清单中的一行。只有来源和正文均为新增的行可以选择。"""
+    """每个文件或压缩包成员占一行，记录文件按行展开为多篇原文。"""
 
     title: str
     location: str
-    article: Document | None
+    documents: tuple[Document, ...]
     kind: ImportKind
     detail: str = ""
 
     @classmethod
     def existing(cls, title: str, location: str) -> Candidate:
         """已导入的来源仅供核对，清单中没有可覆盖原文的候选项。"""
-        return cls(title, location, None, ImportKind.EXISTING, "文件已在列表中")
+        return cls(title, location, (), ImportKind.EXISTING, "文件已在列表中")
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,18 +61,17 @@ class Batch:
 
     @property
     def selected(self) -> frozenset[int]:
-        """返回可导入的新文章行号，跳过重复来源、相同正文和错误项。"""
-        return frozenset(
-            i for i, row in enumerate(self.rows) if row.article is not None
-        )
+        """返回可导入的文件行号，跳过重复来源、相同正文和错误项。"""
+        return frozenset(i for i, row in enumerate(self.rows) if row.documents)
 
     def pick(self, selected: Iterable[int]) -> tuple[Document, ...]:
-        """按扫描顺序取出本次选中的可用文章，提交时由工作区复核重复项。"""
+        """按扫描顺序展开所选原文，提交时由工作区复核重复项。"""
         indices = set(selected)
         return tuple(
-            row.article
+            document
             for i, row in enumerate(self.rows)
-            if i in indices and row.article is not None
+            if i in indices
+            for document in row.documents
         )
 
 
@@ -102,9 +101,9 @@ class ArticleIndex:
             return Candidate(
                 article.label,
                 article.location,
-                None,
+                (),
                 ImportKind.DUPLICATE,
                 f"正文与「{match}」相同",
             )
         self._titles[article.post.text] = article.label
-        return Candidate(article.label, article.location, article, ImportKind.NEW)
+        return Candidate(article.label, article.location, (article,), ImportKind.NEW)

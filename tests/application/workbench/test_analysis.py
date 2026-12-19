@@ -247,7 +247,7 @@ def test_stale_version_blocks_commands_before_side_effects(
     dest = tmp_path / "词云.png"
     for op in (
         api.import_files([source], expected=old),
-        api.remove_article("a", expected=old),
+        api.remove_document("a", expected=old),
         api.set_period("month", "3", year=2026, expected=old),
         api.clear_period(expected=old),
         api.set_year(None, expected=old),
@@ -323,6 +323,7 @@ def test_date_draft_and_committed_period(loaded, control, tmp_path):
     replacement.write_text(
         '{"create_at":"2024-02-01","content":"散步"}', encoding="utf-8"
     )
-    control.finish(api.import_files([replacement]))
+    control.finish(api.import_files([replacement]), Status.WAITING)
+    control.finish(api.confirm_replace(True))
     assert api.snapshot().date_draft is None
     assert api.unavailable(Action.ANALYZE) is None

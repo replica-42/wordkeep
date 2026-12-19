@@ -22,13 +22,14 @@ class Action(StrEnum):
     """工作台操作类别，供命令和界面共用可用性判断。"""
 
     IMPORT = "import"
-    REMOVE_ARTICLE = "remove_article"
+    REMOVE_DOCUMENT = "remove_document"
     ANALYSIS_SETTINGS = "analysis_settings"
     REVIEW = "review"
     WORDS = "words"
     WORD_LIST = "word_list"
     MASK = "mask"
     ANALYZE = "analyze"
+    SCOPE = "scope"
     PERIOD = "period"
     LAYOUT = "layout"
     GENERATE = "generate"
@@ -184,7 +185,13 @@ class Snapshot:
         """当前成图和工作台状态都允许导出时返回 True。"""
         return self.unavailable(Action.EXPORT) is None
 
-    def _analysis_reason(self) -> Reason | None:
+    def outside_after_append(self, before: Snapshot) -> int:
+        """追加保留选定范围，用总数和范围内的增量计算新增的范围外篇数。"""
+        return (self.total_count - before.total_count) - (
+            self.scope_count - before.scope_count
+        )
+
+    def _scope_reason(self) -> Reason | None:
         """区分尚未导入和当前范围内没有原文。"""
         if self.source == "empty":
             return Reason.NO_SOURCE
@@ -220,8 +227,10 @@ class Snapshot:
             Action.EXPORT,
         ):
             return Reason.INVALID_PERIOD
-        if action == Action.REMOVE_ARTICLE:
-            return None if self.source == "articles" else Reason.NO_ARTICLES
+        if action == Action.REMOVE_DOCUMENT:
+            return self._scope_reason()
+        if action == Action.SCOPE:
+            return None if self.total_count else Reason.NO_SOURCE
         if action == Action.WORD_LIST:
             return None if self.word_lists is not None else Reason.NO_WORD_LISTS
         if action in (
@@ -234,7 +243,7 @@ class Snapshot:
         if action in (Action.PERIOD, Action.REVIEW):
             return None if self.dated_count else Reason.NO_SOURCE
         if action == Action.ANALYZE:
-            return self._analysis_reason()
+            return self._scope_reason()
         if self.stale_reason:
             return Reason.STALE_ANALYSIS
         if self.term_count is None:

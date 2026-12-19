@@ -1,23 +1,19 @@
 """导入带日期的记录和普通文章，处理追加、替换和移除。
 
-import_kind(paths) 区分单份记录和普通文章。read_records(path) 为每行分配
-独立的内部标识，按文件行序返回 Document 元组。read_articles(paths, current, cancel,
-progress) 对照已有文章返回 Batch，按当前文件序号和总数报告进度。
-两者都使用 Document 存放正文与来源，普通文件导入时 timestamp 为空。
-SourceCommands.load 返回 Operation。需要选择文章时由 ImportReview 提供
+validate_paths(paths) 校验所选文件或文件夹。read_records(path) 按行分配独立标识。
+read_batch(paths, current, cancel, progress) 对照所有已有原文返回 Batch，
+按当前文件序号和总数报告进度。每份记录文件占一项，确认时展开为多篇原文。
+SourceCommands.load 返回 Operation。需要选择文件时由 ImportReview 提供
 清单和追加方式，确认后按原任务号及来源版本提交。
-追加时跳过已在列表中的文件。正文相同的文章只保留第一篇，清单标明跳过原因。
-要使用修改后的文件，先移除该文章再重新导入。
+普通文章按来源和正文去重，清单标明跳过原因。追加记录时按实际路径和行号
+跳过工作区已有的行，保留其他行中相同的正文。
 
 DocumentScope.search 返回 DocumentPage，documents 中的 DocumentHit 含片段与标识。
 read 按标识返回 DocumentText 或 None。term_documents 复用分词命中关系，
 excerpt 截取原文片段，供窗口与外部查询共同使用。
 
 >>> from pathlib import Path
->>> import_kind([Path("记录.jsonl")])
-'records'
->>> import_kind([Path("随笔.md"), Path("摘录.docx")])
-'articles'
+>>> validate_paths([Path("记录.jsonl"), Path("随笔.md"), Path("摘录.docx")])
 """
 
 from wordkeep.application.sources.commands import SourceCommands
@@ -31,9 +27,9 @@ from wordkeep.application.sources.documents import (
     term_documents,
 )
 from wordkeep.application.sources.imports import (
-    import_kind,
-    read_articles,
+    read_batch,
     read_records,
+    validate_paths,
 )
 
 __all__ = [
@@ -44,8 +40,8 @@ __all__ = [
     "ImportReview",
     "SourceCommands",
     "excerpt",
-    "import_kind",
-    "read_articles",
+    "validate_paths",
+    "read_batch",
     "read_records",
     "term_documents",
 ]

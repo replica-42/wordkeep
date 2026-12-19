@@ -6,11 +6,12 @@
     或行号、外部标识。DocumentTime(day, clock=None, raw="") 保留日期精度与原文时间。
     无日期时 timestamp 为 None，只有日期时 clock 为 None。
 
-普通文件
+导入清单
     normalize 统一换行并检查空白和二进制内容。
     ArticleIndex.classify 返回 Candidate，用 ImportKind 区分新增、已有来源和
-    重复正文。读取失败的行标记为 ERROR。Batch.selected 给出可选行号，从 0
-    开始。Batch.pick 按扫描顺序取出所选文章。
+    重复正文。每行的 Candidate.documents 保存一篇普通文章或一份记录文件中的
+    多条记录。读取失败的行标记为 ERROR。Batch.selected 给出从 0 开始的可选
+    行号。Batch.pick 按扫描顺序展开所选文件的全部原文。
 
     >>> from pathlib import Path
     >>> from wordkeep.engines.analysis import Post

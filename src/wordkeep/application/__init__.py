@@ -33,16 +33,17 @@
     reason 表示等待或阻止原因，error 保存失败说明。通过 changed.connect(fn)
     订阅工作台或单次操作的变化，fn 为无参回调，返回值用于取消订阅。
 
-    import_files(paths, *, append=False, confirm_replace=False) 读取记录或文章。
-    Agent 传 confirm_replace=True，替换已有素材前由窗口确认。操作进入 WAITING 后，
+    import_files(paths, *, append=False) 读取记录或文章。
+    替换已有原文前由窗口确认。操作进入 WAITING 后，
     reason 为 IMPORT_REVIEW 时，从 import_review 取得 ImportReview 清单，
     用 accept_import(selected) 提交从 0 开始的行号。reason 为 CONFIRM_REPLACE
     时用 confirm_replace(accepted) 确认或放弃替换。两者均可用 cancel_import 取消。
     每一步可传入原 task_id。cancel(task_id) 请求中断正在执行的可取消任务。
-    append=True 时追加新文件，已在列表中的来源会跳过。remove_article(key)
-    使用上述 document_id 从本次分析移除一篇普通文章，移除最后一篇前需要确认。
+    append=True 时追加新文件，已在列表中的来源会跳过。remove_document(key)
+    使用上述 document_id 从工作区移除当前范围的一篇原文，移除最后一篇前需要确认。
 
-    set_year(year) 选择分析年份，None 表示全部记录。set_dates(start, end)
+    set_scope(scope) 选择全部内容或无日期原文。set_year(year) 选择分析年份，
+    None 恢复全部内容。set_dates(start, end)
     包含首尾两天。set_review_year(year) 单独切换回顾年份，保留主分析范围。
     set_period(kind, key, year=...) 同时选择回顾年份和月、日或小时，省略年份
     沿用当前回顾。clear_period() 恢复全年。

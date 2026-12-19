@@ -29,6 +29,7 @@ from wordkeep.application.workbench.queries import (
 )
 from wordkeep.domain.analysis import MAX_MIN_OCCURRENCES
 from wordkeep.domain.cloud import Mask, TextMaskSettings
+from wordkeep.domain.sources import Scope
 from wordkeep.domain.wordlists import Membership, WordListSnapshot
 from wordkeep.domain.workspace import Revision, Workspace
 from wordkeep.engines.analysis import AnalysisRunner
@@ -173,13 +174,12 @@ class WorkbenchAPI:
         paths: Sequence[Path],
         *,
         append: bool = False,
-        confirm_replace: bool = False,
         expected: Expected = None,
     ) -> Operation:
-        """读取一份记录文件，或扫描多份文档、目录与 ZIP。
+        """统一读取记录文件、普通文档、目录与 ZIP。
 
-        confirm_replace=True 时替换已有记录需在窗口确认。
-        append=True 时向已有文章追加新文章。多篇导入返回等待选择的操作，
+        替换已有原文时，单个文件由窗口确认，批量文件统一在清单中确认。
+        append=True 时保留当前筛选并追加原文。批量导入返回等待选择的操作，
         查看 import_review 后用同一任务号提交行号。下面使用默认同步执行方式。
 
         >>> from tempfile import TemporaryDirectory
@@ -202,13 +202,11 @@ class WorkbenchAPI:
         """
         if reason := self.unavailable(Action.IMPORT, expected=expected):
             return Operation.blocked(reason)
-        return self._work.sources.load(
-            tuple(paths), append, confirm_replace=confirm_replace
-        )
+        return self._work.sources.load(tuple(paths), append)
 
-    def remove_article(self, key: str, *, expected: Expected = None) -> Operation:
-        """按原文标识移除文章，最后一篇需要确认。"""
-        if reason := self.unavailable(Action.REMOVE_ARTICLE, expected=expected):
+    def remove_document(self, key: str, *, expected: Expected = None) -> Operation:
+        """按内部标识移除当前范围内的原文，工作区最后一篇需要确认。"""
+        if reason := self.unavailable(Action.REMOVE_DOCUMENT, expected=expected):
             return Operation.blocked(reason)
         return self._work.sources.remove(key)
 
@@ -296,13 +294,19 @@ class WorkbenchAPI:
         """清除图表选择，恢复所选时段所属的全年。"""
         return self._period(self.workspace.clear_period, expected)
 
-    def set_year(self, year: int | None, *, expected: Expected = None) -> Operation:
-        """选择分析年份，None 表示全部记录。"""
+    def set_scope(self, scope: Scope, *, expected: Expected = None) -> Operation:
+        """切换全部内容与无日期原文，成功时结束日期编辑。"""
+        if not isinstance(scope, Scope):
+            return Operation.blocked(Reason.INVALID_ARGUMENT)
         return self._period(
-            lambda: self.workspace.set_year(year),
-            expected,
-            Action.REVIEW if year is None else Action.PERIOD,
+            lambda: self.workspace.set_scope(scope), expected, Action.SCOPE
         )
+
+    def set_year(self, year: int | None, *, expected: Expected = None) -> Operation:
+        """选择分析年份，None 表示包括无日期原文的全部内容。"""
+        if year is None:
+            return self.set_scope(Scope.ALL, expected=expected)
+        return self._period(lambda: self.workspace.set_year(year), expected)
 
     def set_dates(
         self, start: date, end: date, *, expected: Expected = None

@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from wordkeep.application import Action, Reason
+from wordkeep.application import Action, Reason, Status
 from wordkeep.application.sources import DocumentScope, read_records
 from wordkeep.domain.sources import DocumentTime, Scope
 from wordkeep.engines.analysis import AnalysisResult, Term
@@ -92,7 +92,7 @@ def test_article_read_uses_imported_text_and_character_offsets(api, control, tmp
     extra.write_text("散步", encoding="utf-8")
     control.finish(api.import_files([extra], append=True))
     assert api.documents().read(hit.document_id).text == text
-    control.finish(api.remove_article(hit.document_id))
+    control.finish(api.remove_document(hit.document_id))
     assert api.documents().read(hit.document_id) is None
 
 
@@ -107,7 +107,8 @@ def test_replaced_records_with_same_line_numbers_have_distinct_ids(
         '{"create_at":"2026-05-01","content":"另一条新内容"}\n',
         encoding="utf-8",
     )
-    control.finish(loaded.import_files([path]))
+    control.finish(loaded.import_files([path]), Status.WAITING)
+    control.finish(loaded.confirm_replace(True))
     assert loaded.documents().read(old.document_id) is None
     assert loaded.documents().search().documents[0].excerpt == "另一条新内容"
 

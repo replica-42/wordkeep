@@ -75,13 +75,16 @@ def test_failed_or_declined_import_preserves_source(
     path.write_text("walk", encoding="utf-8")
     request = control.finish(api.import_files([path]), Status.WAITING)
     assert api.cancel_import() is request and request.status == Status.CANCELLED
-    assert api.import_files([path, source]).status == Status.FAILED
+    mixed = control.finish(api.import_files([path, source]), Status.WAITING)
+    assert api.cancel_import(mixed.task_id) is mixed
+    assert api.import_files([path, tmp_path / "文件.mp4"]).status == Status.FAILED
     missing = control.finish(
         api.import_files([tmp_path / "missing.jsonl"]), Status.FAILED
     )
     assert missing.error == api.snapshot().error
     assert api.revision == previous and len(api.terms()) == 2
-    control.finish(api.import_files([source]))
+    control.finish(api.import_files([source]), Status.WAITING)
+    control.finish(api.confirm_replace(True))
     assert api.revision.source > previous.source and not api.terms()
     assert api.export_png(path, expected=previous).reason == Reason.REVISION_CHANGED
     assert path.read_bytes() == b"walk"
@@ -96,13 +99,13 @@ def test_save_before_switching_source_and_cancel_stale_review(
     file = tmp_path / "随笔.txt"
     file.write_text("读书", encoding="utf-8")
     change = control.finish(api.import_files([file]), Status.WAITING)
-    assert api.accept_import() is change
+    assert api.confirm_replace(True) is change
     assert change.status == Status.SUCCEEDED
     assert api.preferences.word_lists.read().words.stopwords == {"walk"}
     assert api.workspace.documents[0].post.text == "读书"
     awaiting = control.finish(api.import_files([file]), Status.WAITING)
     api.workspace.replace_documents(())
-    assert api.accept_import() is awaiting
+    assert api.confirm_replace(True) is awaiting
     assert awaiting.reason == Reason.REVISION_CHANGED
     assert api.snapshot().source == "empty"
 
@@ -144,10 +147,10 @@ def test_file_append_remove_and_reimport(api, control, runner, tmp_path):
     original, added = api.workspace.documents
     assert original is initial and original.post.text == "walk walk"
     assert not api.terms() and added.post.text == "books books"
-    control.finish(api.remove_article(original.post.id))
+    control.finish(api.remove_document(original.post.id))
     assert api.workspace.documents == (added,)
     assert first.read_text(encoding="utf-8") == "新版正文"
-    assert api.remove_article(original.post.id).reason == Reason.INVALID_ARGUMENT
+    assert api.remove_document(original.post.id).reason == Reason.INVALID_ARGUMENT
     control.finish(api.import_files([first], append=True))
     assert api.workspace.documents[0] is added
     assert api.workspace.documents[1].post.text == "新版正文"
@@ -168,7 +171,7 @@ def test_duplicate_skip_preserves_analysis_and_explains_original_file(
     review = control.finish(api.import_files([second], append=True), Status.WAITING)
     row = api.import_review.batch.rows[0]
     assert row.kind == ImportKind.DUPLICATE and first.name in row.detail
-    assert row.article is None and not api.import_review.batch.selected
+    assert not row.documents and not api.import_review.batch.selected
     assert api.accept_import([0]).reason == Reason.INVALID_ARGUMENT
     assert api.cancel_import() is review
     assert api.snapshot() == before
@@ -195,12 +198,89 @@ def test_remove_last_article_only_confirms_source(api, control, tmp_path):
     control.finish(api.set_word_membership(["walk"], Membership.STOPWORDS))
     key = api.workspace.documents[0].post.id
     before = api.snapshot()
-    prompt = api.remove_article(key)
+    prompt = api.remove_document(key)
     assert prompt.reason == Reason.CONFIRM_REPLACE
     assert api.confirm_replace(False) is prompt
     assert api.snapshot() == before
-    prompt = api.remove_article(key)
+    prompt = api.remove_document(key)
     assert api.confirm_replace(True) is prompt
     assert api.preferences.word_lists.read().words.stopwords == {"walk"}
     assert prompt.status == Status.SUCCEEDED and api.snapshot().source == "empty"
     assert path.read_text(encoding="utf-8") == "walk walk"
+
+
+def test_mixed_batch_review_groups_records_and_keeps_repeated_text(
+    api, control, source, tmp_path
+):
+    """按文件确认，记录按行展开，日期相同的跨文件记录按选择顺序排列。"""
+    other = tmp_path / "其他.ndjson"
+    other.write_text(
+        '{"created_at":"2026-05-01 12:00","text":"walk"}', encoding="utf-8"
+    )
+    note = tmp_path / "随笔.txt"
+    note.write_text("walk", encoding="utf-8")
+    broken = tmp_path / "错误.jsonl"
+    broken.write_text("{}\n", encoding="utf-8")
+    paths = [source, note, other, source, broken]
+    review = control.finish(api.import_files(paths), Status.WAITING)
+    batch = api.import_review.batch
+    assert batch.selected == {0, 1, 2}
+    assert [len(row.documents) for row in batch.rows] == [2, 1, 1, 0, 0]
+    assert batch.rows[3].kind == ImportKind.EXISTING
+    assert batch.rows[4].kind == ImportKind.ERROR and "第 1 行" in batch.rows[4].detail
+    assert api.accept_import([0, 4]).reason == Reason.INVALID_ARGUMENT
+    assert api.snapshot().source == "empty"
+    assert api.accept_import() is review
+    assert [d.origin.path for d in api.workspace.documents] == [
+        source.resolve(),
+        other.resolve(),
+        source.resolve(),
+        note.resolve(),
+    ]
+    assert api.snapshot().source == "mixed" and api.snapshot().undated_count == 1
+    assert api.documents().search("walk").total == 4
+
+
+def test_append_existing_lines_and_reimport_removed_record(loaded, source, control):
+    """重复选择同一文件只导入新增或已移除的行，外部标识与正文可以相同。"""
+    api = loaded
+    control.finish(api.analyze())
+    before = api.snapshot()
+    old = api.documents().search().documents
+    pending = control.finish(api.import_files([source], append=True), Status.WAITING)
+    assert api.import_review.batch.selected == set()
+    assert api.cancel_import() is pending and api.snapshot() == before
+    control.finish(api.remove_document(old[0].document_id))
+    with source.open("a", encoding="utf-8") as stream:
+        stream.write('{"create_at":"2026-05-02","content":"walk"}\n')
+    control.finish(api.import_files([source], append=True))
+    items = api.documents().search().documents
+    assert len(items) == 3 and items[-1] == old[1]
+    assert items[1].document_id != old[0].document_id and items[1].date == old[0].date
+    assert api.documents().read(old[0].document_id) is None
+
+
+def test_partial_append_and_removal_respect_visible_scope(
+    api, source, tmp_path, control
+):
+    """命中范围只剩一篇时可以直接移除，整个工作区只剩一篇时交给窗口确认。"""
+    note = tmp_path / "随笔.txt"
+    note.write_text("walk", encoding="utf-8")
+    control.finish(api.import_files([note]))
+    key = api.workspace.documents[0].post.id
+    control.finish(api.import_files([source], append=True))
+    control.finish(api.set_period("month", "3"))
+    before = api.snapshot()
+    assert api.remove_document(key).reason == Reason.INVALID_ARGUMENT
+    assert api.snapshot() == before and before.scope_count == 1
+    current = api.documents().search().documents[0]
+    control.finish(api.remove_document(current.document_id))
+    assert api.snapshot().selection is None and api.snapshot().scope_count == 2
+    control.finish(api.remove_document(key))
+    last = api.workspace.documents[0].post.id
+    prompt = api.remove_document(last)
+    assert prompt.status == Status.WAITING and api.confirm_replace(False) is prompt
+    assert api.documents().read(last).text == "walk"
+    api.remove_document(last)
+    control.finish(api.confirm_replace(True))
+    assert api.snapshot().source == "empty" and source.is_file()

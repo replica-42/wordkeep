@@ -89,7 +89,7 @@ class TaskRunner:
             op.status,
             completed / total if total else None,
             op.status == Status.RUNNING
-            and op.kind in ("analyze", "annual", "generate", "articles"),
+            and op.kind in ("analyze", "annual", "generate", "import", "append"),
             completed,
             total,
         )

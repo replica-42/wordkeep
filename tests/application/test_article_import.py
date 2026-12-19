@@ -12,7 +12,7 @@ from unittest import TestCase, skipUnless
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
-from wordkeep.application.sources import read_articles
+from wordkeep.application.sources import read_batch
 from wordkeep.domain.sources import Document, DocumentOrigin, ImportKind
 from wordkeep.domain.workspace import Workspace
 from wordkeep.infrastructure.imports import extract
@@ -53,7 +53,7 @@ class ArticleFilesTest(TestCase):
 
     def load(self, paths, current=()):
         """扫描候选项并记录进度。"""
-        return read_articles(
+        return read_batch(
             paths, current, self.cancel, lambda i, n: self.progress.append((i, n))
         )
 
@@ -140,7 +140,7 @@ print('旧稿')
         with ZipFile(path, "w") as z:
             z.writestr("摘录/图书馆/旅行.doc", raw)
         batch = self.load([path])
-        self.assertIn("周末，我和朋友读书。", batch.rows[0].article.post.text)
+        self.assertIn("周末，我和朋友读书。", batch.rows[0].documents[0].post.text)
 
     def test_partial_errors_and_repeated_content(self):
         """相同正文只保留第一篇，单文件损坏时保留其他文章。"""
@@ -159,7 +159,7 @@ print('旧稿')
         self.assertEqual(batch.selected, {0})
         self.assertEqual(batch.rows[1].kind, ImportKind.DUPLICATE)
         self.assertIn("1.txt", batch.rows[1].detail)
-        self.assertTrue(all(row.detail and not row.article for row in batch.rows[1:]))
+        self.assertTrue(all(row.detail and not row.documents for row in batch.rows[1:]))
         self.assertIn("UTF-8", batch.rows[5].detail)
         self.assertIn("加密", batch.rows[6].detail)
         self.assertEqual(len(batch.pick(set(range(7)))), 1)
@@ -176,7 +176,7 @@ print('旧稿')
         self.assertEqual(batch.selected, {2})
         for row in batch.rows[:2]:
             self.assertEqual(row.kind, ImportKind.EXISTING)
-            self.assertIsNone(row.article)
+            self.assertFalse(row.documents)
         work = Workspace()
         work.replace_documents(current)
         work.append_documents(batch.pick({0, 1, 2}))
@@ -208,7 +208,7 @@ print('旧稿')
         path.write_text("外部修改", encoding="utf-8")
         (row,) = self.load([path], current).rows
         self.assertEqual(row.kind, ImportKind.EXISTING)
-        self.assertIsNone(row.article)
+        self.assertFalse(row.documents)
         self.assertEqual(current[0].post.text, "原文")
 
     def test_large_document_and_many_files_share_one_collection(self):
@@ -258,4 +258,4 @@ def test_cancel_during_last_progress_callback(tmp_path):
     article.write_bytes(b"test")
     cancel = Event()
     with pytest.raises(CancelledError):
-        read_articles([article], (), cancel, lambda *_: cancel.set())
+        read_batch([article], (), cancel, lambda *_: cancel.set())

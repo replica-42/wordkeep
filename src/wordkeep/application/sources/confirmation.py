@@ -1,6 +1,6 @@
 """维护导入清单、待替换内容和对应的来源版本。"""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from wordkeep.application.tasks import Operation, Reason, Status, TaskRunner
@@ -24,7 +24,7 @@ class ImportConfirmation:
         self._work = workspace
         self._jobs = jobs
         self.review: ImportReview | None = None
-        self._commit: Callable[[], None] | None = None
+        self._replacement: tuple[Document, ...] | None = None
         self._version = 0
 
     def begin(self) -> None:
@@ -39,27 +39,20 @@ class ImportConfirmation:
     def remove_last(self) -> Operation:
         """移除最后一篇前请求确认。"""
         self.begin()
-        self._commit = lambda: self._work.replace_documents(())
+        self._replacement = ()
         return self._jobs.prompt("remove", Reason.CONFIRM_REPLACE)
 
     def install(self, items: tuple[Document, ...], append: bool) -> None:
-        """按已确认的导入方式追加或替换文章。"""
+        """按已确认的导入方式追加或替换原文。"""
         if append:
             self._work.append_documents(items)
         else:
             self._work.replace_documents(items)
 
-    def prepare_replacement(
-        self, commit: Callable[[], None], *, ask: bool
-    ) -> Reason | None:
-        """核对来源后立即提交，或记录等待用户决定的操作。"""
-        if not self.valid():
-            return Reason.REVISION_CHANGED
-        if ask:
-            self._commit = commit
-            return Reason.CONFIRM_REPLACE
-        commit()
-        return None
+    def prepare_replacement(self, items: tuple[Document, ...]) -> Reason:
+        """单个文件替换全部原文前，在窗口等待确认。"""
+        self._replacement = items
+        return Reason.CONFIRM_REPLACE
 
     def _waiting(self, task_id: str | None, reason: Reason | None = None) -> bool:
         """核对等待中的操作，按提供的任务号和原因过滤迟到的确认。"""
@@ -74,7 +67,7 @@ class ImportConfirmation:
     def clear(self) -> None:
         """释放尚未提交的导入内容。"""
         self.review = None
-        self._commit = None
+        self._replacement = None
 
     def _finish(self, status: Status, reason: Reason | None = None) -> Operation:
         """清空导入草稿和待执行动作，再通知订阅者本次操作的终态。"""
@@ -99,7 +92,7 @@ class ImportConfirmation:
         if not indices or any(
             type(i) is not int
             or not 0 <= i < len(batch.rows)
-            or not batch.rows[i].article
+            or not batch.rows[i].documents
             for i in indices
         ):
             return Operation.blocked(Reason.INVALID_ARGUMENT)
@@ -119,8 +112,8 @@ class ImportConfirmation:
             return self.cancel(task_id)
         if not self.valid():
             return self._finish(Status.BLOCKED, Reason.REVISION_CHANGED)
-        assert self._commit is not None
-        self._commit()
+        assert self._replacement is not None
+        self._work.replace_documents(self._replacement)
         return self._finish(Status.SUCCEEDED)
 
     def valid(self) -> bool:

@@ -85,9 +85,10 @@ def test_dispatch_returns_to_owner_thread(tmp_path, source, runner):
     try:
         op = api.import_files([source])
         assert op.status == Status.RUNNING and api.snapshot().source == "empty"
-        callbacks.get()()
-        assert op.done and api.snapshot().source == "records"
-        assert threads == [get_ident(), get_ident()]
+        while not op.done:
+            callbacks.get(timeout=10)()
+        assert api.snapshot().source == "records"
+        assert len(threads) >= 2 and set(threads) == {get_ident()}
     finally:
         api.shutdown()
 

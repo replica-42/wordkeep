@@ -9,7 +9,8 @@ WordListSummary、排版 Layout 和成图信息 Output。传入 expected=快照.
 可核对工作台、内容和回顾选择。任务号在工作台重开后失效。
 documents() 返回当前范围的只读原文查询，search 按关键词或命中关系分页，
 read 通过搜索结果的 document_id 分段读取。每次请求重新获取当前范围。
-remove_article 按原文标识移除普通文章。set_analysis_settings 保存最少出现次数，
+set_scope 选择全部或无日期，remove_document 按标识移除当前范围内的原文。
+set_analysis_settings 保存最少出现次数，
 AnalysisSettings 给出当前次数和词长下限。empty_hint 给出分析无词时的提示。
 terms() 返回含归属的 TermCount，sort_by 和 ascending 只用于当前查询。
 preview_word_membership 返回 WordChange 元组，update_word_list 保存全局归属。
@@ -50,12 +51,12 @@ open_workspace(preferences) 从用户配置、词表和排版偏好恢复 Worksp
     在临时目录中打开工作区，读取文件并按默认选择导入。
 
     >>> from threading import Event
-    >>> from wordkeep.application.sources import read_articles
+    >>> from wordkeep.application.sources import read_batch
     >>> with TemporaryDirectory() as folder:
     ...     path = Path(folder) / "随笔.txt"
     ...     _ = path.write_text("清晨读书。", encoding="utf-8")
     ...     work = open_workspace(Preferences(Path(folder) / "profile"))
-    ...     batch = read_articles([path], work.documents, Event(), print)
+    ...     batch = read_batch([path], work.documents, Event(), print)
     ...     work.replace_documents(batch.pick(batch.selected))
     ...     work.request().posts[0].text
     1 1
