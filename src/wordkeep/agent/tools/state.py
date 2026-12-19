@@ -6,7 +6,6 @@ from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 
-from wordkeep.agent.access import AgentSettings
 from wordkeep.agent.tools.bridge import Data
 from wordkeep.application import Action, Snapshot
 from wordkeep.domain.cloud import TextMaskSettings
@@ -75,9 +74,7 @@ def summary(state: Snapshot) -> Data:
     )
 
 
-def describe(
-    state: Snapshot, access: AgentSettings, resources: Resources, options: bool
-) -> Data:
+def describe(state: Snapshot, resources: Resources, options: bool) -> Data:
     """给出当前选中范围、实际排版、任务状态与受限原因。"""
     available, palettes = resources()
     names = fonts(state, available)
@@ -124,10 +121,5 @@ def describe(
             for action in Action
             if (reason := state.unavailable(action))
         },
-        directories=dict(
-            source=bool(access.source),
-            mask=bool(access.mask),
-            export=bool(access.export),
-        ),
         **(dict(fonts=list(names), colormaps=palettes) if options else {}),
     )

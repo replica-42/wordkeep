@@ -1,11 +1,10 @@
-"""管理当前窗口的本机连接、令牌和用户授予的目录。"""
+"""管理当前窗口的本机连接和令牌。"""
 
 import json
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
 from wordkeep.agent.access import AgentSettings
@@ -27,7 +26,7 @@ class AgentConnection(QObject):
         studio: CloudStudio,
         parent: QObject,
     ) -> None:
-        """按当前用户目录恢复授权，窗口就绪后再启动服务。"""
+        """按当前用户目录恢复连接设置，窗口就绪后再启动服务。"""
         super().__init__(parent)
         self.api = api
         self._post = dispatcher.post
@@ -52,9 +51,6 @@ class AgentConnection(QObject):
             error=self._error,
             notice=self._notice,
             url=self._connection.url if self._connection else "",
-            source=str(settings.source or ""),
-            mask=str(settings.mask or ""),
-            export=str(settings.export or ""),
         )
 
     def start(self) -> None:
@@ -83,14 +79,14 @@ class AgentConnection(QObject):
         self.changed.emit()
 
     def stop(self) -> None:
-        """窗口退出或修改授权时撤销已有服务。"""
+        """窗口退出或更新连接设置时撤销已有服务。"""
         if self._connection:
             self._connection.stop()
             self._connection = None
         self._running = False
 
     def _save(self, settings: AgentSettings, notice: str = "") -> None:
-        """写入后让新请求使用更新的权限。"""
+        """写入后让新请求使用更新后的开关和令牌。"""
         try:
             settings.save(self._profile)
         except OSError:
@@ -119,23 +115,6 @@ class AgentConnection(QObject):
     def resetToken(self) -> None:
         """使旧令牌失效，重启当前窗口的监听。"""
         self._save(self._settings.rotated(), "令牌已重置，请更新客户端配置。")
-
-    @Slot(str, QUrl)
-    def setFolder(self, role: str, url: QUrl) -> None:
-        """选择本地目录，空地址撤销对应授权。"""
-        if role not in ("source", "mask", "export"):
-            return
-        try:
-            if not url.isEmpty() and not url.isLocalFile():
-                raise ValueError
-            settings = self._settings.folder(
-                role, Path(url.toLocalFile()) if url.isLocalFile() else None
-            )
-        except ValueError, OSError:
-            self._error = "请选择可用的本地文件夹。"
-            self.changed.emit()
-            return
-        self._save(settings)
 
     @Slot(bool)
     def copy(self, config: bool) -> None:

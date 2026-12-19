@@ -35,7 +35,7 @@ class Change(Arguments):
 
 
 class ImportFiles(Change):
-    """从素材授权目录读取相对或绝对路径。
+    """使用本机绝对路径导入文件或文件夹。
 
     paths 可混选 JSONL、NDJSON、TXT、MD、DOC、DOCX、ZIP 和目录。
     目录与 ZIP 递归读取普通文章。文章优先读取 Markdown 顶层 date，
@@ -48,6 +48,16 @@ class ImportFiles(Change):
 
     paths: Annotated[list[Text], Field(min_length=1, max_length=500)]
     mode: Literal["replace", "append"] = "replace"
+
+
+class RemoveFile(Change):
+    """按 list_files 返回的 path 移除整个来源，保留磁盘文件。
+
+    移除该文件在工作区的全部原文，包括当前筛选范围外的原文及 ZIP 中的成员。
+    返回 waiting 时由用户在窗口确认，随后调用 list_files 核对结果。
+    """
+
+    path: Text = Field(description="list_files 返回的完整文件路径")
 
 
 class RemoveDocument(Change):
@@ -101,6 +111,16 @@ class Page(Arguments):
 
     offset: int = Field(default=0, ge=0, le=2**31 - 1)
     limit: int = Field(default=50, ge=1, le=500)
+
+
+class ListFiles(Page):
+    """分页列出整个工作区的来源，顺序与窗口的文件页一致。
+
+    path 是来源文件的绝对路径，document_count 是仍在工作区的篇数。
+    ZIP 按一个文件列出。翻页时可传回 version 作为 expected_version。
+    """
+
+    expected_version: Text | None = None
 
 
 class ListTerms(Page):
@@ -182,7 +202,7 @@ class SetLayout(Change):
 class MaskInput(Arguments):
     """文字配方或图片路径。"""
 
-    path: Text | None = None
+    path: Text | None = Field(default=None, description="图片文件的本机绝对路径")
     text: Text | None = None
     font: Text | None = Field(
         default=None, description="get_state 提供的字体名称，默认沿用当前字体"
@@ -198,7 +218,7 @@ class PreviewMask(MaskInput):
     """预览蒙版轮廓，返回 PNG 缩略图、实际尺寸、字号和摘要。
 
     text 需文字，宽高默认沿用当前画布。
-    image 需蒙版授权目录下的 path。
+    image 的 path 使用图片文件的本机绝对路径。
     """
 
     kind: MaskKind
@@ -229,7 +249,7 @@ class GenerateCloud(Change):
 class ExportPng(Change):
     """将指定版本的当前成图保存为 PNG。
 
-    只传文件名，在导出授权目录内新建，同名文件会保留。
+    filename 传包含文件名的本机绝对路径，自动补齐 .png 后缀，同名文件会保留。
     """
 
     filename: Text
@@ -247,6 +267,8 @@ class CancelTask(Arguments):
 TOOLS: dict[str, type[Arguments]] = {
     "get_state": ReadState,
     "import_files": ImportFiles,
+    "list_files": ListFiles,
+    "remove_file": RemoveFile,
     "remove_article": RemoveDocument,
     "set_scope": SetScope,
     "set_analysis_settings": SetAnalysisSettings,

@@ -6,7 +6,6 @@ from datetime import date
 from hashlib import sha256
 from pathlib import Path
 
-from wordkeep.agent.access import AgentSettings
 from wordkeep.agent.tools import arguments as args
 from wordkeep.agent.tools.bridge import Bridge, Data, Pending, Progress, Reply
 from wordkeep.agent.tools.state import (
@@ -38,6 +37,14 @@ def blocked(reason: str, state: Snapshot | None = None) -> Reply:
     )
 
 
+def local_path(value: str) -> Path:
+    """由客户端明确给出文件位置，避免依赖桌面应用的启动目录。"""
+    path = Path(value)
+    if not path.is_absolute() or "\x00" in value:
+        raise ValueError("请提供本机绝对路径。")
+    return path
+
+
 def scope(api: WorkbenchAPI, target: args.SetScope) -> Operation:
     """按目标设置范围，校验参数组合并避免先切年再选月份。"""
     fields = target.model_dump(exclude_none=True, exclude={"kind", "expected_version"})
@@ -63,13 +70,10 @@ def scope(api: WorkbenchAPI, target: args.SetScope) -> Operation:
 class Commands:
     """每个工具调用读取当前窗口，任务及编辑草稿归工作台和界面所有。"""
 
-    def __init__(
-        self, bridge: Bridge, access: AgentSettings, resources: Resources
-    ) -> None:
-        """绑定已获授权的连接及当前窗口的资源查询。"""
+    def __init__(self, bridge: Bridge, resources: Resources) -> None:
+        """绑定当前窗口的工作台和资源查询。"""
         self.bridge = bridge
         self.api = bridge.api
-        self.access = access
         self.resources = resources
 
     async def run(self, request: args.Arguments, report: Progress) -> Reply:
@@ -77,11 +81,6 @@ class Commands:
         if isinstance(request, (args.SearchDocuments, args.ReadDocument)):
             return await self._documents(request)
         mask = None
-        paths: tuple[Path, ...] = ()
-        if isinstance(request, args.ImportFiles):
-            paths = tuple(
-                self.access.read_path("source", path) for path in request.paths
-            )
         if isinstance(request, (args.PreviewMask, args.SetMask)):
             prepared = await self.bridge.call(lambda: self._prepare(request))
             if isinstance(prepared, Reply):
@@ -107,9 +106,7 @@ class Commands:
                     )
                 if request.digest is not None and digest != request.digest:
                     return blocked("mask_changed", state)
-        return await self.bridge.run(
-            lambda: self._execute(request, paths, mask), report
-        )
+        return await self.bridge.run(lambda: self._execute(request, mask), report)
 
     async def _documents(
         self, request: args.SearchDocuments | args.ReadDocument
@@ -176,7 +173,7 @@ class Commands:
         if request.kind == "image":
             if fields != {"path"} or not request.path:
                 raise ValueError
-            return state, self.access.read_path("mask", request.path), None
+            return state, local_path(request.path), None
         if not request.text or not request.text.strip() or request.path is not None:
             raise ValueError
         names = fonts(state, self.resources()[0])
@@ -223,9 +220,7 @@ class Commands:
             return Operation.blocked(Reason.INVALID_ARGUMENT)
         return self.api.set_layout(key, value, expected=state.version)
 
-    def _execute(
-        self, request: args.Arguments, paths: tuple[Path, ...], mask: Mask | None
-    ) -> Reply | Pending:
+    def _execute(self, request: args.Arguments, mask: Mask | None) -> Reply | Pending:
         """版本校验、读取或提交都在同一次工作台线程调度中进行。"""
         api = self.api
         state = api.snapshot()
@@ -238,7 +233,25 @@ class Commands:
             return Reply(
                 dict(
                     status="succeeded",
-                    **describe(state, self.access, self.resources, request.options),
+                    **describe(state, self.resources, request.options),
+                )
+            )
+        if isinstance(request, args.ListFiles):
+            current = version(state)
+            if request.expected_version not in (None, current):
+                return blocked(Reason.REVISION_CHANGED, state)
+            files = api.files()
+            end = request.offset + request.limit
+            return Reply(
+                dict(
+                    status="succeeded",
+                    version=current,
+                    files=[
+                        dict(name=path.name, path=str(path), document_count=count)
+                        for path, count in files[request.offset : end]
+                    ],
+                    total=len(files),
+                    next_offset=end if end < len(files) else None,
                 )
             )
         if isinstance(request, args.ListTerms):
@@ -313,10 +326,12 @@ class Commands:
             op = api.update_word_list(request.words, target, expected=state.version)
         elif isinstance(request, args.ImportFiles):
             op = api.import_files(
-                paths,
+                tuple(local_path(path) for path in request.paths),
                 append=request.mode == "append",
                 expected=state.version,
             )
+        elif isinstance(request, args.RemoveFile):
+            op = api.remove_file(local_path(request.path), expected=state.version)
         elif isinstance(request, args.RemoveDocument):
             op = api.remove_document(request.document_id, expected=state.version)
         elif isinstance(request, args.SetScope):
@@ -334,7 +349,11 @@ class Commands:
         elif isinstance(request, args.GenerateCloud):
             op = api.generate_cloud(force=request.force, expected=state.version)
         elif isinstance(request, args.ExportPng):
-            path = self.access.destination(request.filename)
+            path = local_path(request.filename)
+            if not path.name or path.name == ".." or path.is_dir():
+                raise ValueError("请在导出路径中指定文件名。")
+            if path.suffix.lower() != ".png":
+                path = path.with_name(path.name + ".png")
             op = api.export_png(path, expected=state.version, overwrite=False)
             extra["path"] = str(path)
         elif isinstance(request, args.CancelTask):

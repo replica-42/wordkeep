@@ -12,7 +12,6 @@ from mcp.server.lowlevel import Server
 from PIL import Image
 from pydantic import ValidationError
 
-from wordkeep.agent.access import AccessDenied, AgentSettings
 from wordkeep.agent.tools.arguments import RULES, TOOLS
 from wordkeep.agent.tools.bridge import Bridge, Data, Reply
 from wordkeep.agent.tools.commands import Commands, blocked
@@ -22,6 +21,7 @@ logger = logging.getLogger(__name__)
 READ_ONLY = {
     "get_state",
     "list_terms",
+    "list_files",
     "search_documents",
     "read_document",
     "get_word_lists",
@@ -60,9 +60,7 @@ async def response(reply: Reply, *, cancelling: bool = False) -> types.CallToolR
     return types.CallToolResult(content=content, structuredContent=data, isError=failed)
 
 
-def make_server(
-    bridge: Bridge, access: AgentSettings, resources: Resources, version: str
-) -> Server[Any, Any]:
+def make_server(bridge: Bridge, resources: Resources, version: str) -> Server[Any, Any]:
     """注册当前窗口的工具，客户端共用工作台，每个请求单独校验参数。"""
     server: Server[Any, Any] = Server(
         "wordkeep",
@@ -70,10 +68,11 @@ def make_server(
         instructions=(
             "先调用 get_state。写操作原样传入最新 version 作为 expected_version。"
             "revision_changed 时重新确认用户意图，waiting 时等待用户在拾言窗口操作。"
+            "文件工具使用本机绝对路径。移除整个文件前请先用 list_files 核对来源和篇数。"
             "取消等待不会取消窗口任务，请使用 cancel_task。" + RULES
         ),
     )
-    commands = Commands(bridge, access, resources)
+    commands = Commands(bridge, resources)
 
     async def available() -> list[types.Tool]:
         """直接从参数模型生成工具输入约束。"""
@@ -128,10 +127,6 @@ def make_server(
                         message="请检查参数 " + "、".join(fields) + "。",
                     )
                 )
-            )
-        except AccessDenied as exc:
-            return await response(
-                Reply(dict(status="blocked", reason="access_denied", message=str(exc)))
             )
         except ConnectionError:
             return await response(blocked("closing"))

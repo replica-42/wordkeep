@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 class Connection:
-    """一个窗口的一次监听。启动时固定当前授权，修改授权后重新绑定。"""
+    """一个窗口的一次监听。启动时固定当前令牌，重置令牌后重新绑定。"""
 
     def __init__(
         self,
@@ -74,7 +74,7 @@ class Connection:
             self._signal("服务启动失败，请查看应用日志。")
 
     async def _serve(self, listener: socket.socket) -> None:
-        """只在启用后导入服务器模块。每个 HTTP 请求均重新校验授权。"""
+        """只在启用后导入服务器模块。每个 HTTP 请求均校验连接令牌。"""
         import secrets
 
         import uvicorn
@@ -89,7 +89,7 @@ class Connection:
         address = f"127.0.0.1:{self.port}"
         auth = f"Bearer {self.settings.token}".encode("ascii")
         manager = StreamableHTTPSessionManager(
-            make_server(self.bridge, self.settings, self.resources, self.version),
+            make_server(self.bridge, self.resources, self.version),
             stateless=True,
             security_settings=TransportSecuritySettings(
                 allowed_hosts=[address], allowed_origins=[f"http://{address}"]

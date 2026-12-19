@@ -1,9 +1,9 @@
-"""管理本机连接授权。
+"""管理本机 MCP 连接配置。
 
-AgentSettings.load(profile) 恢复开关、令牌和三种目录。save(profile) 原子写回。
-read_path 和 destination 分别核对读取范围及导出名称。未授权的目录默认不可用。
+AgentSettings.load(profile) 恢复开关和令牌，save(profile) 原子写回。
+rotated() 返回使用新令牌的配置。文件位置由调用工具的客户端提供。
 """
 
-from wordkeep.agent.access.settings import PORT, AccessDenied, AgentSettings
+from wordkeep.agent.access.settings import PORT, AgentSettings
 
-__all__ = ["PORT", "AccessDenied", "AgentSettings"]
+__all__ = ["PORT", "AgentSettings"]

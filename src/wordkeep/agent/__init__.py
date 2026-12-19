@@ -1,5 +1,5 @@
 """将本机 MCP 客户端接到当前窗口的工作台。
 
-access 管理连接偏好与目录授权，connection 管理 HTTP 服务，
+access 管理连接开关和访问令牌，connection 管理 HTTP 服务，
 tools 提供参数、操作结果和工作台线程投递。协议依赖在启用服务后加载。
 """

@@ -24,7 +24,6 @@ LAYERS = {
 PACKAGES = {
     "qt.bootstrap": {"qt.shell"},
     "agent.connection": {"agent.tools", "agent.access"},
-    "agent.tools": {"agent.access"},
     "qt.shell": {"qt.viewmodels", "qt.adapters"},
     "qt.viewmodels": {"qt.adapters"},
     "application.workbench": {

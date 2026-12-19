@@ -63,10 +63,7 @@ def test_connected_window(tmp_path, model_home):
         ui.click("openSettings")
         ui.click("settingsSection4")
         agent = ui.work.agent
-        for role in ("source", "export", "mask"):
-            agent.setFolder(role, QUrl.fromLocalFile(str(tmp_path)))
-        ui.click("agentRemove-mask")
-        assert not agent.state["mask"]
+        assert not {"mask", "source", "export"}.intersection(agent.state)
         ui.click("toggleAgent")
         running(ui)
         ui.checkpoint("connection")
@@ -104,7 +101,7 @@ def test_connected_window(tmp_path, model_home):
             imported = await call(
                 session,
                 "import_files",
-                paths=[source.name],
+                paths=[str(source)],
                 expected_version=state["version"],
             )
             scope = await call(
@@ -168,7 +165,7 @@ def test_connected_window(tmp_path, model_home):
                 session,
                 "export_png",
                 expected_version=confirmed["version"],
-                filename="旧图",
+                filename=str(tmp_path / "旧图"),
                 error="revision_changed",
             )
             state = await read(session)
@@ -176,7 +173,7 @@ def test_connected_window(tmp_path, model_home):
                 session,
                 "export_png",
                 expected_version=state["version"],
-                filename="新图",
+                filename=str(tmp_path / "新图"),
             )
 
         exported = remote(ui, export)
@@ -236,7 +233,6 @@ def test_settings_removal_and_dates_in_window(tmp_path):
         patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
         launch(application(), tmp_path, "mcp-settings") as ui,
     ):
-        ui.work.agent.setFolder("source", QUrl.fromLocalFile(str(tmp_path)))
         ui.work.agent.setEnabled(True)
         running(ui)
 
@@ -265,7 +261,7 @@ def test_settings_removal_and_dates_in_window(tmp_path):
         saved = tool("get_state")
         assert saved["analysis_settings"]["min_occurrences"] == 3
 
-        tool("import_files", paths=[article.name], expected_version=saved["version"])
+        tool("import_files", paths=[str(article)], expected_version=saved["version"])
         hits = tool("search_documents")
         tool(
             "set_scope",
@@ -290,7 +286,7 @@ def test_settings_removal_and_dates_in_window(tmp_path):
         assert empty["source"] == "empty" and article.is_file()
 
         loaded = tool(
-            "import_files", paths=[records.name], expected_version=empty["version"]
+            "import_files", paths=[str(records)], expected_version=empty["version"]
         )
         ui.click("dateEntry")
         ui.key("dateEntry", Qt.Key_End)
@@ -317,7 +313,6 @@ def test_mixed_scope_read_and_remove_across_window_and_mcp(tmp_path, model_home)
         patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
         launch(application(), tmp_path, "mixed-scope") as ui,
     ):
-        ui.work.agent.setFolder("source", QUrl.fromLocalFile(str(tmp_path)))
         ui.work.agent.setEnabled(True)
         running(ui)
 
@@ -331,7 +326,7 @@ def test_mixed_scope_read_and_remove_across_window_and_mcp(tmp_path, model_home)
         appended = tool(
             "import_files",
             mode="append",
-            paths=[article.name],
+            paths=[str(article)],
             expected_version=before["version"],
         )
         assert appended["source"] == "mixed" and appended["scope"] == "range"
@@ -433,7 +428,6 @@ def test_mixed_file_review_and_cancel(tmp_path):
         patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
         launch(application(), tmp_path, "mixed-review") as ui,
     ):
-        ui.work.agent.setFolder("source", QUrl.fromLocalFile(str(tmp_path)))
         ui.work.agent.setEnabled(True)
         running(ui)
 
@@ -442,7 +436,7 @@ def test_mixed_file_review_and_cancel(tmp_path):
             return await call(
                 session,
                 "import_files",
-                paths=[note.name, records.name],
+                paths=[str(note), str(records)],
                 expected_version=state["version"],
             )
 
@@ -472,6 +466,39 @@ def test_mixed_file_review_and_cancel(tmp_path):
         )
         ui.checkpoint("mixed-list")
 
+        def tool(name, **arguments):
+            """通过客户端操作同一个窗口的文件清单。"""
+            return remote(ui, lambda session: call(session, name, **arguments))
+
+        selected = tool("set_scope", kind="undated", expected_version=state["version"])
+        ui.click("filesTab")
+        listing = tool("list_files")
+        assert [row["path"] for row in listing["files"]] == [
+            row["path"] for row in ui.work.imports.files
+        ]
+        diary = next(row for row in listing["files"] if row["name"] == records.name)
+        assert diary["document_count"] == 2 and selected["scope_count"] == 1
+        args = dict(path=diary["path"], expected_version=listing["version"])
+        for action in ("articlePromptCancel", "articlePromptSave"):
+            pending = tool("remove_file", **args)
+            assert pending["status"] == "waiting"
+            assert tool("get_state")["task"]["kind"] == "remove_file"
+            prompt = ui.work.imports.state["prompt"]
+            assert (
+                records.name in prompt["message"]
+                and "2 篇在当前范围外" in prompt["message"]
+            )
+            ui.click(action)
+            if action == "articlePromptCancel":
+                assert tool("list_files") == listing
+        assert ui.item("sourceFiles").property("count") == 1
+        assert tool("list_files")["files"][0]["name"] == note.name
+        assert records.exists() and note.exists()
+        tool("remove_file", **args, error="revision_changed")
+        ui.click("removeFile0")
+        ui.click("articlePromptSave")
+        assert tool("list_files")["files"] == []
+
 
 def test_optional_dates_across_window_and_mcp(tmp_path):
     """两端从原文日期派生范围和时间精度，覆盖带日期的文章与无日期的记录。"""
@@ -488,7 +515,6 @@ def test_optional_dates_across_window_and_mcp(tmp_path):
         patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
         launch(application(), tmp_path, "document-dates") as ui,
     ):
-        ui.work.agent.setFolder("source", QUrl.fromLocalFile(str(tmp_path)))
         ui.work.agent.setEnabled(True)
         running(ui)
         ui.file("importPosts", "postsFile", diary.name)
@@ -503,7 +529,7 @@ def test_optional_dates_across_window_and_mcp(tmp_path):
             return await call(
                 session,
                 "import_files",
-                paths=[note.name, trip.name],
+                paths=[str(note), str(trip)],
                 mode="append",
                 expected_version=state["version"],
             )

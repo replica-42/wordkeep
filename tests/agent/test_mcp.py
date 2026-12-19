@@ -1,6 +1,7 @@
 """用官方客户端经本机 HTTP 调用共享工作台，使用独立临时配置和真实词云生成。"""
 
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from threading import Event, get_ident
 from unittest.mock import Mock
@@ -25,6 +26,8 @@ TOOLS = {
     "read_document",
     "set_scope",
     "set_analysis_settings",
+    "list_files",
+    "remove_file",
     "remove_article",
     "set_layout",
     "import_files",
@@ -53,9 +56,7 @@ async def host(root, font_path):
     ready = asyncio.Queue()
     for name in ("source", "mask", "export"):
         (root / name).mkdir()
-    settings = AgentSettings(
-        True, source=root / "source", mask=root / "mask", export=root / "export"
-    ).rotated()
+    settings = AgentSettings(enabled=True).rotated()
     service = Connection(
         api, post, settings, lambda: (fonts, palettes), ready.put_nowait, port=0
     )
@@ -80,7 +81,7 @@ def test_http_tools(tmp_path, font_path):
             listed = await session.list_tools()
             assert {tool.name for tool in listed.tools} == TOOLS
             for tool in listed.tools:
-                if tool.name in {"search_documents", "read_document"}:
+                if tool.name in {"list_files", "search_documents", "read_document"}:
                     assert tool.annotations.readOnlyHint
             initial = await call(session, "get_state", options=True)
             assert (
@@ -90,6 +91,7 @@ def test_http_tools(tmp_path, font_path):
             assert str(tmp_path) not in str(
                 initial
             ) and service.settings.token not in str(initial)
+            assert "directories" not in initial
             v = initial["version"]
             await call(session, "analyze", error="invalid_argument")
             await call(session, "analyze", expected_version=v, error="no_source")
@@ -119,12 +121,12 @@ def test_http_tools(tmp_path, font_path):
                 encoding="utf-8",
             )
             imported = await call(
-                session, "import_files", paths=[source.name], expected_version=v
+                session, "import_files", paths=[str(source)], expected_version=v
             )
             v = imported["version"]
             assert api.snapshot().total_count == 2
             waiting = await call(
-                session, "import_files", paths=[source.name], expected_version=v
+                session, "import_files", paths=[str(source)], expected_version=v
             )
             assert (
                 waiting["status"] == "waiting"
@@ -190,12 +192,12 @@ def test_http_tools(tmp_path, font_path):
             v = applied["version"]
             mask = tmp_path / "mask" / "mask.png"
             Image.new("RGB", (300, 160)).save(mask)
-            outline = await call(session, "preview_mask", kind="image", path=mask.name)
+            outline = await call(session, "preview_mask", kind="image", path=str(mask))
             applied = await call(
                 session,
                 "set_mask",
                 kind="image",
-                path=mask.name,
+                path=str(mask),
                 expected_version=v,
                 digest=outline["digest"],
             )
@@ -238,11 +240,14 @@ def test_http_tools(tmp_path, font_path):
                 session,
                 "export_png",
                 expected_version=old,
-                filename="result",
+                filename=str(tmp_path / "export" / "result"),
                 error="revision_changed",
             )
             output = await call(
-                session, "export_png", expected_version=v, filename="result"
+                session,
+                "export_png",
+                expected_version=v,
+                filename=str(tmp_path / "export" / "result"),
             )
             path = tmp_path / "export" / "result.png"
             assert (
@@ -253,7 +258,7 @@ def test_http_tools(tmp_path, font_path):
                 session,
                 "export_png",
                 expected_version=v,
-                filename="result.png",
+                filename=str(path),
                 error="file_exists",
             )
             assert path.read_bytes() == api.workspace.output.png
@@ -326,8 +331,8 @@ def test_http_cancellation_and_progress(tmp_path, font_path):
     asyncio.run(exercise())
 
 
-def test_auth_directory_access_and_port_conflict(tmp_path, font_path):
-    """每次请求都校验令牌、Host、来源和目录，端口冲突只影响新监听。"""
+def test_http_auth_paths_and_port_conflict(tmp_path, font_path):
+    """校验连接令牌、Host 和来源，文件工具使用客户端提供的绝对路径。"""
 
     async def exercise():
         async with host(tmp_path, font_path) as (api, service, _, session):
@@ -359,31 +364,15 @@ def test_auth_directory_access_and_port_conflict(tmp_path, font_path):
             finally:
                 other.stop()
             v = (await call(session, "get_state"))["version"]
-            outside = tmp_path / "未授权.txt"
-            outside.write_text("外部文稿", encoding="utf-8")
-            for name in [str(outside), "../未授权.txt", str(tmp_path / "mask")]:
-                await call(
-                    session,
-                    "import_files",
-                    paths=[name],
-                    expected_version=v,
-                    error="access_denied",
-                )
-            await call(
-                session,
-                "preview_mask",
-                kind="image",
-                path=str(outside),
-                error="access_denied",
-            )
-            for filename in ("../a", "folder/a", "C:\\a", "a:other"):
-                await call(
-                    session,
-                    "export_png",
-                    filename=filename,
-                    expected_version=v,
-                    error="access_denied",
-                )
+            for name, values in (
+                ("import_files", {"paths": ["散步.txt"]}),
+                ("preview_mask", {"kind": "image", "path": "mask.png"}),
+                ("export_png", {"filename": "cloud.png"}),
+                ("remove_file", {"path": "散步.txt"}),
+            ):
+                if name != "preview_mask":
+                    values["expected_version"] = v
+                await call(session, name, **values, error="invalid_argument")
             await call(
                 session,
                 "set_layout",
@@ -405,29 +394,21 @@ def test_auth_directory_access_and_port_conflict(tmp_path, font_path):
     asyncio.run(exercise())
 
 
-def test_directory_link_and_disabled_access(tmp_path):
-    """目录授权可撤销，文件链接和目录链接都按实际路径判断。"""
-    import pytest
-
-    from wordkeep.agent.access import AccessDenied
-
-    folder = tmp_path / "allowed"
-    folder.mkdir()
-    outside = tmp_path / "outside.txt"
-    outside.write_text("outside", encoding="utf-8")
-    settings = AgentSettings().folder("source", folder)
-    with pytest.raises(AccessDenied):
-        settings.destination("test.png")
-    with pytest.raises(AccessDenied):
-        settings.folder("source", None).read_path("source", "file.txt")
-    try:
-        (folder / "link.txt").symlink_to(outside)
-        (folder / "linked").symlink_to(tmp_path, target_is_directory=True)
-    except OSError:
-        pytest.skip("此账户无创建符号链接的权限")
-    for name in ("link.txt", "linked/outside.txt"):
-        with pytest.raises(AccessDenied):
-            settings.read_path("source", name)
+def test_old_agent_config_keeps_connection_only(tmp_path):
+    """旧目录字段不再参与任何文件操作，连接令牌保持有效。"""
+    settings = AgentSettings(enabled=True).rotated()
+    path = tmp_path / "agent.json"
+    old = dict(
+        enabled=True, token=settings.token, source="old", mask=None, export="old"
+    )
+    path.write_text(json.dumps(old), encoding="utf-8")
+    loaded = AgentSettings.load(tmp_path)
+    assert loaded == settings
+    loaded.save(tmp_path)
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "enabled": True,
+        "token": settings.token,
+    }
 
 
 def test_client_disconnect_leaves_task_in_window(tmp_path, font_path):
@@ -441,7 +422,7 @@ def test_client_disconnect_leaves_task_in_window(tmp_path, font_path):
             imported = await call(
                 session,
                 "import_files",
-                paths=[path.name],
+                paths=[str(path)],
                 expected_version=state["version"],
             )
             started = asyncio.Event()
@@ -484,7 +465,7 @@ def test_batch_review_append_and_change_after_preview(tmp_path, font_path):
             review = await call(
                 session,
                 "import_files",
-                paths=["文章"],
+                paths=[str(folder)],
                 expected_version=state["version"],
             )
             assert review["status"] == "waiting" and review["reason"] == "import_review"
@@ -495,7 +476,7 @@ def test_batch_review_append_and_change_after_preview(tmp_path, font_path):
             two = await call(
                 session,
                 "import_files",
-                paths=["文章/b.txt"],
+                paths=[str(folder / "b.txt")],
                 mode="append",
                 expected_version=one["version"],
             )
@@ -508,13 +489,13 @@ def test_batch_review_append_and_change_after_preview(tmp_path, font_path):
             assert text["text"] == "一起散步" and text["next_offset"] is None
             image = tmp_path / "mask" / "轮廓.png"
             Image.new("RGB", (220, 100)).save(image)
-            preview = await call(session, "preview_mask", kind="image", path=image.name)
+            preview = await call(session, "preview_mask", kind="image", path=str(image))
             Image.new("RGB", (210, 110)).save(image)
             await call(
                 session,
                 "set_mask",
                 kind="image",
-                path=image.name,
+                path=str(image),
                 digest=preview["digest"],
                 expected_version=two["version"],
                 error="mask_changed",
@@ -540,7 +521,7 @@ def test_originals_in_current_scope(tmp_path, font_path):
             imported = await call(
                 session,
                 "import_files",
-                paths=[source.name],
+                paths=[str(source)],
                 expected_version=state["version"],
             )
             state = await call(session, "get_state")
@@ -668,7 +649,7 @@ def test_analysis_settings_and_empty_result(tmp_path, font_path):
             failed = await call(
                 session,
                 "import_files",
-                paths=[source.name],
+                paths=[str(source)],
                 expected_version=state["version"],
                 error="operation_failed",
             )
@@ -684,7 +665,7 @@ def test_analysis_settings_and_empty_result(tmp_path, font_path):
             loaded = await call(
                 session,
                 "import_files",
-                paths=[source.name],
+                paths=[str(source)],
                 expected_version=state["version"],
             )
             await call(
@@ -736,7 +717,7 @@ def test_remove_article_by_document_id(tmp_path, font_path):
                 state = await call(
                     session,
                     "import_files",
-                    paths=[name],
+                    paths=[str(tmp_path / "source" / name)],
                     mode="append",
                     expected_version=state["version"],
                 )
@@ -754,5 +735,66 @@ def test_remove_article_by_document_id(tmp_path, font_path):
             assert remaining["documents"][0]["title"] == "散步.txt"
             for name, body in files.items():
                 assert (tmp_path / "source" / name).read_text(encoding="utf-8") == body
+
+    asyncio.run(exercise())
+
+
+def test_list_and_remove_files_by_path(tmp_path, font_path):
+    """文件清单可分页，按路径区分同名来源。移除只依赖已导入的工作区。"""
+
+    async def exercise():
+        async with host(tmp_path, font_path) as (api, _, _, session):
+            first = tmp_path / "a.txt"
+            second = tmp_path / "source" / first.name
+            first.write_text("清晨散步", encoding="utf-8")
+            second.write_text("夕阳", encoding="utf-8")
+            empty = await call(session, "list_files")
+            assert empty["total"] == 0 and empty["files"] == []
+            assert (await call(session, "get_state"))["unavailable"][
+                "remove_file"
+            ] == "no_source"
+            review = await call(
+                session,
+                "import_files",
+                paths=[str(second), str(first)],
+                expected_version=empty["version"],
+            )
+            api.accept_import(task_id=review["task_id"])
+            await call(
+                session,
+                "list_files",
+                expected_version=empty["version"],
+                error="revision_changed",
+            )
+            page = await call(session, "list_files", limit=1)
+            assert page["total"] == 2 and page["next_offset"] == 1
+            assert page["files"] == [
+                dict(name=first.name, path=str(first.resolve()), document_count=1)
+            ]
+            v = page["version"]
+            more = await call(
+                session, "list_files", offset=page["next_offset"], expected_version=v
+            )
+            assert more["next_offset"] is None and more["files"][0]["path"] == str(
+                second.resolve()
+            )
+            await call(
+                session,
+                "remove_file",
+                path=str(tmp_path / "unknown"),
+                expected_version=v,
+                error="invalid_argument",
+            )
+            first.rename(tmp_path / "已移动.txt")
+            pending = await call(
+                session,
+                "remove_file",
+                path=page["files"][0]["path"],
+                expected_version=v,
+            )
+            assert pending["status"] == "waiting"
+            api.confirm_replace(True, task_id=pending["task_id"])
+            assert (await call(session, "list_files"))["files"] == more["files"]
+            assert second.read_text(encoding="utf-8") == "夕阳"
 
     asyncio.run(exercise())
