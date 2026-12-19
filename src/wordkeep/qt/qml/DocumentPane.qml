@@ -127,6 +127,7 @@ ColumnLayout {
                         GridLayout {
                             Layout.fillWidth: true
                             columns: row.modelData.excerpt ? 2 : 1
+                            uniformCellWidths: true
                             rowSpacing: 3
                             columnSpacing: 10
                             Label {
@@ -142,7 +143,6 @@ ColumnLayout {
                             Label {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                Layout.maximumWidth: parent.columns === 2 ? parent.width * 0.5 : parent.width
                                 horizontalAlignment: parent.columns === 2 ? Text.AlignRight : Text.AlignLeft
                                 text: row.modelData.location
                                 textFormat: Text.PlainText

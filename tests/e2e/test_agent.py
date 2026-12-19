@@ -452,6 +452,10 @@ def test_mixed_file_review_and_cancel(tmp_path):
         assert ui.item("acceptImport").property("text") == "导入 3 篇"
         assert ui.work.imports.preview["summary"] == "已选 2 个文件，共 3 篇原文"
         ui.checkpoint("mixed-selection")
+        ui.click("importRow0")
+        assert ui.item("acceptImport").property("text") == "导入 2 条"
+        assert ui.work.imports.preview["summary"] == "已选 1 个文件，共 2 条原文"
+        ui.click("importRow0")
         ui.click("importRow1")
         assert ui.item("acceptImport").property("text") == "导入 1 篇"
         assert ui.work.imports.preview["summary"] == "已选 1 个文件，共 1 篇原文"
@@ -506,6 +510,7 @@ def test_optional_dates_across_window_and_mcp(tmp_path):
 
         pending = remote(ui, add_articles)
         assert pending["reason"] == "import_review"
+        assert ui.work.imports.preview["summary"] == "现有 2 条，追加后 4 篇"
         ui.click("acceptImport")
         ui.ready()
         assert (

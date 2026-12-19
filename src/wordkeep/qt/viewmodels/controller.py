@@ -26,6 +26,7 @@ from wordkeep.qt.adapters import (
 from wordkeep.qt.viewmodels.agent import AgentConnection
 from wordkeep.qt.viewmodels.presentation import (
     STALE,
+    document_unit,
     scope_state,
     single_document,
     task_state,
@@ -99,12 +100,10 @@ class Workbench(Reading):
         analysis = period or before.revision.analysis != after.revision.analysis
         year = source or before.review_year != after.review_year
         w = self.api.workspace
-        if source:
+        if source and not after.dated_count:
             self.result_index = 0
-        if period:
-            self._documents.reset()
         if analysis:
-            self.closeReader()
+            self._documents.close_reader(reset_list=period)
             self.details.reset()
             self.detail_index = 0 if after.term_count is not None else 1
             self.termPageChanged.emit()
@@ -120,9 +119,10 @@ class Workbench(Reading):
         if source and before.task and before.task.kind == "append":
             added = after.total_count - before.total_count
             outside = after.outside_after_append(before)
-            self._notice = f"已追加 {added:,} 篇"
+            unit = document_unit(after.source)
+            self._notice = f"已追加 {added:,} {unit}"
             if outside:
-                self._notice += f"，其中 {outside:,} 篇在当前范围外"
+                self._notice += f"，其中 {outside:,} {unit}在当前范围外"
             self._timer.start(5000)
         self.changed.emit()
 
@@ -198,7 +198,6 @@ class Workbench(Reading):
         """合并业务快照与当前页签、输入草稿和提示。"""
         snapshot = self.api.snapshot()
         scope = scope_state(snapshot)
-        records = snapshot.source == "records"
         count = snapshot.term_count
         return dict(
             **task_state(snapshot, self._notice, self._error),
@@ -206,7 +205,7 @@ class Workbench(Reading):
             sourceLabel={"records": "记录", "articles": "文章"}.get(
                 snapshot.source, "原文"
             ),
-            unit="条" if records else "篇",
+            unit=document_unit(snapshot.source),
             single=single_document(self.api.workspace),
             analyzed=count is not None,
             numTerms=f"{count:,}" if count is not None else "—",

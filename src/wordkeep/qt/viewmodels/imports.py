@@ -6,6 +6,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from wordkeep.application import ImportReview, Reason, WorkbenchAPI
 from wordkeep.domain.sources import Batch, Candidate
+from wordkeep.qt.viewmodels.presentation import document_unit
 
 
 class Imports(QObject):
@@ -40,8 +41,9 @@ class Imports(QObject):
             if reason == Reason.CONFIRM_REPLACE:
                 task = self.api.snapshot().task
                 if task and task.kind == "remove":
+                    unit = document_unit(self.api.workspace.source)
                     self.prompt = dict(
-                        title="移除最后一篇原文？",
+                        title=f"移除最后一{unit}原文？",
                         message="移除后将回到首页。磁盘上的原文件保持不变。",
                         accept="移除",
                     )
@@ -83,20 +85,24 @@ class Imports(QObject):
                 skipped="",
                 selected=0,
             )
-        count = sum(len(self.batch.rows[i].documents) for i in self.selected)
-        current = self.api.snapshot().total_count
-        if self.review and self.review.append:
+        rows = [self.batch.rows[i] for i in self.selected]
+        count = sum(len(row.documents) for row in rows)
+        state = self.api.snapshot()
+        current = f"{state.total_count:,} {document_unit(state.source)}"
+        append = self.review is not None and self.review.append
+        unit = document_unit(state.source if append else "empty", rows)
+        if append:
             title = "追加原文"
-            summary = f"现有 {current:,} 篇，追加后 {current + count:,} 篇"
-            action = f"追加 {count:,} 篇"
-        elif current:
+            summary = f"现有 {current}，追加后 {state.total_count + count:,} {unit}"
+            action = f"追加 {count:,} {unit}"
+        elif state.total_count:
             title = "替换全部"
-            summary = f"将替换现有的 {current:,} 篇原文"
-            action = f"替换为 {count:,} 篇"
+            summary = f"将替换现有的 {current}原文"
+            action = f"替换为 {count:,} {unit}"
         else:
             title = "导入原文"
-            summary = f"已选 {len(self.selected):,} 个文件，共 {count:,} 篇原文"
-            action = f"导入 {count:,} 篇"
+            summary = f"已选 {len(rows):,} 个文件，共 {count:,} {unit}原文"
+            action = f"导入 {count:,} {unit}"
         return dict(
             title=title,
             summary=summary,

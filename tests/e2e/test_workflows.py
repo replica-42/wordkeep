@@ -749,6 +749,39 @@ class Workflows(TestCase):
             self.assertIsNone(api.workspace.current_analysis)
             self.assertFalse(ui.item("generateCloud").isEnabled())
 
+    def test_review_keeps_tab_until_last_dated_document_is_removed(self):
+        """追加和移除时更新日历并清空旧关键词，最后一个日期消失才退出回顾。"""
+        diary = self.root / "日记.jsonl"
+        diary.write_text(
+            '{"created_at":"2026-03-02","text":"和朋友散步。"}\n'
+            '{"created_at":"2026-03-01","text":"朋友推荐了电影。"}\n',
+            encoding="utf-8",
+        )
+        note = self.root / "待办.ndjson"
+        note.write_text('{"text":"明天去书店。"}\n', encoding="utf-8")
+        with self.window() as ui:
+            ui.file("importPosts", "postsFile", diary.name)
+            ui.choose("analysisYear", "2026")
+            ui.click("annualTab")
+            ui.ready()
+            self.assertTrue(ui.work.annual["attempted"])
+            ui.click("removeArticle0")
+            self.assertEqual(ui.work.state["resultIndex"], 1)
+            self.assertFalse(ui.work.annual["attempted"])
+            self.assertEqual(len(ui.work.api.workspace.timeline.review.records), 1)
+            self.assertTrue(ui.work.dropPosts([QUrl.fromLocalFile(str(note))]))
+            ui.ready()
+            self.assertEqual(ui.work.state["resultIndex"], 1)
+            self.assertEqual(ui.work.state["reviewYear"], "2026")
+            self.assertEqual(
+                ui.work.state["status"], "已追加 1 条，其中 1 条在当前范围外"
+            )
+            self.assertTrue(ui.item("annualExcluded").isVisible())
+            ui.click("removeArticle0")
+            self.assertEqual(ui.work.state["resultIndex"], 0)
+            self.assertFalse(ui.item("annualTab").isVisible())
+            self.assertEqual(ui.work.documents.document["plain"], "明天去书店。")
+
     def test_review_filter_read_and_share(self):
         """在回顾中切换月份、查看原文并核对分享卡。"""
         with self.window() as ui:

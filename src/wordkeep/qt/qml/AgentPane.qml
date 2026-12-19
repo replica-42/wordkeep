@@ -41,7 +41,7 @@ ScrollView {
         }
         Label {
             Layout.fillWidth: true
-            text: "连接后，Agent 可以阅读当前范围内的原文、移除工作台中的文章、调整分析设置和全局词表、排版并生成词云。"
+            text: "连接后，Agent 可以阅读和移除当前范围内的原文、调整分析设置和全局词表、排版并生成词云。移除原文会保留磁盘上的文件。"
             wrapMode: Text.Wrap
             color: Theme.ink
             lineHeight: 1.25

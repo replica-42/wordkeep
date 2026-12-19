@@ -1,11 +1,12 @@
 """将工作台时段、状态和进度转换为界面文案。"""
 
+from collections.abc import Sequence
 from typing import Any
 
 from wordkeep.application import Snapshot, Status
 from wordkeep.domain.analysis import StaleReason
-from wordkeep.domain.sources import Scope, Selection
-from wordkeep.domain.workspace import Workspace
+from wordkeep.domain.sources import Candidate, Scope, Selection
+from wordkeep.domain.workspace import SourceKind, Workspace
 
 STALE = {
     StaleReason.WORD_LISTS: "词表已更新",
@@ -74,6 +75,21 @@ def selection_label(selection: Selection) -> tuple[str, str]:
     return str(day), str(day)
 
 
+def document_unit(source: SourceKind, selected: Sequence[Candidate] = ()) -> str:
+    """按导入后的来源计数。替换时传入空来源，追加时保留原有来源。
+
+    每个可选文件只需查看首篇原文的来源，记录文件内的各行使用相同单位。
+
+    >>> [document_unit(kind) for kind in ("records", "articles", "mixed")]
+    ['条', '篇', '篇']
+    """
+    if source in ("articles", "mixed"):
+        return "篇"
+    if any(row.documents[0].origin.line is None for row in selected):
+        return "篇"
+    return "条" if source == "records" or selected else "篇"
+
+
 def single_document(work: Workspace) -> bool:
     """只有一篇且没有日期时直接阅读全文，带日期的原文保留筛选列表。"""
     return len(work.documents) == 1 and not work.timeline
@@ -97,21 +113,12 @@ def scope_state(snapshot: Snapshot) -> dict[str, Any]:
     bounds = snapshot.date_bounds
     year = start[:4]
     whole_year = year in years and start == f"{year}-01-01" and end == f"{year}-12-31"
-    key = ""
+    key = label = ""
     if selection:
         key, scope = selection_label(selection)
+        label = f"{scope} · {count:,} 条记录"
         if selection.period.start.year != review_year:
             key = ""
-    elif full_file:
-        scope = "全部内容"
-    elif undated:
-        scope = "无日期"
-    elif whole_year:
-        scope = f"{year} 年"
-    elif start == end:
-        scope = start
-    else:
-        scope = f"{start}  –  {end}"
     return dict(
         totalPosts=f"{snapshot.total_count:,}",
         scopeCount=f"{count:,}",
@@ -123,7 +130,6 @@ def scope_state(snapshot: Snapshot) -> dict[str, Any]:
         undatedCount=f"{snapshot.undated_count:,}",
         firstDate=str(bounds.start) if bounds else "",
         lastDate=str(bounds.end) if bounds else "",
-        scopeLabel=scope,
         start=start,
         end=end,
         years=years,
@@ -131,6 +137,6 @@ def scope_state(snapshot: Snapshot) -> dict[str, Any]:
         reviewYear=str(review_year),
         invalid=bool(draft),
         selectionKey=key,
-        selectionLabel=f"{scope} · {count:,} 条记录" if selection else "",
+        selectionLabel=label,
         selectionCalendar=bool(key and selection and selection.period.hour is None),
     )

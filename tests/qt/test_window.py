@@ -21,6 +21,39 @@ def ui(tmp_path, request):
         yield window
 
 
+def test_document_rows_resize_after_import_and_removal(ui):
+    """同时展示有摘要的记录与分行显示路径的文章，检查缩放和移除时的布局。"""
+    warnings = []
+    ui.desktop.engine.warnings.connect(warnings.extend)
+    diary = ui.root / "沿途日记.jsonl"
+    diary.write_text(
+        '{"created_at":"2026-04-03T19:23:00","text":"沿海边散步。"}\n',
+        encoding="utf-8",
+    )
+    note = ui.root / "海边随笔.txt"
+    note.write_text("傍晚去书店。", encoding="utf-8")
+    ui.work.api.import_files([diary, note])
+    ui.ready()
+    ui.click("acceptImport")
+    ui.window.resize(900, 660)
+    ui.click("openArticle0")
+    assert ui.work.documents.document["plain"] == "沿海边散步。"
+    updates = []
+    ui.work.documents.pageChanged.connect(
+        lambda: updates.append(ui.work.documents.page)
+    )
+    ui.window.resize(1440, 1000)
+    ui.click("removeCurrentArticle")
+    assert len(updates) == 1
+    assert ui.work.documents.document["plain"] == "傍晚去书店。"
+    assert not [
+        error.toString()
+        for error in warnings
+        if error.url().fileName() == "DocumentPane.qml"
+        and "recursive rearrange" in error.description()
+    ]
+
+
 def test_settings_conflict_and_quit(ui):
     """整表草稿遇到外部更新时保留，明确重载后再确认跨表移动。"""
     ui.click("openSettings")

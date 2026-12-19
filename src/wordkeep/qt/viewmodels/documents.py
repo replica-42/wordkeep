@@ -57,13 +57,6 @@ class Documents(QObject):
         """使用当前阅读方式对应的列表。"""
         return self.matches if self.term else self.listing
 
-    def reset(self) -> None:
-        """原文或范围发生变化时，清空旧选择并定位到第一页。"""
-        self.close_reader()
-        self.search("")
-        self.documentChanged.emit()
-        self.changed.emit()
-
     @property
     def _unit(self) -> str:
         """年度阅读和纯记录列表用条计数，其余按篇计数。"""
@@ -202,13 +195,19 @@ class Documents(QObject):
         else:
             self.close_reader()
 
-    def close_reader(self) -> None:
-        """退出普通或年度阅读，清空命中页及打开的原文。"""
-        if self.term or self.opened:
-            self.opened = self.term = None
-            self._annual = False
-            self.matches.replace(())
-            self.pageChanged.emit()
-            self.documentChanged.emit()
-            self.changed.emit()
+    def close_reader(self, *, reset_list: bool = False) -> None:
+        """退出阅读。原文或范围变化时，同时清空搜索并重建第一页。"""
+        if reset_list:
+            self.query = ""
+            self.listing.replace(self.api.workspace.visible_documents)
+        elif not self.term and not self.opened:
+            return
+        had_keyword = self.keyword is not None
+        self.opened = self.term = None
+        self._annual = False
+        self.matches.replace(())
+        self.pageChanged.emit()
+        self.documentChanged.emit()
+        self.changed.emit()
+        if had_keyword:
             self.keywordChanged.emit()
