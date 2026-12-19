@@ -11,7 +11,7 @@ from wordkeep.application.settings import WordListChanged, WordListEditor
 from wordkeep.domain.wordlists import Membership
 from wordkeep.qt.adapters import LINKS, license_files, product_info
 
-SECTIONS = ("分析设置", "个人词典", "停用词", "应用维护", "关于")
+SECTIONS = ("分析设置", "个人词典", "停用词", "应用维护", "Agent 连接", "关于")
 LOG_LEVELS = (
     ("错误", "ERROR"),
     ("警告（默认）", "WARNING"),

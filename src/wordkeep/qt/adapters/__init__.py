@@ -17,7 +17,13 @@
     可复制的整理指令 text 和富文本预览 preview。
 """
 
-from wordkeep.qt.adapters.about import LINKS, import_prompt, license_files, product_info
+from wordkeep.qt.adapters.about import (
+    LINKS,
+    app_version,
+    import_prompt,
+    license_files,
+    product_info,
+)
 from wordkeep.qt.adapters.annual import (
     calendar,
     keyword_layout,
@@ -35,6 +41,7 @@ __all__ = [
     "InstanceLock",
     "Dispatcher",
     "LINKS",
+    "app_version",
     "product_info",
     "import_prompt",
     "license_files",

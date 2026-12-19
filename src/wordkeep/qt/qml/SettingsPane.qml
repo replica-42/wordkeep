@@ -5,9 +5,10 @@ import QtQuick.Layouts
 ColumnLayout {
     id: pane
     required property var session
+    required property var agent
     required property string readingFamily
     readonly property var settings: session.state
-    readonly property bool showingAbout: settings.section === 4
+    readonly property bool showingAbout: settings.section === 5
     readonly property bool licenseOpen: !!about.item && about.item.licenseOpen
     spacing: 0
 
@@ -87,7 +88,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 // 两份词表共用一个编辑器。
-                currentIndex: [0, 1, 1, 2, 3][pane.settings.section]
+                currentIndex: [0, 1, 1, 2, 3, 4][pane.settings.section]
 
                 ScrollView {
                     contentWidth: availableWidth
@@ -235,6 +236,10 @@ ColumnLayout {
                         Layout.fillHeight: true
                     }
                 }
+                AgentPane {
+                    agent: pane.agent
+                    readingFamily: pane.readingFamily
+                }
                 Loader {
                     id: about
                     active: pane.showingAbout
@@ -245,11 +250,11 @@ ColumnLayout {
                 }
             }
             Divider {
-                visible: !pane.showingAbout
+                visible: pane.settings.section < 4
                 Layout.fillWidth: true
             }
             RowLayout {
-                visible: !pane.showingAbout
+                visible: pane.settings.section < 4
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.toolbarHeight
                 spacing: 8

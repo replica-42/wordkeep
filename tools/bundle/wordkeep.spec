@@ -31,7 +31,7 @@ application = Analysis(
         "executorch.extension.pybindings.data_loader",
     ],
     hooksconfig={"matplotlib": {"backends": ["Agg"]}},
-    excludes=["hanlp", "torch", "transformers", "executorch.exir", "tkinter"],
+    excludes=["hanlp", "torch", "transformers", "executorch.exir", "tkinter", "mypy"],
     noarchive=True,
 )
 executable = EXE(

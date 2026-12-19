@@ -26,7 +26,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
-        run: uv run --no-sync python -m pytest -q tests/qt tests/e2e tests/tools tests/application/test_preferences.py
+        run: uv run --no-sync python -m pytest -q tests/agent tests/qt tests/e2e tests/tools tests/application/test_preferences.py
       - name: Build Qt installer
         shell: bash
         env:
@@ -90,7 +90,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
-        run: uv run --no-sync python -m pytest -q tests/qt tests/e2e tests/tools tests/application/test_preferences.py
+        run: uv run --no-sync python -m pytest -q tests/agent tests/qt tests/e2e tests/tools tests/application/test_preferences.py
       - name: Build Qt DMG
         shell: bash
         env:

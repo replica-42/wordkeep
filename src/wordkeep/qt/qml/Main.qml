@@ -248,6 +248,7 @@ ApplicationWindow {
         SettingsPane {
             id: settingsPane
             session: root.controller.settings
+            agent: root.controller.agent
             readingFamily: root.controller.readingFamily
         }
     }

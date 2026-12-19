@@ -24,6 +24,7 @@ from wordkeep.qt.adapters import (
     import_prompt,
     reading_family,
 )
+from wordkeep.qt.viewmodels.agent import AgentConnection
 from wordkeep.qt.viewmodels.presentation import STALE, scope_state, task_state
 from wordkeep.qt.viewmodels.reading import Reading
 from wordkeep.qt.viewmodels.settings import SettingsSession
@@ -69,6 +70,7 @@ class Workbench(Reading):
         self._closing = False
         self.images = Images()
         self._studio = CloudStudio(self.api, self.images, dispatcher)
+        self._agent = AgentConnection(self.api, dispatcher, self._studio, self)
         self._studio.failed.connect(self._report)
         self._studio.applying.connect(self._applying)
         self.settings_session = SettingsSession(self.api, self)
@@ -137,6 +139,11 @@ class Workbench(Reading):
         self.changed.emit()
 
     @Property(QObject, constant=True)
+    def agent(self) -> AgentConnection:
+        """提供本机 Agent 连接设置和服务状态。"""
+        return self._agent
+
+    @Property(QObject, constant=True)
     def settings(self) -> SettingsSession:
         """返回本窗口共用的设置会话。"""
         return self.settings_session
@@ -150,6 +157,7 @@ class Workbench(Reading):
     def load_resources(self) -> None:
         """在主窗口就绪后异步加载字体和调色盘。"""
         self._studio.load_resources()
+        self._agent.start()
 
     @Property(str, constant=True)
     def readingFamily(self) -> str:
@@ -419,6 +427,7 @@ class Workbench(Reading):
             return False
         if self.api.confirmation == Reason.IMPORT_REVIEW:
             self.api.cancel_import()
+        self._agent.stop()
         op = self.api.request_close()
         self._closing = op.status != Status.BLOCKED
         if op.status == Status.RUNNING:
@@ -438,6 +447,7 @@ class Workbench(Reading):
 
     def shutdown(self) -> None:
         """断开订阅并释放后台预览与工作台。"""
+        self._agent.stop()
         self._unsubscribe()
         self._timer.stop()
         self._studio.previews.shutdown()
