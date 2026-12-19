@@ -7,7 +7,7 @@
 | 层 | 负责的工作 | 子包 |
 | --- | --- | --- |
 | [qt](../src/wordkeep/qt/__init__.py) | 启动桌面应用，管理窗口、系统交互、界面绑定和预览 | `shell`、`viewmodels`、`adapters` |
-| [agent](../src/wordkeep/agent/__init__.py) | 校验本机客户端令牌和工具参数，通过 MCP 调用当前工作台 | `connection`、`tools`、`access` |
+| [agent](../src/wordkeep/agent/__init__.py) | 分发技能和插件，校验本机客户端令牌和工具参数，通过 MCP 调用当前工作台 | `connection`、`tools`、`access`、`plugins` |
 | [application](../src/wordkeep/application/__init__.py) | 组织一次用户操作，协调文件、计算、确认和结果提交 | `workbench`、`sources`、`analysis`、`cloud`、`settings`、`tasks` |
 | [domain](../src/wordkeep/domain/__init__.py) | 定义业务规则，维护当前状态、版本和结果有效性 | `workspace`、`sources`、`analysis`、`cloud`、`wordlists` |
 | [engines](../src/wordkeep/engines/__init__.py) | 根据给定输入计算词频、布局和图像，管理计算所需的运行器 | `analysis`、`cloud` |

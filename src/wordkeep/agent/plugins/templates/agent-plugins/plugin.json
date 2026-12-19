@@ -1,0 +1,5 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "wordkeep",
+  "description": "用拾言整理词云素材、分析词频、查阅原文、调整词表和制作词云。"
+}
