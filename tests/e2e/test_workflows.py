@@ -830,8 +830,12 @@ class Workflows(TestCase):
             self.assertIn(info["platform"], version)
             ui.checkpoint("about")
 
-            ui.window.resize(900, 660)
-            QTest.qWait(40)
+            compact = QSize(900, 660)
+            ui.window.resize(compact)
+            ui.wait(
+                lambda: ui.window.contentItem().size().toSize() == compact,
+                "等待关于页切换到紧凑尺寸",
+            )
             ui.checkpoint("compact")
             with patch("wordkeep.qt.viewmodels.settings.QDesktopServices") as desktop:
                 desktop.openUrl.return_value = True
@@ -839,8 +843,16 @@ class Workflows(TestCase):
                     ui.click("support-" + link["key"])
                     desktop.openUrl.assert_called_with(QUrl(link["url"]))
 
-            ui.click("openLicenses")
-            self.assertIn("MIT License", ui.item("licenseText").property("text"))
+            def open_licenses():
+                """弹窗显示后才绑定许可正文，等待界面就绪再检查内容。"""
+                ui.click("openLicenses")
+                text = ui.item("licenseText")
+                ui.wait(text.isVisible, "打开许可弹窗")
+                ui.wait(lambda: bool(text.property("text")), "显示许可正文")
+                return text
+
+            text = open_licenses()
+            self.assertIn("MIT License", text.property("text"))
             ui.checkpoint("licenses")
             ui.click("licenseChoice")
             ui.key("licenseChoice", Qt.Key_Down)
@@ -849,17 +861,15 @@ class Workflows(TestCase):
             self.assertEqual(
                 ui.item("licenseChoice").property("currentText"), "Qt for Python"
             )
-            self.assertIn("PySide6", ui.item("licenseText").property("text"))
+            self.assertIn("PySide6", text.property("text"))
             ui.checkpoint("qt-license")
             ui.key("licenseChoice", Qt.Key_Down)
-            self.assertIn(
-                "GNU LESSER GENERAL PUBLIC LICENSE",
-                ui.item("licenseText").property("text"),
-            )
+            self.assertIn("GNU LESSER GENERAL PUBLIC LICENSE", text.property("text"))
             ui.click("closeLicenses")
-            ui.click("openLicenses")
+            ui.wait(lambda: not text.isVisible(), "点击按钮关闭许可弹窗")
+            text = open_licenses()
             QTest.keyClick(ui.window, Qt.Key_Escape)
-            ui.wait(lambda: not ui.item("licenseText").isVisible(), "关闭许可弹窗")
+            ui.wait(lambda: not text.isVisible(), "按 Esc 关闭许可弹窗")
             self.assertTrue(ui.work.state["settings"])
             ui.click("backFromSettings")
             self.assertFalse(ui.work.state["settings"])
