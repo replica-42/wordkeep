@@ -232,12 +232,18 @@ def test_full_span_and_all_diverge_when_undated_documents_arrive(
     work.accept_analysis(ranged, result)
     annual = work.request(annual=True)
     work.accept_analysis(annual, result)
+    current = work.request()
+    review = work.request(annual=True)
+    revision = work.revision
     note = make_article(records[0].post.text)
     work.append_documents((note,))
     assert work.scope == bounds and work.request().posts == ranged.posts
-    assert work.current_analysis is work.review_result is None
-    assert work.lookup(work.request()) is None
-    assert not work.matches(ranged) and not work.matches(annual)
+    assert work.current_analysis is work.review_result is result
+    assert (
+        work.lookup(work.request()) is work.lookup(work.request(annual=True)) is result
+    )
+    assert work.revision == replace(revision, source=revision.source + 1)
+    assert not work.matches(current) and not work.matches(review)
     work.set_scope(Scope.UNDATED)
     assert work.request().posts == (note.post,)
     work.accept_analysis(work.request(), result)
@@ -247,6 +253,46 @@ def test_full_span_and_all_diverge_when_undated_documents_arrive(
     assert work.lookup(work.request()) is None
     work.set_scope(Scope.UNDATED)
     assert work.lookup(work.request()) is result
+
+
+def test_main_scope_and_review_follow_their_own_documents(work, records, result):
+    """同年不同月只影响年度关键词，切换回顾年份后反向验证主分析。"""
+    february, _, march, previous_year = records
+    work.replace_documents((march, previous_year))
+    work.set_period("month", "3")
+    work.accept_analysis(work.request(), result)
+    work.accept_analysis(work.request(annual=True), result)
+    work.append_documents((february,))
+    assert work.current_analysis is result and work.review_result is None
+    assert work.lookup(work.request(annual=True)) is None
+    work.accept_analysis(work.request(annual=True), result)
+    work.remove_document(february.post.id)
+    assert work.current_analysis is result and work.review_result is None
+
+    work.set_review_year(2023)
+    work.accept_analysis(work.request(annual=True), result)
+    work.remove_document(march.post.id)
+    assert work.scope is Scope.ALL and work.current_analysis is None
+    assert work.review_year == 2023 and work.review_result is result
+    assert work.lookup(work.request()) is result
+
+
+def test_removal_drops_only_cache_entries_containing_removed_posts(
+    work, records, result
+):
+    """删除原文后保留无关时段的缓存，原标识再次出现也不能命中已删除的缓存。"""
+    work.replace_documents(records)
+    work.set_year(2023)
+    work.accept_analysis(work.request(), result)
+    work.set_year(2024)
+    empty = AnalysisResult((), 3, 3)
+    work.accept_analysis(work.request(), empty)
+    work.remove_document(records[3].post.id)
+    assert work.current_analysis is work.lookup(work.request()) is empty
+    work.append_documents((records[3],))
+    assert work.current_analysis is empty
+    work.set_year(2023)
+    assert work.lookup(work.request()) is None
 
 
 def test_mixed_removal_falls_back_only_when_current_scope_becomes_empty(

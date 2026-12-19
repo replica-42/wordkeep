@@ -126,6 +126,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 ## 接续操作
 
+- 追加或移除文件后，若当前范围和参与分析的原文保持一致，已有词频和词云仍然可用。查看返回的 `analysis` 和 `output`，后续操作使用最新的 `version`。
 - `get_state` 的 `analysis_settings` 包含最少出现次数 `min_occurrences` 和只读的最小词长 `min_word_length`。设置页编辑期间，Agent 读取的是已保存的值。
 - `date_draft=true` 表示窗口里有尚未提交的日期。完成日期编辑或用 `set_scope` 选定有效范围后，可以继续分析、生成和导出。
 - 操作失败时查看返回的 `message`，也可用 `get_state.error` 查看工作台的当前错误。生成和换色期间，请等待任务结束再应用或清除蒙版。

@@ -111,7 +111,7 @@ class DetailModels:
         return self.api.workspace.visible_documents
 
     def reset(self) -> None:
-        """新分析完成或原文变化时恢复默认查询。"""
+        """主分析范围或结果变化时恢复默认查询。"""
         self.query = self.selected = ""
         self.column, self.ascending = 1, False
         self.filter()

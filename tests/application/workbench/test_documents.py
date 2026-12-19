@@ -167,10 +167,10 @@ def test_mixed_sources_share_order_and_ids_across_queries_and_analysis(
     assert restored[1].document_id not in ids
 
 
-def test_stale_analysis_and_export_after_out_of_range_append(
-    analyzed, control, tmp_path, make_article
+def test_out_of_range_changes_keep_output_but_require_latest_version(
+    analyzed, control, tmp_path, make_article, runner
 ):
-    """追加发生在当前时段之外时，旧词频、成图和待交付的分析仍随来源失效。"""
+    """范围外增删保留词频和成图，导出及成图回调仍须核对最新来源版本。"""
     api = analyzed
     work = api.workspace
     control.finish(api.set_year(2026))
@@ -178,12 +178,19 @@ def test_stale_analysis_and_export_after_out_of_range_append(
     control.finish(api.generate_cloud())
     before = api.snapshot()
     output = work.output
+    analysis = work.current_analysis
+    calls = runner.analyze.call_count
     assert before.exportable and output is not None
-    work.append_documents((make_article("随笔"),))
+    note = make_article("随笔")
+    work.append_documents((note,))
     after = api.snapshot()
     assert after.scope == before.scope and after.scope_count == before.scope_count
     assert after.total_count == before.total_count + 1
-    assert work.export_png is None and not api.terms()
+    assert after.exportable and work.output is output and api.terms()
+    assert after.revision.image == before.revision.image
+    assert work.current_analysis is analysis
+    control.finish(api.analyze())
+    assert runner.analyze.call_count == calls and work.output is output
     with pytest.raises(ValueError, match="成图输入已变化"):
         work.accept_output(before.revision, output)
     target = tmp_path / "过期.png"
@@ -192,10 +199,25 @@ def test_stale_analysis_and_export_after_out_of_range_append(
         == Reason.REVISION_CHANGED
     )
     assert not target.exists()
+    control.finish(api.export_png(target, expected=after.version))
+    assert target.read_bytes() == output.png
+    control.finish(api.remove_file(note.origin.path, confirmed=True))
+    assert api.snapshot().exportable and work.output is output
+    assert work.current_analysis is analysis
+    assert api.set_year(None, expected=after.version).reason == Reason.REVISION_CHANGED
+    control.finish(api.remove_document(work.visible_documents[0].post.id))
+    assert work.current_analysis is work.export_png is None
+    assert not api.snapshot().exportable
+
+
+def test_out_of_range_append_rejects_pending_analysis(loaded, control, make_article):
+    """来源版本变化时，仍然拒绝尚未交付的旧任务。"""
+    api = loaded
+    work = api.workspace
+    control.finish(api.set_year(2026))
     op = api.analyze()
     control.run()
-    work.append_documents((make_article("随笔二", "二.txt"),))
+    work.append_documents((make_article("随笔"),))
     control.deliver()
     assert op.reason == Reason.REVISION_CHANGED
     assert work.current_analysis is None and work.lookup(work.request()) is None
-    assert api.set_year(None, expected=after.version).reason == Reason.REVISION_CHANGED

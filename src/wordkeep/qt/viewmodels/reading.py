@@ -88,7 +88,7 @@ class Reading(QObject):
                 else dict(colors=[], days=[], months=[], hours=[], weeks=0, peak=None)
             )
             self.calendarChanged.emit()
-        if self._documents.keyword:
+        if self._documents.keyword and self._documents.keyword not in work.keywords:
             self.closeReader()
         self._layout = keyword_layout(work.keywords)
         self.annualChanged.emit()

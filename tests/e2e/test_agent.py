@@ -21,6 +21,8 @@ def test_connected_window(qtbot, tmp_path, model_home):
     )
     note = tmp_path / "2025-05-02.txt"
     note.write_text("往年的回忆。", encoding="utf-8")
+    extra = tmp_path / "随笔.md"
+    extra.write_text("街边新开了一家旧书店。", encoding="utf-8")
     with launch(qtbot, tmp_path, "mcp") as ui:
         running(ui)
         assert ui.work.agent.state["enabled"]
@@ -66,6 +68,7 @@ def test_connected_window(qtbot, tmp_path, model_home):
         selected = ui.work.documents.term
         assert selected and selected.document_count == 2
         visible = ui.work.documents.matches.visible()
+        image = ui.work.studio.cloud["image"]
 
         async def originals(session):
             hits = await call(session, "search_documents", term="朋友")
@@ -82,8 +85,26 @@ def test_connected_window(qtbot, tmp_path, model_home):
             )
             assert result["text"] == "和朋友去书店散步。"
             assert result["version"] == confirmed["version"]
+            return await call(
+                session,
+                "import_files",
+                paths=[str(extra)],
+                expected_version=result["version"],
+            )
 
-        remote(ui, originals)
+        # 客户端省略 mode，追加无日期文章后仍能查看并导出三月的成图。
+        appended = remote(ui, originals)
+        assert appended["version"] != confirmed["version"]
+        assert appended["total_count"] == 4 and appended["scope_count"] == 2
+        assert appended["imported_count"] == appended["outside_scope_count"] == 1
+        assert (
+            appended["analysis"] == "ready"
+            and appended["output"] == confirmed["output"]
+        )
+        assert (
+            ui.work.studio.cloud["image"] == image
+            and ui.item("exportCloud").isEnabled()
+        )
         assert (
             ui.work.documents.term is selected
             and ui.work.documents.matches.visible() == visible
@@ -96,7 +117,7 @@ def test_connected_window(qtbot, tmp_path, model_home):
             await call(
                 session,
                 "export_png",
-                expected_version=confirmed["version"],
+                expected_version=appended["version"],
                 filename=str(tmp_path / "旧图"),
                 error="revision_changed",
             )

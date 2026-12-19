@@ -1,6 +1,7 @@
 """限制单个工作台中的分析缓存容量。"""
 
 from collections import OrderedDict
+from collections.abc import Iterable
 
 from wordkeep.engines.analysis import AnalysisResult, Post
 
@@ -14,6 +15,9 @@ class AnalysisCache:
     >>> cache.lookup(posts).terms
     ()
     >>> cache.lookup(posts[::-1]) is None
+    True
+    >>> cache.retain(posts[:1])
+    >>> cache.lookup(posts) is None
     True
     """
 
@@ -35,6 +39,15 @@ class AnalysisCache:
         self._results.move_to_end(posts)
         if len(self._results) > 8:
             self._results.popitem(last=False)
+
+    def retain(self, posts: Iterable[Post]) -> None:
+        """移除原文后，只保留输入仍全部存在的缓存，查询时继续按完整顺序匹配。"""
+        if not self._results:
+            return
+        remaining = set(posts)
+        for group in tuple(self._results):
+            if not remaining.issuperset(group):
+                del self._results[group]
 
     def clear(self) -> None:
         """释放缓存持有的正文和统计结果。"""

@@ -212,7 +212,7 @@ class DocumentTests(WindowCase):
     @pytest.mark.integration
     @pytest.mark.usefixtures("model_home")
     def test_review_keeps_tab_until_last_dated_document_is_removed(self):
-        """追加和移除时更新日历并清空旧关键词，最后一个日期消失才退出回顾。"""
+        """年度内移除会重置关键词，追加无日期文章保留结果，最后一个日期消失才退出。"""
         diary = self.root / "日记.jsonl"
         diary.write_text(
             '{"created_at":"2026-03-02","text":"和朋友散步。"}\n'
@@ -231,8 +231,14 @@ class DocumentTests(WindowCase):
             self.assertEqual(ui.work.state["resultIndex"], 1)
             self.assertFalse(ui.work.annual["attempted"])
             self.assertEqual(len(ui.work.api.workspace.timeline.review.records), 1)
+            ui.work.api.analyze_year()
+            ui.ready()
+            review = ui.work.api.workspace.review_result
+            self.assertIsNotNone(review)
             self.assertTrue(ui.work.dropPosts([QUrl.fromLocalFile(str(note))]))
             ui.ready()
+            self.assertIs(ui.work.api.workspace.review_result, review)
+            self.assertTrue(ui.work.annual["attempted"])
             self.assertEqual(ui.work.state["resultIndex"], 1)
             self.assertEqual(ui.work.state["reviewYear"], "2026")
             self.assertEqual(

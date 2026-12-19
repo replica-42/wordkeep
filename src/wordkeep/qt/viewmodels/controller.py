@@ -94,8 +94,7 @@ class Workbench(Reading):
         after = self.api.snapshot()
         self._last = after
         source = before.revision.source != after.revision.source
-        period = source or before.scope != after.scope
-        analysis = period or before.revision.analysis != after.revision.analysis
+        analysis = before.revision.analysis != after.revision.analysis
         year = source or before.review_year != after.review_year
         w = self.api.workspace
         if source:
@@ -104,7 +103,9 @@ class Workbench(Reading):
                 self.result_index = 0
         if analysis:
             self.setPicking(False)
-            self._documents.close_reader(reset_list=period)
+            self._documents.close_reader(
+                reset_list=source or before.scope != after.scope
+            )
             self.details.reset()
             # 追加和移除保留文件页。调用方已确认的移除同步完成，没有等待中的任务。
             keep_files = (
@@ -121,13 +122,18 @@ class Workbench(Reading):
                 self.detail_index = 0 if after.term_count is not None else 1
             self.termPageChanged.emit()
             self.termChanged.emit()
+        elif source and (before.total_count == 1 or after.total_count == 1):
+            # 无日期筛选下增删有日期的原文，可能在单篇全文和列表之间切换。
+            self._documents.changed.emit()
+            self._documents.documentChanged.emit()
+            self.termChanged.emit()
         if year or self._review is not w.review_result:
             self._review = w.review_result
             self.refresh_annual(year)
             self._card.clear()
         self._imports.refresh()
         self._studio.refresh()
-        if after.task or analysis or after.error:
+        if after.task or source or analysis or after.error:
             self._notice = ""
         if source and before.task and before.task.kind == "append":
             added = after.total_count - before.total_count

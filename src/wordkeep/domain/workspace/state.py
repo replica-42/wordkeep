@@ -103,17 +103,35 @@ class Workspace:
         """仅在全部原文来自同一份记录文件时提供其路径。"""
         return self._collection.records_path
 
-    def _install(self, updated: DocumentCollection) -> None:
-        """整批校验通过后切换原文版本，一次性清除缓存、分析和成图。"""
-        if updated is self._collection:
+    def _install(
+        self, updated: DocumentCollection, *, replace_all: bool = False
+    ) -> None:
+        """替换全部时重置结果。增删时按主范围和回顾年份分别核对有序原文。"""
+        before = self._collection
+        if updated is before:
             return
         self._collection = updated
         self._source_version += 1
-        self._invalidate_analysis()
+        if replace_all:
+            self._invalidate_analysis()
+            return
+
+        # 增删沿用原有的不可变文档。范围外的改动保留已提交的词频和原图。
+        if before.scope != updated.scope or before.visible != updated.visible:
+            self._clear_analysis(None)
+        if self._review_result is not None and (
+            not before.timeline
+            or not updated.timeline
+            or before.timeline.year != updated.timeline.year
+            or before.timeline.review.records != updated.timeline.review.records
+        ):
+            self._set_review_result(None)
+        if len(updated.documents) < len(before.documents):
+            self._cache.retain(item.post for item in updated.documents)
 
     def replace_documents(self, documents: tuple[Document, ...]) -> None:
         """替换后选中全部原文。确认移除最后一篇后，传入空元组回到首页。"""
-        self._install(DocumentCollection.build(documents))
+        self._install(DocumentCollection.build(documents), replace_all=True)
 
     def append_documents(self, documents: tuple[Document, ...]) -> None:
         """保留现有标识和筛选，追加不同来源的原文。"""
@@ -225,7 +243,7 @@ class Workspace:
         self._review_result = result
 
     def _invalidate_analysis(self, reason: StaleReason | None = None) -> None:
-        """来源或条件改变后，年度结果和所有时段的缓存一起失效。"""
+        """替换全部原文或改变生效的分析条件后，清空两类结果和全部缓存。"""
         self._set_review_result(None)
         self.clear_cache()
         self._clear_analysis(reason)
@@ -262,9 +280,10 @@ class Workspace:
         """年度回顾最多使用前 24 个关键词。"""
         return self._review_result.terms[:24] if self._review_result else ()
 
-    def _request_version(self, annual: bool) -> tuple[str, int]:
-        """原文或条件变更同时更新两类版本，切换范围和接收结果只更新对应版本。"""
-        return self._id, self._review_version if annual else self._analysis_version
+    def _request_version(self, annual: bool) -> tuple[str, int, int]:
+        """来源变更后拒绝旧任务的回调，已提交结果按各自的输入独立保留。"""
+        target = self._review_version if annual else self._analysis_version
+        return self._id, self._source_version, target
 
     def request(self, *, annual: bool = False) -> AnalysisRequest:
         """捕获本次分析需要的有序正文、配置和范围，返回 AnalysisRequest。

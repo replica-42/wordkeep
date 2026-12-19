@@ -46,9 +46,9 @@ class AnalysisInputs:
 
 @dataclass(frozen=True, slots=True)
 class AnalysisRequest:
-    """记录工作台标识和目标版本，年度结果与主词频表各自校验范围。"""
+    """版本包含工作台标识、来源版本和本次主分析或年度分析的版本。"""
 
-    version: tuple[str, int]
+    version: tuple[str, int, int]
     scope: AnalysisScope
     inputs: AnalysisInputs
     posts: tuple[Post, ...]
