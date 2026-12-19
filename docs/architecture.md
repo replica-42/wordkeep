@@ -1,12 +1,13 @@
 # Python 分层与分包规范
 
-适用范围为 [src/wordkeep](../src/wordkeep/) 下的桌面界面和四个核心层。先按职责确定层，再按调用方需要的能力确定子包。每个工作台用一份 `Workspace` 保存业务状态，通过 `WorkbenchAPI` 接收命令、提供查询和变更通知。
+适用范围为 [src/wordkeep](../src/wordkeep/) 下的桌面界面、本机 MCP 接入层和四个核心层。先按职责确定层，再按调用方需要的能力确定子包。每个工作台用一份 `Workspace` 保存业务状态，通过 `WorkbenchAPI` 接收命令、提供查询和变更通知。
 
 ## 代码放在哪里
 
 | 层 | 负责的工作 | 子包 |
 | --- | --- | --- |
 | [qt](../src/wordkeep/qt/__init__.py) | 启动桌面应用，管理窗口、系统交互、界面绑定和预览 | `shell`、`viewmodels`、`adapters` |
+| [agent](../src/wordkeep/agent/__init__.py) | 校验本机客户端和文件访问权限，通过 MCP 调用当前工作台 | `connection`、`tools`、`access` |
 | [application](../src/wordkeep/application/__init__.py) | 组织一次用户操作，协调文件、计算、确认和结果提交 | `workbench`、`sources`、`analysis`、`cloud`、`settings`、`tasks` |
 | [domain](../src/wordkeep/domain/__init__.py) | 定义业务规则，维护当前状态、版本和结果有效性 | `workspace`、`sources`、`analysis`、`cloud`、`wordlists` |
 | [engines](../src/wordkeep/engines/__init__.py) | 根据给定输入计算词频、布局和图像，管理计算所需的运行器 | `analysis`、`cloud` |
@@ -67,6 +68,8 @@ from wordkeep.domain.sources.records import Record
 
 `qt` 从应用层接收工作台接口，还可读取领域对象、引擎结果及系统资源。Qt 对象和 QML 绑定都留在桌面端。
 
+`qt.viewmodels` 随窗口启停 [MCP 服务](agent-integration.md)，向 `agent` 传入现有工作台、线程投递函数和可选字体与配色。`agent` 可以调用 `application`、`domain` 和 `infrastructure`。HTTP 请求在服务线程处理，读取与提交工作台命令都通过投递函数回到窗口线程。
+
 `application` 可调用 `domain`、`engines` 和 `infrastructure`。`domain` 的跨层引用限于 `engines`。两个引擎各自独立，只有 `engines.analysis` 使用 `infrastructure.models` 与 `infrastructure.system`。`infrastructure` 的项目内依赖限于本层。
 
 同层协作按下表单向进行。其余子包独立完成本包职责。跨功能流程由工作台协调。
@@ -76,6 +79,8 @@ from wordkeep.domain.sources.records import Record
 | `qt.bootstrap` | `shell` |
 | `qt.shell` | `viewmodels`、`adapters` |
 | `qt.viewmodels` | `adapters` |
+| `agent.connection` | `tools`、`access` |
+| `agent.tools` | `access` |
 | `application.workbench` | `sources`、`analysis`、`cloud`、`settings`、`tasks` |
 | `application.analysis` | `settings`、`tasks` |
 | `application.sources`、`application.cloud` | `tasks` |

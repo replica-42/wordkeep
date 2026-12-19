@@ -4,6 +4,8 @@
 
 [阅读使用指南](docs/usage/Usage.md)，了解如何导入带日期的记录、批量追加或移除文章、生成和导出词云，以及查看年度回顾。
 
+[连接本机 Agent](docs/usage/MCP.md)，让支持 MCP 的客户端在当前窗口分析文本、调整词表和蒙版、生成并导出词云。
+
 [用 AI 整理词云素材](docs/usage/LLM_USAGE.md)。复制指令给 AI 助手，它会根据原文是否带日期，选择 JSONL 或普通文章格式。
 
 - [桌面界面](src/wordkeep/qt/) 使用 PySide6 和 Qt Quick，通过[工作台](src/wordkeep/application/)完成导入、分析和导出。
