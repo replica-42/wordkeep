@@ -120,7 +120,14 @@ def make_server(
                 for item in error.errors(include_input=False)
             ]
             return await response(
-                Reply(dict(status="blocked", reason="invalid_argument", fields=fields))
+                Reply(
+                    dict(
+                        status="blocked",
+                        reason="invalid_argument",
+                        fields=fields,
+                        message="请检查参数 " + "、".join(fields) + "。",
+                    )
+                )
             )
         except AccessDenied as exc:
             return await response(
@@ -128,10 +135,20 @@ def make_server(
             )
         except ConnectionError:
             return await response(blocked("closing"))
-        except ValueError, TypeError, OverflowError:
-            return await response(blocked("invalid_argument"))
-        except OSError:
-            return await response(blocked("file_error"))
+        except (ValueError, TypeError, OverflowError) as exc:
+            return await response(
+                Reply(
+                    dict(
+                        status="blocked",
+                        reason="invalid_argument",
+                        message=str(exc) or "请检查工具参数。",
+                    )
+                )
+            )
+        except OSError as exc:
+            return await response(
+                Reply(dict(status="blocked", reason="file_error", message=str(exc)))
+            )
         except Exception:
             logger.exception("工具执行失败 %s", name)
             return await response(blocked("operation_failed"))

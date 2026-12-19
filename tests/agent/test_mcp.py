@@ -24,6 +24,7 @@ TOOLS = {
     "search_documents",
     "read_document",
     "set_scope",
+    "set_analysis_settings",
     "remove_article",
     "set_layout",
     "import_files",
@@ -639,6 +640,86 @@ def test_originals_in_current_scope(tmp_path, font_path):
             )
             listed = await call(session, "search_documents")
             assert listed["documents"] == second["documents"]
+
+    asyncio.run(exercise())
+
+
+def test_analysis_settings_and_empty_result(tmp_path, font_path):
+    """修改最少出现次数后重新分析，空结果返回与桌面端一致的说明。"""
+
+    async def exercise():
+        async with host(tmp_path, font_path) as (api, _, runner, session):
+            state = await call(session, "get_state")
+            assert state["analysis_settings"] == {
+                "min_occurrences": 2,
+                "min_word_length": 2,
+            }
+            for invalid in (True, 0, 1.5, 2**53):
+                error = await call(
+                    session,
+                    "set_analysis_settings",
+                    min_occurrences=invalid,
+                    expected_version=state["version"],
+                    error="invalid_argument",
+                )
+                assert error["fields"] == ["min_occurrences"]
+            source = tmp_path / "source" / "记录.jsonl"
+            source.write_text("{}", encoding="utf-8")
+            failed = await call(
+                session,
+                "import_files",
+                paths=[source.name],
+                expected_version=state["version"],
+                error="operation_failed",
+            )
+            assert "第 1 行" in failed["message"]
+            assert (
+                failed["message"]
+                == api.snapshot().error
+                == (await call(session, "get_state"))["error"]
+            )
+            source.write_text(
+                '{"create_at":"2026-03-02","content":"散步"}', encoding="utf-8"
+            )
+            loaded = await call(
+                session,
+                "import_files",
+                paths=[source.name],
+                expected_version=state["version"],
+            )
+            await call(
+                session,
+                "remove_article",
+                document_id="1",
+                expected_version=loaded["version"],
+                error="no_articles",
+            )
+            result = await call(session, "analyze", expected_version=loaded["version"])
+            changed = await call(
+                session,
+                "set_analysis_settings",
+                min_occurrences=4,
+                expected_version=result["version"],
+            )
+            assert changed["stale_reason"] == "settings_changed"
+            assert changed["analysis_settings"]["min_occurrences"] == 4
+            await call(
+                session,
+                "set_analysis_settings",
+                min_occurrences=1,
+                expected_version=result["version"],
+                error="revision_changed",
+            )
+            runner.analyze.return_value = AnalysisResult((), 1, 1)
+            empty = await call(session, "analyze", expected_version=changed["version"])
+            assert empty["analysis"] == "empty"
+            hint = empty["empty_hint"]
+            assert "太短" in hint and "4 次" in hint
+            assert (
+                hint
+                == api.snapshot().empty_hint
+                == (await call(session, "get_state"))["empty_hint"]
+            )
 
     asyncio.run(exercise())
 

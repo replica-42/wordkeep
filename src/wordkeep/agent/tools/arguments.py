@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from wordkeep.domain.analysis import MAX_MIN_OCCURRENCES
+
 type Text = Annotated[str, Field(min_length=1, max_length=4096)]
 type Words = Annotated[list[Text], Field(min_length=1, max_length=500)]
 type Side = Annotated[int, Field(ge=1, le=65535)]
@@ -17,7 +19,7 @@ class Arguments(BaseModel):
 
 
 class ReadState(Arguments):
-    """先读取窗口的版本、原文数量、范围、词表、成图、任务和受限原因。
+    """先读取版本、原文数量、范围、分析设置、词表、成图、任务及错误详情。
 
     需要字体和配色名称时传 options=true。
     """
@@ -68,6 +70,16 @@ class SetScope(Change):
     day: str | None = None
     start: str | None = None
     end: str | None = None
+
+
+class SetAnalysisSettings(Change):
+    """保存全局最少出现次数，对以后导入的素材也生效。
+
+    先查看 get_state 的 analysis_settings。用户希望调整时指定正整数，
+    设置变化后调用 analyze 重新分析。个人词典中的整词可以跳过次数限制。
+    """
+
+    min_occurrences: int = Field(ge=1, le=MAX_MIN_OCCURRENCES)
 
 
 class Analyze(Change):
@@ -231,6 +243,7 @@ TOOLS: dict[str, type[Arguments]] = {
     "import_files": ImportFiles,
     "remove_article": RemoveArticle,
     "set_scope": SetScope,
+    "set_analysis_settings": SetAnalysisSettings,
     "analyze": Analyze,
     "list_terms": ListTerms,
     "search_documents": SearchDocuments,

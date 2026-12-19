@@ -323,6 +323,10 @@ class Commands:
             op = api.remove_article(request.document_id, expected=state.version)
         elif isinstance(request, args.SetScope):
             op = scope(api, request)
+        elif isinstance(request, args.SetAnalysisSettings):
+            op = api.set_analysis_settings(
+                request.min_occurrences, expected=state.version
+            )
         elif isinstance(request, args.Analyze):
             op = api.analyze(expected=state.version)
         elif isinstance(request, args.SetLayout):
@@ -349,6 +353,8 @@ class Commands:
                 task_id=op.task_id,
                 **summary(current),
             )
+            if op.error:
+                result["message"] = op.error
             image = None
             if op.status == Status.SUCCEEDED:
                 result.update(extra)

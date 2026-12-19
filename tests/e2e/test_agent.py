@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import httpx
 import pytest
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 
 from tests.agent.client import call, client
 from tests.e2e.ui import application, launch
@@ -221,3 +221,74 @@ def test_connected_window(tmp_path, model_home):
         assert not ui.work.agent.state["enabled"]
         with httpx.Client(trust_env=False) as http, pytest.raises(httpx.ConnectError):
             http.post(url, json={})
+
+
+def test_settings_removal_and_dates_in_window(tmp_path):
+    """设置双向生效，移除最后一篇由窗口确认，日期输入期间两端同步暂停分析。"""
+    article = tmp_path / "游记.txt"
+    article.write_text("在西湖散步", encoding="utf-8")
+    records = tmp_path / "记录.jsonl"
+    records.write_text('{"create_at":"2026-03-02","content":"看书"}', encoding="utf-8")
+    with (
+        patch("wordkeep.qt.viewmodels.agent.Connection", partial(Connection, port=0)),
+        launch(application(), tmp_path, "mcp-settings") as ui,
+    ):
+        ui.work.agent.setFolder("source", QUrl.fromLocalFile(str(tmp_path)))
+        ui.work.agent.setEnabled(True)
+        running(ui)
+
+        def tool(name, **kwargs):
+            """用独立连接操作当前窗口。"""
+            return remote(ui, lambda session: call(session, name, **kwargs))
+
+        initial = tool("get_state")
+        updated = tool(
+            "set_analysis_settings",
+            min_occurrences=4,
+            expected_version=initial["version"],
+        )
+        ui.click("openSettings")
+        assert ui.item("minimumOccurrences").property("value") == 4
+        ui.work.settings.edit("minimum", 3)
+        tool(
+            "set_analysis_settings",
+            min_occurrences=1,
+            expected_version=updated["version"],
+            error="settings",
+        )
+        ui.click("backFromSettings")
+        assert tool("get_state")["confirmation"] == "confirm_settings"
+        ui.click("wordPromptSave")
+        saved = tool("get_state")
+        assert saved["analysis_settings"]["min_occurrences"] == 3
+
+        tool("import_files", paths=[article.name], expected_version=saved["version"])
+        hits = tool("search_documents")
+        for button in ("articlePromptCancel", "articlePromptSave"):
+            waiting = tool(
+                "remove_article",
+                document_id=hits["documents"][0]["document_id"],
+                expected_version=hits["version"],
+            )
+            assert (
+                waiting["status"] == "waiting"
+                and waiting["reason"] == "confirm_replace"
+            )
+            assert "最后一篇" in ui.work.articles.state["prompt"]["title"]
+            ui.click(button)
+        empty = tool("get_state")
+        assert empty["source"] == "empty" and article.is_file()
+
+        loaded = tool(
+            "import_files", paths=[records.name], expected_version=empty["version"]
+        )
+        ui.click("dateEntry")
+        ui.key("dateEntry", Qt.Key_End)
+        ui.key("dateEntry", Qt.Key_Backspace)
+        assert not ui.item("analyzePosts").isEnabled()
+        assert tool("get_state")["date_draft"]
+        tool("analyze", expected_version=loaded["version"], error="invalid_period")
+        tool("set_scope", kind="all", expected_version=loaded["version"])
+        assert ui.item("analyzePosts").isEnabled()
+        assert ui.item("dateEntry").property("text") == "2026-03-02"
+        assert not tool("get_state")["date_draft"]

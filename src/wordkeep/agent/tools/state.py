@@ -61,6 +61,10 @@ def summary(state: Snapshot) -> Data:
         total_count=state.total_count,
         scope_count=state.scope_count,
         analysis=analysis,
+        analysis_settings=asdict(state.analysis_settings)
+        if state.analysis_settings
+        else None,
+        empty_hint=state.empty_hint or None,
         term_count=state.term_count,
         stale_reason=state.stale_reason,
         output=asdict(state.output) if state.output else None,
@@ -91,6 +95,7 @@ def describe(
         dialog_open=state.dialog_open,
         closing=state.closing,
         date_draft=state.date_draft is not None,
+        error=state.error or None,
         word_lists=asdict(state.word_lists) if state.word_lists else None,
         layout=dict(
             width=layout.width,

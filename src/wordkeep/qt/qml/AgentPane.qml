@@ -41,7 +41,7 @@ ScrollView {
         }
         Label {
             Layout.fillWidth: true
-            text: "连接后，Agent 可以查看词频、修改全局词表和排版、发起分析并生成词云。所有操作都会同步到当前窗口。"
+            text: "连接后，Agent 可以阅读当前范围内的原文、移除工作台中的文章、调整分析设置和全局词表、排版并生成词云。"
             wrapMode: Text.Wrap
             color: Theme.ink
             lineHeight: 1.25
