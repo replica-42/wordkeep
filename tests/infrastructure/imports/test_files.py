@@ -28,7 +28,7 @@ def test_same_named_zip_members_keep_source_and_byte_count(tmp_path):
     with ZipFile(path, "w") as archive:
         archive.writestr("02/札记.txt", "冬日")
         archive.writestr("01/札记.txt", "秋日\r\n")
-    files, skipped = scan_files([path], Event(), max_files=2)
+    files, skipped = scan_files([path], Event())
     assert not skipped
     assert [f.source for f in files] == [(path, "01/札记.txt"), (path, "02/札记.txt")]
     with closing(DocumentReader()) as reader:

@@ -1,11 +1,10 @@
 """维护普通文章与带日期记录的身份、选择范围和年度统计。
 
 文章
-    Article 保存文件来源与导入时的正文。normalize 统一换行并检查容量。
+    normalize 统一换行并检查空白和二进制内容。
     ArticleIndex.classify 返回 Candidate，用 ImportKind 区分新增、已有来源和
     重复正文。读取失败的行标记为 ERROR。Batch.selected 给出可选行号，从 0
-    开始。Batch.pick 按扫描顺序取出所选文章，merge_articles 追加并校验
-    总篇数上限 MAX_FILES 和总字符数上限 MAX_TEXT。
+    开始。Batch.pick 按扫描顺序取出所选文章，merge_articles 校验标识、来源和正文。
 
     >>> from pathlib import Path
     >>> from wordkeep.engines.analysis import Post
@@ -29,8 +28,6 @@
 
 from wordkeep.domain.sources.annual import AnnualSummary, CalendarDay, Excerpt
 from wordkeep.domain.sources.articles import (
-    MAX_FILES,
-    MAX_TEXT,
     Article,
     ArticleIndex,
     Batch,
@@ -49,8 +46,6 @@ from wordkeep.domain.sources.timeline import (
 )
 
 __all__ = [
-    "MAX_FILES",
-    "MAX_TEXT",
     "AnalysisRange",
     "AnnualSummary",
     "Article",

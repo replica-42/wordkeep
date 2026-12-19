@@ -207,29 +207,34 @@ print('旧稿')
         self.assertIsNone(row.article)
         self.assertEqual(current[0].post.text, "原文")
 
+    def test_large_document_and_many_files_share_one_collection(self):
+        """一批超过两千篇且总字数超过八百万的文件仍可导入并追加。"""
+        archive = self.root / "合集.zip"
+        with ZipFile(archive, "w") as bundle:
+            bundle.writestr("长文.txt", "a" * 8_000_001)
+            for i in range(2000):
+                bundle.writestr(f"笔记/{i}.txt", f"第 {i} 条")
+        batch = self.load([archive])
+        self.assertEqual(len(batch.selected), 2001)
+        items = merge_articles((), batch.pick(batch.selected))
+        longest = max(items, key=lambda item: len(item.post.text))
+        self.assertEqual(len(longest.post.text), 8_000_001)
+        extra = self.root / "补充.txt"
+        extra.write_text("补充", encoding="utf-8")
+        added = self.load([extra], items)
+        combined = merge_articles(items, added.pick(added.selected))
+        self.assertEqual(len(combined), 2002)
+        self.assertEqual(combined[-1].title, extra.name)
+
     def test_limits_and_cancellation_leave_input_intact(self):
         """超过容量限制或取消扫描时保留原文件。"""
         path = self.root / "a.txt"
         path.write_bytes(b"12345")
         with patch("wordkeep.infrastructure.imports.articles.MAX_BYTES", 4):
             self.assertIn("超过", self.load([path]).rows[0].detail)
-        with patch("wordkeep.application.sources.imports.MAX_FILES", 1):
-            with self.assertRaisesRegex(ValueError, "文件"):
-                self.load([path, path])
         with patch("wordkeep.application.sources.imports.MAX_BATCH", 4):
             with self.assertRaisesRegex(ValueError, "分批"):
                 self.load([path])
-        with patch("wordkeep.domain.sources.articles.MAX_ARTICLE", 4):
-            self.assertIn("单篇正文", self.load([path]).rows[0].detail)
-        with patch("wordkeep.application.sources.imports.MAX_TEXT", 4):
-            with self.assertRaisesRegex(ValueError, "分批"):
-                self.load([path])
-        other = self.root / "b.txt"
-        other.write_text("文章", encoding="utf-8")
-        current = self.load([other]).pick({0})
-        with patch("wordkeep.domain.sources.articles.MAX_TEXT", 6):
-            with self.assertRaisesRegex(ValueError, "工作区"):
-                merge_articles(current, self.load([path]).pick({0}))
         self.cancel.set()
         with self.assertRaises(CancelledError):
             self.load([path])

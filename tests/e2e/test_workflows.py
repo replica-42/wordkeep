@@ -407,32 +407,32 @@ class Workflows(TestCase):
             self.assertFalse(ui.item("exportCloud").isEnabled())
 
     def test_article_large_archive_selection(self):
-        """在两千篇文章中滚动选择最后一篇。"""
+        """在超过两千篇的清单中滚动选择最后一篇。"""
         archive = self.root / "随笔.zip"
         with ZipFile(archive, "w") as z:
-            for i in range(2000):
+            for i in range(2001):
                 z.writestr(f"旅行/春天/{i:04d}.txt", f"第 {i} 篇随笔，朋友和我在书店。")
         with self.window() as ui:
             ui.checkpoint("welcome")
             ui.file("importPosts", "postsFile", archive.name)
             files = ui.item("articleFiles")
-            self.assertEqual(files.property("count"), 2000)
+            self.assertEqual(files.property("count"), 2001)
             files.setProperty(
                 "contentY", files.property("contentHeight") - files.height()
             )
             ui.wait(lambda: files.property("atYEnd"), "滚到最后一篇")
-            ui.click("importRow1999")
-            self.assertEqual(ui.work.articles.preview["selected"], 1999)
+            ui.click("importRow2000")
+            self.assertEqual(ui.work.articles.preview["selected"], 2000)
             self.assertTrue(files.property("atYEnd"))
             ui.click("toggleArticles")
             ui.click("toggleArticles")
             self.assertTrue(files.property("atYEnd"))
-            ui.click("importRow1999")
+            ui.click("importRow2000")
             ui.click("acceptImport")
-            self.assertEqual(ui.work.state["filename"], "1999.txt")
+            self.assertEqual(ui.work.state["filename"], "2000.txt")
             self.assertEqual(ui.item("analyzePosts").property("text"), "分析全文")
             self.assertEqual(
-                ui.work.articles.document["plain"], "第 1999 篇随笔，朋友和我在书店。"
+                ui.work.articles.document["plain"], "第 2000 篇随笔，朋友和我在书店。"
             )
             self.assertFalse(ui.work.articles.batch)
 

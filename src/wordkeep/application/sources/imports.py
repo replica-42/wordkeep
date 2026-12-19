@@ -9,8 +9,6 @@ from typing import Literal
 from uuid import uuid4
 
 from wordkeep.domain.sources import (
-    MAX_FILES,
-    MAX_TEXT,
     Article,
     ArticleIndex,
     Batch,
@@ -68,10 +66,9 @@ def read_articles(
     progress: Callable[[int, int], None],
 ) -> Batch:
     """返回供确认的清单。单篇错误记入对应行，取消或超限时放弃整次扫描。"""
-    files, skipped = scan_files(paths, cancel, max_files=MAX_FILES)
+    files, skipped = scan_files(paths, cancel)
     index = ArticleIndex(current)
     rows = []
-    chars = 0
     with closing(DocumentReader()) as reader:
         for i, entry in enumerate(files, 1):
             if cancel.is_set():
@@ -93,13 +90,12 @@ def read_articles(
                     )
                 )
             else:
-                chars += len(body)
                 article = Article(
                     Post(uuid4().hex, body), entry.name, entry.location, source
                 )
                 rows.append(index.classify(article))
-            if reader.bytes_read > MAX_BATCH or chars > MAX_TEXT:
-                raise ValueError("本次读取超过 128 MiB 或 800 万字，请分批导入。")
+            if reader.bytes_read > MAX_BATCH:
+                raise ValueError("本次读取超过 128 MiB，请分批导入。")
     if cancel.is_set():
         raise CancelledError
     return Batch(tuple(rows), skipped)

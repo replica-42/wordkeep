@@ -8,10 +8,6 @@ from types import MappingProxyType
 
 from wordkeep.engines.analysis import Post
 
-MAX_FILES = 2_000
-MAX_TEXT = 8_000_000
-MAX_ARTICLE = 1_000_000
-
 # 普通文件的成员名为空，ZIP 内同名但目录不同的文章各有独立来源。
 type FileSource = tuple[Path, str]
 
@@ -27,7 +23,7 @@ class Article:
 
 
 def normalize(text: str) -> str:
-    r"""统一换行，保留原文缩进和段落，拒绝空白、二进制和超长正文。
+    r"""统一换行，保留原文缩进和段落，拒绝空白或二进制正文。
 
     >>> normalize("  一\r\n二\r三")
     '  一\n二\n三'
@@ -37,18 +33,14 @@ def normalize(text: str) -> str:
         raise ValueError("正文为空")
     if "\x00" in text:
         raise ValueError("正文包含二进制数据")
-    if len(text) > MAX_ARTICLE:
-        raise ValueError("单篇正文超过 100 万字")
     return text
 
 
 def merge_articles(
     current: tuple[Article, ...], additions: Iterable[Article]
 ) -> tuple[Article, ...]:
-    """按原顺序追加文件，整批校验容量、原文标识、文件来源和正文。"""
+    """按原顺序追加文件，整批校验原文标识、文件来源和正文。"""
     result = (*current, *additions)
-    if len(result) > MAX_FILES or sum(len(a.post.text) for a in result) > MAX_TEXT:
-        raise ValueError("工作区最多容纳 2,000 篇、共 800 万字，请减少选择。")
     if len({a.source for a in result}) != len(result):
         raise ValueError("文件已导入，请先移除再添加。")
     if len({a.post.id for a in result}) != len(result):

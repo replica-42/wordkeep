@@ -207,7 +207,7 @@ def _scan(path: Path, skipped: Counter[str], cancel: Event) -> Iterator[Document
 
 
 def scan_files(
-    paths: Sequence[Path], cancel: Event, *, max_files: int
+    paths: Sequence[Path], cancel: Event
 ) -> tuple[list[DocumentFile], dict[str, int]]:
     """按路径顺序扫描文件，返回待提取项及非零的跳过原因统计。"""
     skipped: Counter[str] = Counter()
@@ -215,10 +215,7 @@ def scan_files(
     for path in paths:
         if cancel.is_set():
             raise CancelledError
-        for entry in _scan(path, skipped, cancel):
-            if len(files) >= max_files:
-                raise ValueError(f"每次最多读取 {max_files:,} 个文件，请分批导入。")
-            files.append(entry)
+        files.extend(_scan(path, skipped, cancel))
     return files, {k: v for k, v in skipped.items() if v}
 
 
