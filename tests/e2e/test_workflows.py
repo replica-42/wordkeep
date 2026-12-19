@@ -20,7 +20,6 @@ from PySide6.QtTest import QTest
 
 from tests.e2e.ui import ARTIFACTS, application, launch
 from wordkeep.application import Reason, Status
-from wordkeep.application.sources import read_records
 from wordkeep.domain.wordlists import Membership
 from wordkeep.infrastructure.storage import cached_system_fonts, font_catalog_path
 
@@ -225,65 +224,47 @@ class Workflows(TestCase):
                 ui.work.images.frames["cloud"], QImage.fromData(path.read_bytes())
             )
 
-    def test_preview_and_copy_import_prompt(self):
-        """验证整理指令预览、复制及不同窗口宽度的入口。"""
-        guide = Path(__file__).resolve().parents[2] / "docs/usage/LLM_USAGE.md"
-        expected = (
-            guide.read_text(encoding="utf-8").split("```text\n")[1].split("\n```")[0]
-        )
+    def test_agent_actions_and_import_help(self):
+        """从首页复制安装指令、导出技能，窄窗口导入后仍可打开安装选项。"""
         with self.window() as ui:
             ui.window.resize(1180, 780)
-            QTest.qWait(50)
+            ui.wait(
+                lambda: ui.item("workspaceSplit").width() <= ui.window.width(),
+                "等待首页适应窗口宽度",
+            )
             self.assertTrue(ui.item("importPosts").isEnabled())
             self.assertFalse(ui.item("importFormats").isVisible())
             ui.checkpoint("home")
-            # 隔离系统剪贴板并核对复制内容。
-            with patch("wordkeep.qt.viewmodels.controller.QGuiApplication") as gui:
-                write = gui.clipboard.return_value.setText
-                ui.click("previewImportPrompt")
-                write.assert_not_called()
-                self.assertFalse(ui.item("articleDateExplanation").isVisible())
-                self.assertIn(
-                    "先确定素材范围", ui.item("importPromptBody").property("text")
-                )
-                ui.checkpoint("preview")
-                ui.click("copyImportPrompt")
-                write.assert_called_once_with(expected)
-                lines = [line for line in expected.splitlines() if line.startswith("{")]
-                sample = self.root / "posts.jsonl"
-                sample.write_text("\n".join(lines), encoding="utf-8")
-                dated, undated, timed = read_records(sample)
-                self.assertIsNone(dated.require_time().clock)
-                self.assertIsNone(undated.timestamp)
-                self.assertEqual(timed.require_time().raw, "2026-04-06T18:30:00+08:00")
-                self.assertIn("\n", timed.post.text)
-                self.assertIn("已复制", ui.item("promptCopyFeedback").property("text"))
-                ui.checkpoint("copied")
-                ui.click("closeImportPrompt")
+            with patch("wordkeep.qt.viewmodels.agent.QGuiApplication") as gui:
+                ui.click("home.copyInstallPrompt")
+                prompt = gui.clipboard.return_value.setText.call_args.args[0]
+                self.assertIn("wordkeep/SKILL.md", prompt)
+                self.assertIn("get_state", prompt)
+                self.assertIn("已复制安装指令", ui.item("workStatus").property("text"))
             ui.window.resize(900, 660)
-            QTest.qWait(50)
-            ui.checkpoint("compact")
             ui.click("toggleImportFormats")
             formats = ui.item("importFormats")
             self.assertTrue(formats.isVisible())
             for suffix in ("TXT", "MD", "DOC", "DOCX", "JSONL", "NDJSON"):
                 self.assertIn(suffix, formats.property("text"))
             ui.checkpoint("formats")
-            ui.click("previewImportPrompt")
-            self.assertEqual(ui.item("promptCopyFeedback").property("text"), "")
-            ui.checkpoint("compact-preview")
-            QTest.keyClick(ui.window, Qt.Key_Escape)
-            ui.wait(lambda: not ui.item("importPromptBody").isVisible(), "关闭指令预览")
-            self.assertTrue(formats.isVisible())
             ui.click("toggleImportFormats")
             self.assertFalse(formats.isVisible())
+            ui.click("home.exportAgentPackage")
+            ui.checkpoint("compact-menu")
+            path = ui.file(
+                "home.exportStandaloneSkill", "home.agentPackageFile", "技能.zip"
+            )
+            with ZipFile(path) as package:
+                self.assertEqual(package.namelist(), ["wordkeep/SKILL.md"])
+            self.assertIn(path.name, ui.item("workStatus").property("text"))
             self.load_posts(ui)
-            self.assertFalse(ui.item("previewImportPrompt").isVisible())
+            self.assertFalse(ui.item("home.copyInstallPrompt").isVisible())
             self.assertFalse(ui.item("articleDateHelp").isVisible())
-            ui.click("blogImportPrompt")
-            self.assertTrue(ui.item("importPromptBody").isVisible())
-            self.assertFalse(ui.item("articleDateExplanation").isVisible())
-            ui.click("closeImportPrompt")
+            ui.click("openAgentSettings")
+            self.assertTrue(ui.item("exportAgentPackage").isVisible())
+            self.assertTrue(ui.item("copyInstallPrompt").isVisible())
+            ui.click("backFromSettings")
             self.assertTrue(ui.item("annualTab").isVisible())
 
     def import_text(self, ui, text):
@@ -304,15 +285,10 @@ class Workflows(TestCase):
             result = ui.work.api.workspace.current_analysis
             ui.click("sourcesTab")
             ui.checkpoint("source")
-            with patch("wordkeep.qt.viewmodels.controller.QGuiApplication") as gui:
-                copy = gui.clipboard.return_value.setText
-                ui.click("articleDateHelp")
-                copy.assert_not_called()
-                self.assertTrue(ui.item("articleDateExplanation").isVisible())
-                ui.checkpoint("dates")
-                ui.click("copyImportPrompt")
-                copy.assert_called_once_with(ui.work.importPrompt()["text"])
-                ui.click("closeImportPrompt")
+            ui.click("articleDateHelp")
+            self.assertTrue(ui.item("articleDateExplanation").isVisible())
+            ui.checkpoint("dates")
+            ui.click("closeDateHelp")
             self.assertTrue(ui.item("articleText").isVisible())
             self.assertEqual(ui.work.documents.document["plain"], text)
             self.assertIs(ui.work.api.workspace.current_analysis, result)
@@ -355,9 +331,14 @@ class Workflows(TestCase):
             ui.click("nextMatch")
             self.assertEqual(ui.item("articlePosition").property("text"), "2 / 2")
             ui.click("articleDateHelp")
-            ui.wait(lambda: ui.item("importPromptBody").isVisible(), "打开预览")
-            ui.key("importPromptBody", Qt.Key_Escape)
-            ui.wait(lambda: not ui.item("importPromptBody").isVisible(), "关闭预览")
+            ui.wait(
+                lambda: ui.item("articleDateExplanation").isVisible(), "打开日期说明"
+            )
+            ui.key("closeDateHelp", Qt.Key_Escape)
+            ui.wait(
+                lambda: not ui.item("articleDateExplanation").isVisible(),
+                "关闭日期说明",
+            )
             self.assertTrue(ui.item("articlePosition").isVisible())
             self.assertEqual(ui.item("articlePosition").property("text"), "2 / 2")
             ui.click("backFromReader")

@@ -1,8 +1,7 @@
-"""读取版本、整理指令和本地许可。"""
+"""读取版本和本地许可。"""
 
 import sys
 import tomllib
-from html import escape
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -35,32 +34,6 @@ def app_version() -> str:
         return version("wordkeep")
     except PackageNotFoundError:
         return "开发版"
-
-
-def import_prompt() -> dict[str, str]:
-    """从使用指南中读取同一份指令供预览和复制。"""
-    module = Path(__file__).resolve()
-    path = module.with_name("LLM_USAGE.md")
-    if not path.is_file():
-        path = module.parents[4] / "docs/usage/LLM_USAGE.md"
-    guide = path.read_text(encoding="utf-8")
-    _, start, rest = guide.partition("```text\n")
-    text, end, _ = rest.partition("\n```")
-    if not start or not end or not text.strip():
-        raise ValueError("整理指令正文缺失")
-
-    paragraphs = []
-    for block in escape(text).split("\n\n"):
-        # 多行段落的第一行是小标题。
-        title, newline, body = block.partition("\n")
-        if newline:
-            block = f"<b>{title}</b>\n{body}"
-        paragraphs.append(
-            '<p style="line-height:120%; margin:0 0 16px">'
-            + block.replace("\n", "<br>")
-            + "</p>"
-        )
-    return dict(text=text, preview="".join(paragraphs))
 
 
 def license_files() -> dict[str, Path]:

@@ -10,7 +10,7 @@ ApplicationWindow {
     readonly property var imports: controller.imports
     readonly property var importState: imports.state
     readonly property bool sheet: importState.importing
-    readonly property bool previewOpen: shareCard.opened || textMask.opened || promptPreview.visible
+    readonly property bool previewOpen: shareCard.opened || textMask.opened || dateHelp.visible
     onPreviewOpenChanged: controller.setDialogOpen(previewOpen)
     readonly property bool modalOpen: previewOpen || wordPrompt.visible
         || articlePrompt.visible || sheet || settingsPane.licenseOpen
@@ -114,7 +114,7 @@ ApplicationWindow {
                         anchors.rightMargin: 8
                         api: root.controller
                         chooseFiles: root.chooseFiles
-                        onPreviewPrompt: promptPreview.showPrompt()
+                        onDateHelpRequested: dateHelp.open()
                     }
                     ImportReview {
                         anchors.fill: parent
@@ -262,9 +262,9 @@ ApplicationWindow {
         }
     }
 
-    ImportPromptDialog {
-        id: promptPreview
-        api: root.controller
+    DateHelpDialog {
+        id: dateHelp
+        readingFamily: root.controller.readingFamily
     }
 
     WordPrompt {
@@ -375,7 +375,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequences: [StandardKey.Close]
-        onActivated: promptPreview.visible ? promptPreview.close() : root.close()
+        onActivated: dateHelp.visible ? dateHelp.close() : root.close()
     }
     Shortcut {
         sequences: [StandardKey.Quit]
@@ -399,7 +399,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: !wordPrompt.visible && !articlePrompt.visible && !promptPreview.visible
+        enabled: !wordPrompt.visible && !articlePrompt.visible && !dateHelp.visible
             && (root.sheet || (!root.modalOpen && (root.work.settings || root.work.cancellable || root.controller.documents.state.reading)))
         onActivated: {
             if (root.work.settings && settingsPane.settings.editingWords)

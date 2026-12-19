@@ -20,7 +20,6 @@ def application_data(version_file: Path) -> list[tuple[str, str]]:
         (str(qt / "assets"), "wordkeep/qt/assets"),
         (str(ROOT / "src" / plugins / "skills"), f"{plugins}/skills"),
         (str(ROOT / "src" / plugins / "templates"), f"{plugins}/templates"),
-        (str(ROOT / "docs/usage/LLM_USAGE.md"), adapters),
         (str(version_file), adapters),
         (str(MANIFEST), "resources"),
         *(

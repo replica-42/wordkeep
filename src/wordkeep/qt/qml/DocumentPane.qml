@@ -5,7 +5,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: pane
     required property var api
-    signal previewPrompt()
+    signal dateHelpRequested()
     readonly property var documents: api.documents
     readonly property var info: documents.state
     readonly property var page: documents.page
@@ -315,7 +315,7 @@ ColumnLayout {
             flat: true
             leftPadding: 6
             enabled: !pane.busy
-            onClicked: pane.previewPrompt()
+            onClicked: pane.dateHelpRequested()
         }
     }
 }

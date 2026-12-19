@@ -6,7 +6,6 @@ ScrollView {
     id: panel
     required property var api
     required property var chooseFiles
-    signal previewPrompt()
     readonly property var work: api.state
     readonly property bool welcome: !work.filename
     readonly property bool compact: height < 700
@@ -115,13 +114,14 @@ ScrollView {
                 }
             }
             ActionButton {
-                objectName: "blogImportPrompt"
+                objectName: "openAgentSettings"
                 visible: !panel.welcome
+                enabled: panel.work.canImport
                 flat: true
-                text: "AI 整理指令…"
+                text: "Agent 连接"
                 leftPadding: 4
                 rightPadding: 4
-                onClicked: panel.previewPrompt()
+                onClicked: panel.api.openSettings(4)
             }
             Label {
                 Layout.fillWidth: true
@@ -165,8 +165,8 @@ ScrollView {
             Layout.topMargin: 8
             compact: panel.compact
             readingFamily: panel.api.readingFamily
+            agent: panel.api.agent
             enabled: panel.work.canImport
-            onPreviewPrompt: panel.previewPrompt()
         }
     }
 }

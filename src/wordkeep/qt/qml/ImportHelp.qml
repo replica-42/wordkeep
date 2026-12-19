@@ -6,8 +6,8 @@ ColumnLayout {
     id: help
     required property bool compact
     required property string readingFamily
+    required property var agent
     readonly property real expansionHeight: formats.checked ? details.height + spacing : 0
-    signal previewPrompt()
     spacing: 4
 
     Label {
@@ -58,7 +58,7 @@ ColumnLayout {
     }
     Label {
         Layout.fillWidth: true
-        text: "想按月查看或做年度回顾？"
+        text: "用 AI 助手做词云"
         color: Theme.green
         font.family: help.readingFamily
         font.pixelSize: Math.min(Theme.titleSize, Math.floor(width / 13))
@@ -68,18 +68,15 @@ ColumnLayout {
     Label {
         Layout.fillWidth: true
         Layout.topMargin: 2
-        text: "年度回顾只统计带日期的原文。\n聊天记录和日记可以请 AI 帮忙整理。"
+        text: "安装插件，或把安装指令发给 AI 助手。\n连接后可整理原文、分析词频、生成词云。"
         color: Theme.muted
         font.pixelSize: Theme.bodySize
         wrapMode: Text.Wrap
         lineHeight: 1.35
     }
-    ActionButton {
-        objectName: "previewImportPrompt"
+    AgentActions {
+        prefix: "home."
+        agent: help.agent
         Layout.topMargin: 6
-        text: "预览 AI 整理指令…"
-        controlHeight: 36
-        leftPadding: 14
-        onClicked: help.previewPrompt()
     }
 }

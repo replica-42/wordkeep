@@ -13,14 +13,12 @@
 
 应用信息
     product_info() 返回应用、平台、Qt 版本和 LINKS 中的支持链接。
-    license_files() 按名称提供本地许可文件路径。import_prompt() 返回
-    可复制的整理指令 text 和富文本预览 preview。
+    license_files() 按名称提供本地许可文件路径。
 """
 
 from wordkeep.qt.adapters.about import (
     LINKS,
     app_version,
-    import_prompt,
     license_files,
     product_info,
 )
@@ -43,7 +41,6 @@ __all__ = [
     "LINKS",
     "app_version",
     "product_info",
-    "import_prompt",
     "license_files",
     "calendar",
     "narrative",

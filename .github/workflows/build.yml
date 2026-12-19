@@ -59,7 +59,6 @@ jobs:
           if ((Get-Content -LiteralPath $dictionary) -ne '拾言') { throw 'Dictionary changed on upgrade' }
           foreach ($file in @('_internal/resources/hanlp/executorch/encode.pte',
                               '_internal/wordkeep/qt/qml/Main.qml',
-                              '_internal/wordkeep/qt/adapters/LLM_USAGE.md',
                               '_internal/wordkeep/agent/plugins/skills/wordkeep/SKILL.md',
                               '_internal/wordkeep/agent/plugins/templates/agent-plugins/plugin.json',
                               '_internal/wordkeep/agent/plugins/templates/agent-plugins/mcp.json',
@@ -89,7 +88,7 @@ jobs:
           git check-ref-format "refs/tags/$RELEASE_TAG"
           git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
           git diff --exit-code FETCH_HEAD HEAD -- src resources tools \
-            .python-version pyproject.toml uv.lock LICENSE docs/usage/LLM_USAGE.md
+            .python-version pyproject.toml uv.lock LICENSE
       - uses: ./.github/actions/prepare
       - name: Test Qt, user profile and packaging
         env:

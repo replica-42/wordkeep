@@ -20,7 +20,6 @@ from wordkeep.engines.analysis import AnalysisRunner
 from wordkeep.qt.adapters import (
     Dispatcher,
     Images,
-    import_prompt,
     reading_family,
 )
 from wordkeep.qt.viewmodels.agent import AgentConnection
@@ -74,6 +73,7 @@ class Workbench(Reading):
         self.images = Images()
         self._studio = CloudStudio(self.api, self.images, dispatcher)
         self._agent = AgentConnection(self.api, dispatcher, self._studio, self)
+        self._agent.feedback.connect(self._notify)
         self._studio.failed.connect(self._report)
         self._studio.applying.connect(self._applying)
         self.settings_session = SettingsSession(self.api, self)
@@ -332,17 +332,6 @@ class Workbench(Reading):
     def analyzeYear(self) -> None:
         """请求当前回顾年份的关键词。"""
         self.api.analyze_year()
-
-    @Slot(result="QVariantMap")
-    def importPrompt(self) -> dict[str, str]:
-        """返回同一份整理指令的纯文本与预览内容。"""
-        try:
-            return import_prompt()
-        except OSError, ValueError:
-            self._report(
-                "无法读取整理指令，请从使用指南打开「用 AI 整理拾言词云素材」。"
-            )
-            return {}
 
     @Slot(str)
     def copy(self, text: str) -> None:

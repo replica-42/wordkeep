@@ -6,7 +6,7 @@ ColumnLayout {
     id: panel
     required property var api
     required property var chooseFiles
-    signal previewPrompt()
+    signal dateHelpRequested()
     readonly property bool reading: api.documents.state.reading
     readonly property var work: api.state
     readonly property bool welcome: !work.filename
@@ -22,7 +22,6 @@ ColumnLayout {
         Layout.preferredHeight: Theme.toolbarHeight
         api: panel.api
         chooseFiles: panel.chooseFiles
-        onPreviewPrompt: panel.previewPrompt()
     }
 
     GridLayout {
@@ -192,7 +191,7 @@ ColumnLayout {
         }
         DocumentPane {
             api: panel.api
-            onPreviewPrompt: panel.previewPrompt()
+            onDateHelpRequested: panel.dateHelpRequested()
         }
         FilesPane {
             files: panel.files
