@@ -6,6 +6,7 @@ Control {
     id: field
     property string dateText: ""
     required property string fieldName
+    signal editing(string value)
     signal edited(string value)
     implicitHeight: Theme.controlHeight
     implicitWidth: 125
@@ -33,6 +34,7 @@ Control {
             rightPadding: 0
             background: Item {}
             Accessible.name: field.fieldName
+            onTextEdited: field.editing(text)
             onEditingFinished: field.edited(text)
         }
         ActionButton {

@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from wordkeep.application import Snapshot, Status
+from wordkeep.application import DateDraft, Snapshot, Status
 from wordkeep.domain.analysis import StaleReason
 from wordkeep.domain.sources import Selection, Timeline
 
@@ -73,16 +73,20 @@ def selection_label(selection: Selection) -> tuple[str, str]:
     return str(day), str(day)
 
 
-def scope_state(
-    timeline: Timeline | None, draft: tuple[str, str] | None
-) -> dict[str, Any]:
+def scope_state(timeline: Timeline | None, draft: DateDraft | None) -> dict[str, Any]:
     """根据时间线和未提交的日期输入生成范围与图表标签。"""
     posts = timeline.records if timeline else ()
     years = [str(y) for y in timeline.years] if timeline else []
     count = len(timeline.visible) if timeline and not draft else 0
     review_year = timeline.review.year if timeline else 0
-    start, end = draft or (
-        (str(timeline.period.start), str(timeline.period.end)) if timeline else ("", "")
+    start, end = (
+        (draft.start, draft.end)
+        if draft
+        else (
+            (str(timeline.period.start), str(timeline.period.end))
+            if timeline
+            else ("", "")
+        )
     )
     selection = timeline.selection if timeline and not draft else None
     year = start[:4]

@@ -52,6 +52,7 @@ ColumnLayout {
             Layout.fillWidth: true
             fieldName: "开始日期"
             dateText: panel.work.start
+            onEditing: value => panel.api.draftDates(value, panel.work.end)
             onEdited: value => panel.api.setDates(value, panel.work.end)
         }
         Label {
@@ -64,6 +65,7 @@ ColumnLayout {
             Layout.fillWidth: true
             fieldName: "结束日期"
             dateText: panel.work.end
+            onEditing: value => panel.api.draftDates(panel.work.start, value)
             onEdited: value => panel.api.setDates(panel.work.start, value)
         }
     }

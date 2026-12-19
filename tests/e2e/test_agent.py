@@ -179,6 +179,32 @@ def test_connected_window(tmp_path, model_home):
         exported = remote(ui, export)
         assert not (tmp_path / "旧图.png").exists()
         assert (tmp_path / "新图.png").read_bytes() == ui.work.api.workspace.output.png
+
+        def hold(*args, cancelled, **kwargs):
+            """由测试显式取消本次生成，确保在同一任务期间检查两个入口。"""
+            assert cancelled.wait(90)
+
+        async def change_mask(session):
+            state = await read(session)
+            assert state["unavailable"]["mask"] == "busy"
+            await call(
+                session,
+                "set_mask",
+                kind="none",
+                expected_version=state["version"],
+                error="busy",
+            )
+
+        with patch(
+            "wordkeep.application.cloud.commands.generate_in_process", side_effect=hold
+        ):
+            task = ui.work.api.generate_cloud(force=True)
+            try:
+                assert not ui.item("chooseMaskImage").isEnabled()
+                remote(ui, change_mask)
+            finally:
+                ui.work.api.cancel(task.task_id)
+                ui.ready()
         ui.desktop.close_window()
         ui.desktop.activate()
         ui.wait(

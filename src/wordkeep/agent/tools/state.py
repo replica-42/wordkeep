@@ -90,7 +90,7 @@ def describe(
         in_settings=state.in_settings,
         dialog_open=state.dialog_open,
         closing=state.closing,
-        date_draft=state.date_draft,
+        date_draft=state.date_draft is not None,
         word_lists=asdict(state.word_lists) if state.word_lists else None,
         layout=dict(
             width=layout.width,

@@ -2,7 +2,8 @@
 
 WorkbenchAPI 将导入、分析和成图命令绑定到同一个工作区与任务执行器。
 snapshot() 返回 Snapshot，unavailable(Action) 返回阻止原因或 None。
-Interaction 描述宿主占用和日期草稿。快照提供年份、图表选择、词表摘要
+Interaction 描述设置页和对话框占用。edit_dates 接收日期输入，快照中的
+DateDraft 记录未提交的起止日期。快照还提供年份、图表选择、词表摘要
 WordListSummary、排版 Layout 和成图信息 Output。传入 expected=快照.version
 可核对工作台、内容和回顾选择。任务号在工作台重开后失效。
 documents() 返回当前范围的只读原文查询，search 按关键词或命中关系分页，
@@ -62,6 +63,7 @@ from wordkeep.application.workbench.api import WorkbenchAPI
 from wordkeep.application.workbench.bootstrap import open_workspace
 from wordkeep.application.workbench.queries import (
     Action,
+    DateDraft,
     Interaction,
     Layout,
     Output,
@@ -74,6 +76,7 @@ from wordkeep.application.workbench.queries import (
 
 __all__ = [
     "Action",
+    "DateDraft",
     "Interaction",
     "Layout",
     "Output",

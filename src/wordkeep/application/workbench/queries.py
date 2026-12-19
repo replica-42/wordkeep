@@ -41,7 +41,15 @@ class Interaction:
     in_settings: bool = False
     dialog_open: bool = False
     confirming_settings: bool = False
-    date_draft: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DateDraft:
+    """未提交的日期输入只用于编辑时打开的那份记录。"""
+
+    source: int
+    start: str
+    end: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,7 +135,7 @@ class Snapshot:
     closing: bool
     in_settings: bool
     dialog_open: bool
-    date_draft: bool
+    date_draft: DateDraft | None
 
     @property
     def version(self) -> Version:
@@ -167,11 +175,7 @@ class Snapshot:
             return Reason.CLOSING
         if self.task and self.task.status != Status.WAITING:
             allow_period = action == Action.PERIOD and self.task.kind == "annual"
-            allow_mask = action == Action.MASK and self.task.kind in (
-                "generate",
-                "recolor",
-            )
-            if not allow_period and not allow_mask:
+            if not allow_period:
                 return Reason.BUSY
         if self.confirmation:
             return self.confirmation
@@ -224,6 +228,7 @@ def snapshot(
     work: Workspace,
     jobs: TaskRunner,
     interaction: Interaction,
+    date_draft: DateDraft | None = None,
 ) -> Snapshot:
     """按同一份领域状态派生来源、分析、排版、任务与确认信息。"""
     timeline, articles = work.timeline, work.articles
@@ -272,7 +277,9 @@ def snapshot(
         closing=jobs.closing,
         in_settings=interaction.in_settings,
         dialog_open=interaction.dialog_open,
-        date_draft=interaction.date_draft,
+        date_draft=date_draft
+        if date_draft and date_draft.source == work.revision.source
+        else None,
     )
 
 

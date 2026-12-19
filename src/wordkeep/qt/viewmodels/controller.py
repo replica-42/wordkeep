@@ -1,6 +1,5 @@
 """连接工作台命令、窗口状态、各视图与退出流程。"""
 
-from datetime import date
 from pathlib import Path
 from sys import platform
 from typing import Any
@@ -58,7 +57,6 @@ class Workbench(Reading):
         self._reading_family = reading_family()
         self._last = self.api.snapshot()
         self._review = self.api.workspace.review_result
-        self._dates: tuple[str, str] | None = None
         self.detail_index = 1
         self.result_index = 0
         self._error = self._notice = ""
@@ -98,8 +96,6 @@ class Workbench(Reading):
         w = self.api.workspace
         if source:
             self.result_index = 0
-        if not after.date_draft:
-            self._dates = None
         if period:
             self.details.posts.replace(w.timeline.visible if w.timeline else ())
             self.postPageChanged.emit()
@@ -117,10 +113,7 @@ class Workbench(Reading):
         self._studio.refresh()
         if after.task or analysis or after.error:
             self._notice = ""
-        if source and self._dates is not None:
-            self._finish_dates()
-        else:
-            self.changed.emit()
+        self.changed.emit()
 
     def _report(self, message: str) -> None:
         """发布需要用户处理的错误并通知视图刷新。"""
@@ -193,7 +186,7 @@ class Workbench(Reading):
     def state(self) -> dict[str, Any]:
         """合并业务快照与当前页签、输入草稿和提示。"""
         snapshot = self.api.snapshot()
-        scope = scope_state(self.api.workspace.timeline, self._dates)
+        scope = scope_state(self.api.workspace.timeline, snapshot.date_draft)
         articles = snapshot.source == "articles"
         if articles:
             scope.update(scopeCount=f"{snapshot.scope_count:,}", scopeLabel="全部文章")
@@ -249,40 +242,24 @@ class Workbench(Reading):
         return result.status not in (Status.BLOCKED, Status.FAILED)
 
     @Slot(str, str)
-    def setDates(self, start: str, end: str) -> None:
-        """保留尚未填完的日期，合法的日期范围才提交工作台。"""
-        try:
-            left, right = date.fromisoformat(start), date.fromisoformat(end)
-            if left > right:
-                raise ValueError
-        except ValueError:
-            editing = self._dates is not None
-            self._dates = (start, end)
-            if editing:
-                self.changed.emit()
-            else:
-                self._sync_interaction()
-            return
-        self.api.set_dates(left, right)
-        self._finish_dates()
+    def draftDates(self, start: str, end: str) -> None:
+        """同步尚未提交的日期文本。"""
+        self.api.edit_dates(start, end, submit=False)
 
-    def _finish_dates(self) -> None:
-        """重新选回原来的时段时工作区版本保持不变，仍需结束界面的日期草稿。"""
-        if self._dates is not None:
-            self._dates = None
-            self._sync_interaction()
+    @Slot(str, str)
+    def setDates(self, start: str, end: str) -> None:
+        """输入完成或点击日历时提交日期。"""
+        self.api.edit_dates(start, end)
 
     @Slot(str)
     def setAnalysisYear(self, year: str) -> None:
         """选择左侧分析年份。"""
         self.api.set_year(int(year))
-        self._finish_dates()
 
     @Slot()
     def showAllYears(self) -> None:
         """恢复整份记录的日期范围。"""
         self.api.set_year(None)
-        self._finish_dates()
 
     @Slot(str)
     def setReviewYear(self, year: str) -> None:
@@ -294,7 +271,6 @@ class Workbench(Reading):
     def clearSelection(self) -> None:
         """清除图表选择并回到回顾年份的全年。"""
         self.api.clear_period()
-        self._finish_dates()
 
     @Slot(str, str)
     def selectPeriod(self, kind: str, key: str) -> None:
@@ -306,7 +282,6 @@ class Workbench(Reading):
             self.clearSelection()
         else:
             self.api.set_period(kind, key)
-            self._finish_dates()
 
     @Slot(int)
     def setDetailTab(self, index: int) -> None:
@@ -378,7 +353,6 @@ class Workbench(Reading):
                 self._in_settings,
                 self._dialog and not applying,
                 self.settings_session.confirming,
-                date_draft=self._dates is not None,
             )
         )
 

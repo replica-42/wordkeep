@@ -18,7 +18,8 @@
     years 是可选年份，selection 是图表选择，word_lists 给出两张词表的生效词数。
     layout 包含已应用的蒙版类型和配方，output 给出成图尺寸和实际排入词数。
     task 是当前前台任务的 Task 快照或 None。set_interaction(Interaction(...))
-    用于报告设置页、对话框和未提交的日期。日期未填完时暂停分析、生成和导出。
+    用于报告设置页和对话框占用。edit_dates(start, end, submit=False) 保存日期
+    草稿，submit=True 时提交。date_draft 存在时暂停分析、生成和导出。
 
     跨入口提交命令可传 expected=快照.version。Version 包含工作台的 Revision、
     回顾年份和图表选择。若内容已改变，命令返回 Reason.REVISION_CHANGED。
@@ -85,6 +86,7 @@ from wordkeep.application.sources import ImportReview
 from wordkeep.application.tasks import Operation, Reason, Status, Task
 from wordkeep.application.workbench import (
     Action,
+    DateDraft,
     Interaction,
     Output,
     Snapshot,
@@ -98,6 +100,7 @@ from wordkeep.domain.workspace import Revision
 
 __all__ = [
     "Action",
+    "DateDraft",
     "ImportReview",
     "Interaction",
     "Operation",

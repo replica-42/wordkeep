@@ -98,8 +98,10 @@ def test_cloud_force_recolor_and_inflight_mask(analyzed, font_path, tmp_path, co
     pending = api.generate_cloud()
     mask = tmp_path / "mask.png"
     Image.new("RGB", (320, 180)).save(mask)
+    assert api.unavailable(Action.MASK) == api.set_mask(mask).reason == Reason.BUSY
+    control.finish(pending)
+    assert api.snapshot().has_output and api.snapshot().layout.mask is None
     control.finish(api.set_mask(mask))
-    assert control.finish(pending, Status.BLOCKED).reason == Reason.REVISION_CHANGED
     assert not api.snapshot().has_output and api.snapshot().layout.mask == mask.name
     control.finish(api.set_mask(None))
     control.finish(api.generate_cloud())
@@ -110,6 +112,7 @@ def test_cloud_force_recolor_and_inflight_mask(analyzed, font_path, tmp_path, co
     output = api.workspace.output
     recolor = api.set_layout("colormap", "viridis")
     assert recolor.kind == "recolor" and not api.snapshot().has_output
+    assert api.set_mask(None).reason == Reason.BUSY
     control.finish(recolor)
     assert api.workspace.output.layout == output.layout
     control.finish(api.set_layout("scale", 2))

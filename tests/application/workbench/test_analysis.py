@@ -269,3 +269,32 @@ def test_stale_version_blocks_commands_before_side_effects(
     assert api.preferences.word_lists.read() == api.workspace.inputs.lists
     changes.assert_not_called()
     disconnect()
+
+
+def test_date_draft_and_committed_period(loaded, control, tmp_path):
+    """草稿按来源绑定，提交同一范围时也要通知界面恢复分析入口。"""
+    api = loaded
+    control.finish(api.set_year(2026))
+    before = api.snapshot()
+    control.finish(api.edit_dates("2026-01-01", "2026-12-31", submit=False))
+    assert api.snapshot().date_draft.start == "2026-01-01"
+    assert api.unavailable(Action.ANALYZE) == Reason.INVALID_PERIOD
+    assert api.edit_dates("2026-01-", "").reason == Reason.INVALID_PERIOD
+    assert api.set_period("month", "13").reason == Reason.INVALID_PERIOD
+    control.finish(api.set_review_year(2026))
+    assert api.snapshot().date_draft.start == "2026-01-"
+    assert api.snapshot().version == before.version
+    changed = Mock()
+    disconnect = api.changed.connect(changed)
+    control.finish(api.set_year(2026))
+    changed.assert_called_once()
+    disconnect()
+    assert api.snapshot() == before
+    api.edit_dates("", "")
+    replacement = tmp_path / "第二份.jsonl"
+    replacement.write_text(
+        '{"create_at":"2024-02-01","content":"散步"}', encoding="utf-8"
+    )
+    control.finish(api.import_files([replacement]))
+    assert api.snapshot().date_draft is None
+    assert api.unavailable(Action.ANALYZE) is None

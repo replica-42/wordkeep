@@ -8,9 +8,13 @@ from wordkeep.domain.workspace import Workspace
 
 
 def change_period(
-    workspace: Workspace, jobs: TaskRunner, change: Callable[[], None]
+    workspace: Workspace,
+    jobs: TaskRunner,
+    change: Callable[[], None],
+    *,
+    notify_if_unchanged: bool = False,
 ) -> Operation:
-    """执行一次时段或回顾年份变更，仅当时间轴改变时通知宿主。"""
+    """执行一次时段或回顾年份变更，时间轴变化或结束同范围的草稿时通知宿主。"""
     previous = workspace.timeline
     try:
         change()
@@ -18,6 +22,6 @@ def change_period(
         return Operation.blocked(Reason.EMPTY_SCOPE)
     except TypeError, ValueError:
         return Operation.blocked(Reason.INVALID_PERIOD)
-    if previous != workspace.timeline:
+    if notify_if_unchanged or previous != workspace.timeline:
         jobs.changed.emit()
     return Operation()

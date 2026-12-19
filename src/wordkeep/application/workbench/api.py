@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import Executor
-from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -20,6 +19,7 @@ from wordkeep.application.workbench import lifecycle, queries
 from wordkeep.application.workbench.bootstrap import Workbench
 from wordkeep.application.workbench.queries import (
     Action,
+    DateDraft,
     Expected,
     Interaction,
     Snapshot,
@@ -49,6 +49,7 @@ class WorkbenchAPI:
         self._work = Workbench(preferences or Preferences(), runner, dispatch, executor)
         self.changed = self._work.jobs.changed
         self._interaction = Interaction()
+        self._dates: DateDraft | None = None
 
     @property
     def workspace(self) -> Workspace:
@@ -82,7 +83,9 @@ class WorkbenchAPI:
 
     def snapshot(self) -> Snapshot:
         """派生只读工作台快照，保留当前阅读位置。"""
-        return queries.snapshot(self.workspace, self._work.jobs, self._interaction)
+        return queries.snapshot(
+            self.workspace, self._work.jobs, self._interaction, self._dates
+        )
 
     def documents(self) -> DocumentScope:
         """捕获当前时段的记录或已导入的文章，共用有效分析中的词语命中关系。"""
@@ -159,7 +162,7 @@ class WorkbenchAPI:
         return self.snapshot().unavailable(action, expected=expected)
 
     def set_interaction(self, state: Interaction) -> None:
-        """由宿主同步设置页、对话框和未提交日期的状态。"""
+        """由宿主同步设置页、对话框和确认状态。"""
         if state != self._interaction:
             self._interaction = state
             self.changed.emit()
@@ -239,19 +242,43 @@ class WorkbenchAPI:
         change: Callable[[], None],
         expected: Expected,
         action: Action = Action.PERIOD,
+        *,
+        change_scope: bool = True,
     ) -> Operation:
         """按当前交互状态判断能否切换范围，再交给时段命令执行。"""
-        if reason := self.unavailable(action, expected=expected):
+        state = self.snapshot()
+        if reason := state.unavailable(action, expected=expected):
             return Operation.blocked(reason)
 
-        def apply() -> None:
-            """切换范围时先结束旧日期草稿，再向所有订阅方发一次通知。"""
-            previous = self.workspace.scope
-            change()
-            if self._interaction.date_draft and self.workspace.scope != previous:
-                self._interaction = replace(self._interaction, date_draft=False)
+        finish_edit = change_scope and state.date_draft is not None
 
-        return change_period(self.workspace, self._work.jobs, apply)
+        def apply() -> None:
+            """成功提交分析范围时结束编辑，校验失败或单独切换回顾年份时保留草稿。"""
+            change()
+            if change_scope:
+                self._dates = None
+
+        return change_period(
+            self.workspace, self._work.jobs, apply, notify_if_unchanged=finish_edit
+        )
+
+    def edit_dates(self, start: str, end: str, *, submit: bool = True) -> Operation:
+        """统一接收输入框草稿和提交。仅将有效的起止日期应用到当前记录。"""
+        if reason := self.unavailable(Action.PERIOD):
+            return Operation.blocked(reason)
+        if submit:
+            try:
+                left, right = date.fromisoformat(start), date.fromisoformat(end)
+            except ValueError:
+                pass
+            else:
+                if left <= right:
+                    return self.set_dates(left, right)
+        draft = DateDraft(self.revision.source, start, end)
+        if self._dates != draft:
+            self._dates = draft
+            self.changed.emit()
+        return Operation.blocked(Reason.INVALID_PERIOD) if submit else Operation()
 
     def set_period(
         self, kind: str, key: str, *, year: int | None = None, expected: Expected = None
@@ -291,7 +318,10 @@ class WorkbenchAPI:
     def set_review_year(self, year: int, *, expected: Expected = None) -> Operation:
         """切换回顾年份，保留主分析范围。"""
         return self._period(
-            lambda: self.workspace.set_review_year(year), expected, Action.REVIEW
+            lambda: self.workspace.set_review_year(year),
+            expected,
+            Action.REVIEW,
+            change_scope=False,
         )
 
     def analyze(self, *, expected: Expected = None) -> Operation:
@@ -402,7 +432,7 @@ class WorkbenchAPI:
     ) -> Operation:
         """应用完整文字配方、图片路径或已确认的 Mask，传入 None 恢复普通画布。
 
-        生成期间切换蒙版会使旧成图请求过期。
+        正在生成或换色时返回 BUSY，任务结束后可以应用蒙版。
         """
         if reason := self.unavailable(Action.MASK, expected=expected):
             return Operation.blocked(reason)
