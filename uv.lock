@@ -2361,7 +2361,7 @@ wheels = [
 
 [[package]]
 name = "wordkeep"
-version = "0.5.1"
+version = "1.0.0a1"
 source = { editable = "." }
 default-groups = ["desktop", "dev"]
 dependencies = [

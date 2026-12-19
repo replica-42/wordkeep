@@ -1,6 +1,6 @@
 [project]
 name = "wordkeep"
-version = "0.5.1"
+version = "1.0.0-alpha.1"
 description = "Wordkeep desktop application for text analysis and word clouds"
 readme = "README.md"
 license = "MIT"
