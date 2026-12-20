@@ -7,6 +7,8 @@ Dialog {
     id: card
     required property var api
     readonly property var share: api.card.share
+    property var themes: []
+    property int themeIndex: 0
     property var choices: []
     property string excerpt: ""
     readonly property var current: choices[posts.currentIndex] || null
@@ -21,6 +23,9 @@ Dialog {
     background: Rectangle { color: Theme.surface; border.color: Theme.line; radius: 6 }
 
     function showCard() {
+        themeIndex = 0;
+        if (!themes.length)
+            themes = api.card.shareThemes();
         include.checked = false;
         withQuote.checked = false;
         dated.checked = true;
@@ -35,7 +40,7 @@ Dialog {
     function refresh() {
         if (opened)
             api.card.renderShare(include.checked, withQuote.checked ? posts.currentIndex : -1,
-                            excerpt, dated.checked);
+                                excerpt, dated.checked, themeIndex);
     }
 
     contentItem: ColumnLayout {
@@ -97,6 +102,71 @@ Dialog {
                 Layout.maximumWidth: 326
                 Layout.fillHeight: true
                 spacing: 10
+                Label {
+                    text: "背景"
+                    font.weight: Font.DemiBold
+                    color: Theme.ink
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: card.themes
+                        delegate: AbstractButton {
+                            id: option
+                            required property int index
+                            required property var modelData
+                            objectName: "shareTheme-" + modelData.key
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            implicitHeight: 73
+                            hoverEnabled: true
+                            checked: card.themeIndex === index
+                            Accessible.name: modelData.name + "背景"
+                            Accessible.role: Accessible.RadioButton
+                            onClicked: {
+                                if (checked)
+                                    return;
+                                card.themeIndex = index;
+                                card.refresh();
+                            }
+                            contentItem: Column {
+                                spacing: 4
+                                Item {
+                                    width: parent.width
+                                    height: 50
+                                    clip: true
+                                    Image {
+                                        anchors.fill: parent
+                                        anchors.margins: 3
+                                        source: option.modelData.image
+                                        fillMode: Image.PreserveAspectCrop
+                                        verticalAlignment: Image.AlignBottom
+                                        mipmap: true
+                                        clip: true
+                                    }
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        color: "transparent"
+                                        radius: Theme.controlRadius
+                                        border.width: option.checked || option.visualFocus ? 2 : 1
+                                        border.color: option.visualFocus ? Theme.warm
+                                                      : option.checked || option.hovered ? Theme.green : Theme.line
+                                    }
+                                }
+                                Label {
+                                    width: parent.width
+                                    text: option.modelData.name
+                                    horizontalAlignment: Text.AlignHCenter
+                                    font.pixelSize: Theme.metaSize
+                                    font.weight: option.checked ? Font.DemiBold : Font.Normal
+                                    color: option.checked ? Theme.green : Theme.muted
+                                }
+                            }
+                        }
+                    }
+                }
+                Divider { Layout.fillWidth: true }
                 CheckBox {
                     id: include
                     objectName: "includeShareTerm"
@@ -105,7 +175,7 @@ Dialog {
                     text: "加入「" + card.share.term + "」的统计"
                     onToggled: card.refresh()
                 }
-                Divider { Layout.fillWidth: true }
+                Divider { Layout.fillWidth: true; visible: include.visible }
                 CheckBox {
                     id: withQuote
                     objectName: "includeShareQuote"

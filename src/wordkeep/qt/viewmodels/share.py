@@ -8,6 +8,7 @@ from wordkeep.application import WorkbenchAPI
 from wordkeep.domain.sources import Excerpt
 from wordkeep.engines.analysis import Term
 from wordkeep.qt.adapters import (
+    CARD_THEMES,
     Images,
     destination,
     export_path,
@@ -50,6 +51,22 @@ class ShareCard(QObject):
         self.renderShare(False)
 
     @Slot(result="QVariantList")
+    def shareThemes(self) -> list[dict[str, str]]:
+        """首次打开时准备小图，主题选择只保留在当前弹窗中。"""
+        themes = []
+        for theme in CARD_THEMES:
+            key = f"card-{theme.key}"
+            if key not in self.images.frames:
+                try:
+                    self.images.frames[key] = theme.background(120)
+                except ValueError:
+                    # 其余主题仍可使用，选中缺失的资源时由成图流程提示。
+                    pass
+            url = f"image://wordkeep/{key}" if key in self.images.frames else ""
+            themes.append(dict(key=theme.key, name=theme.name, image=url))
+        return themes
+
+    @Slot(result="QVariantList")
     def shareChoices(self) -> list[dict[str, str]]:
         """返回可供选择的摘句、原文及对应日期。"""
         return [
@@ -71,9 +88,14 @@ class ShareCard(QObject):
             term=self.share_term.text if self.share_term else "",
         )
 
-    @Slot(bool, int, str, bool)
+    @Slot(bool, int, str, bool, int)
     def renderShare(
-        self, include: bool, index: int = -1, quote: str = "", show_date: bool = True
+        self,
+        include: bool,
+        index: int = -1,
+        quote: str = "",
+        show_date: bool = True,
+        theme: int = 0,
     ) -> None:
         """校验摘句来源后绘制分享卡，未选摘句时省略日期。"""
         timeline = self.api.workspace.timeline
@@ -82,6 +104,8 @@ class ShareCard(QObject):
         self.share_error = self.share_url = ""
         self.images.frames.pop("share", None)
         try:
+            if not 0 <= theme < len(CARD_THEMES):
+                raise ValueError("请重新选择分享卡背景。")
             if index >= len(self.share_choices):
                 raise ValueError("请重新选择摘句来源。")
             text, day = (
@@ -94,6 +118,7 @@ class ShareCard(QObject):
                 self.share_term if include else None,
                 text,
                 str(day or ""),
+                theme=CARD_THEMES[theme],
             )
             self.share_version += 1
             self.share_url = f"image://wordkeep/share/{self.share_version}"

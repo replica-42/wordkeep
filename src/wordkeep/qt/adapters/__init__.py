@@ -8,7 +8,8 @@
 
 年度回顾与分享
     reading_family() 选择可用的阅读字体。calendar 和 keyword_layout 返回
-    日历与关键词布局数据，narrative 返回回顾富文本，render_card 绘制 QImage。
+    日历与关键词布局数据，narrative 返回回顾富文本。CARD_THEMES 按展示顺序
+    提供插画与主色、强调色，render_card 按所选主题绘制 900 × 1350 的 QImage。
     destination(filename) 提供保存对话框的初始 QUrl。export_path(path, suffix)
     按小写扩展名补齐文件名，save_export(path, data) 将分享卡写入 PNG 文件。
 
@@ -33,11 +34,13 @@ from wordkeep.qt.adapters.annual import (
     render_card,
 )
 from wordkeep.qt.adapters.background import Previews
+from wordkeep.qt.adapters.card_art import CARD_THEMES
 from wordkeep.qt.adapters.dispatch import Dispatcher
 from wordkeep.qt.adapters.images import Images, destination, export_path, save_export
 from wordkeep.qt.adapters.instance import InstanceLock
 
 __all__ = [
+    "CARD_THEMES",
     "Previews",
     "InstanceLock",
     "Dispatcher",

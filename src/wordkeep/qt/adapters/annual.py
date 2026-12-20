@@ -3,7 +3,6 @@
 import math
 from collections.abc import Sequence
 from html import escape
-from pathlib import Path
 from random import Random
 from typing import Any
 
@@ -22,8 +21,8 @@ from PySide6.QtGui import (
 
 from wordkeep.domain.sources import AnnualSummary
 from wordkeep.engines.analysis import Term
+from wordkeep.qt.adapters.card_art import CARD_THEMES, CardTheme
 
-ASSETS = Path(__file__).resolve().parents[1] / "assets"
 HEAT_COLORS = ("#e7eeeb", "#d2ddc8", "#aec6a8", "#72957a", "#386348")
 GREEN = "#28573f"
 READING_FAMILIES = ("Songti SC", "Noto Serif CJK SC", "SimSun", "Georgia")
@@ -49,14 +48,14 @@ def narrative(
     subject: str,
     term: Term | None = None,
     *,
-    card: bool = False,
+    card: CardTheme | None = None,
 ) -> str:
     """以指定人称组织年度统计，分享卡使用适合导出的字号。"""
 
     def emphasize(text: str, tone: str = "") -> str:
         """转义动态文本，用对应的字号和颜色突出回顾正文或分享卡中的数据。"""
         if card:
-            color = "#804426" if tone == "warm" else "#203a2c"
+            color = card.accent if tone in ("warm", "total") else card.primary
             size = 53 if tone == "total" else 44
             style = f"color:{color};font-size:{size}px"
         else:
@@ -187,21 +186,20 @@ def keyword_layout(terms: Sequence[Term]) -> dict[str, Any]:
 
 
 def render_card(
-    summary: AnnualSummary, term: Term | None, quote: str = "", day: str = ""
+    summary: AnnualSummary,
+    term: Term | None,
+    quote: str = "",
+    day: str = "",
+    *,
+    theme: CardTheme = CARD_THEMES[0],
 ) -> QImage:
-    """使用年度摘要、可选关键词和摘句绘制分享卡。"""
-    art = QImage(str(ASSETS / "annual-card-background.png"))
-    if art.isNull():
-        raise ValueError("无法读取分享卡背景。")
-    image = art.scaled(
-        900,
-        1350,
-        Qt.AspectRatioMode.IgnoreAspectRatio,
-        Qt.TransformationMode.SmoothTransformation,
-    ).convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    """在套色版画的留白区用主题主色和强调色绘制年度回顾。"""
+    image = theme.background().convertToFormat(
+        QImage.Format.Format_ARGB32_Premultiplied
+    )
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-    painter.setPen(QColor("#2c4837"))
+    painter.setPen(QColor(theme.primary))
     font = QFont()
     font.setPixelSize(27)
     painter.setFont(font)
@@ -210,15 +208,14 @@ def render_card(
         QRectF(70, 54, 758, 50), Qt.AlignmentFlag.AlignRight, str(summary.year)
     )
     painter.setFont(reading_font(64, bold=True))
-    painter.setPen(QColor("#203a2c"))
     painter.drawText(72, 200, "我的年度回顾")
     painter.translate(72, 252)
     story = QTextDocument()
     story.setDocumentMargin(0)
     story.setDefaultFont(reading_font(39))
     story.setTextWidth(756)
-    body = narrative(summary, "我", term, card=True)
-    story.setHtml(f'<p style="color:#39443b">{body}</p>')
+    body = narrative(summary, "我", term, card=theme)
+    story.setHtml(f'<p style="color:{theme.primary}">{body}</p>')
     cursor = QTextCursor(story)
     block = cursor.blockFormat()
     block.setLineHeight(64, QTextBlockFormat.LineHeightTypes.FixedHeight.value)
@@ -230,16 +227,15 @@ def render_card(
     painter.restore()
     if quote:
         painter.translate(0, story.size().height() * scale + 36)
-        painter.setPen(QColor("#985736"))
+        painter.setPen(QColor(theme.accent))
         painter.drawLine(0, 0, 48, 0)
         painter.translate(0, 18)
         excerpt = QTextDocument()
         excerpt.setDocumentMargin(0)
         excerpt.setDefaultFont(reading_font(31))
         excerpt.setTextWidth(444)
-        excerpt.setHtml(
-            '<p style="color:#203a2c">' + escape(" ".join(quote.split())) + "</p>"
-        )
+        text = escape(" ".join(quote.split()))
+        excerpt.setHtml(f'<p style="color:{theme.primary}">{text}</p>')
         ratio = min(1.0, 220 / max(1.0, excerpt.size().height()))
         painter.save()
         painter.scale(ratio, ratio)
@@ -247,7 +243,6 @@ def render_card(
         painter.restore()
         if day:
             painter.setFont(reading_font(25))
-            painter.setPen(QColor("#804426"))
             painter.drawText(0, round(excerpt.size().height() * ratio) + 40, day)
     painter.end()
     return image

@@ -363,12 +363,29 @@ class Workflows(WindowCase):
                 ui.item("includeShareDate").property("text"), "显示原文日期"
             )
             ui.checkpoint("card")
+            original = ui.work.images.frames["share"]
+            self.assertNotEqual(original, before_quote)
+            self.assertTrue(ui.item("shareTheme-window").property("checked"))
+            ui.resize(900, 660)
+            ui.click("zoomShare")
+            ui.click("shareTheme-city")
+            self.assertTrue(ui.item("zoomShare").property("checked"))
+            self.assertTrue(ui.item("shareTheme-city").property("checked"))
+            self.assertFalse(ui.item("shareTheme-window").property("checked"))
+            ui.click("zoomShare")
+            ui.checkpoint("city-compact")
+            ui.click("shareTheme-window")
+            self.assertEqual(ui.work.images.frames["share"], original)
+            ui.click("shareTheme-cafe")
             expected = ui.work.images.frames["share"]
-            self.assertNotEqual(expected, before_quote)
+            self.assertNotEqual(expected, original)
             png = ui.file("saveShareCard", "shareSaveFile", "回顾.png")
             image = QImage(str(png))
             self.assertEqual(image.size(), QSize(900, 1350))
             self.assertEqual(image.convertToFormat(expected.format()), expected)
+            ui.click("openShareCard")
+            self.assertTrue(ui.item("shareTheme-window").property("checked"))
+            self.assertFalse(ui.item("includeShareQuote").property("checked"))
 
     def test_settings_survive_restart(self):
         """读取旧版配置与词表，修改分析设置后在新进程打开窗口。"""
