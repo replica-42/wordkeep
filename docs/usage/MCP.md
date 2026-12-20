@@ -4,13 +4,13 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 ## 安装插件或技能
 
-在首页点击 **导出安装包**，或点 **复制安装指令** 交给能读取本机文件的助手。导入内容后，点 **＋ 追加** 旁的 **Agent 连接** 也能找到这两个操作。关闭连接后仍可导出或复制，开关保持关闭。已有拾言 MCP 连接的用户只需安装通用技能，原有连接继续使用。
+在首页点击 **导出安装包**，按下表选择适合客户端的插件或技能 ZIP。也可以点 **复制安装指令**，把指令交给能读取本机文件的助手。导入内容后，点 **＋ 追加** 旁的 **Agent 连接** 也能找到这两个操作。关闭连接后仍可导出或复制，开关保持关闭。已有拾言 MCP 连接的用户只需安装通用技能，原有连接继续使用。
 
 | 客户端 | 选择的安装包 | 安装方式 |
 | --- | --- | --- |
 | [Codex](https://developers.openai.com/plugins/build/plugins) | Agent Plugins | 将 ZIP 解压到 `wordkeep` 目录，按本地插件市场的方式添加该目录并安装 |
 | [Antigravity](https://antigravity.google/docs/plugins/) | Agent Plugins | 将 ZIP 解压到用户插件目录 `~/.gemini/config/plugins/wordkeep/` |
-| [Claude Code](https://code.claude.com/docs/en/plugins/install) | Claude 插件 | 解压到独立目录，加入本地插件市场。临时试用可用 `claude --plugin-dir <解压目录>` |
+| [Claude Code](https://code.claude.com/docs/en/plugins/install) | Claude 插件 | 解压到独立目录，加入本地插件市场。临时试用可[直接加载 ZIP](https://code.claude.com/docs/en/cli-reference) `claude --plugin-dir ./wordkeep-claude-<版本>.zip` |
 | [Qoder](https://docs.qoder.com/zh/qoder/plugins) | Claude 插件 | 在「扩展 → 插件 → 添加插件 → 导入插件」中选择 ZIP |
 | [千问办公](https://help.aliyun.com/zh/qwenwork/expert-kit) | Claude 插件 | 在「专家套件 → 添加 → 上传套件」中选择 ZIP |
 | [WorkBuddy](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market) | 通用技能 | 在「添加技能 → 上传技能」中选择技能包，另行添加自定义连接器 |
@@ -24,7 +24,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 2. 插件已列出 `wordkeep` 服务时，可以直接使用。若只安装了通用技能，在 **设置 → Agent 连接** 中点 **复制 MCP 配置**，将 `wordkeep` 这一项添加到客户端。
 3. 返回工作台，告诉助手「调用拾言的 get_state，告诉我当前有多少篇原文」，核对篇数和范围。
 
-默认地址为 `http://127.0.0.1:17942/mcp`，使用 Streamable HTTP。手动添加连接时可参考以下配置。
+默认地址为 `http://127.0.0.1:17942/mcp`，使用 Streamable HTTP，本机直连无需令牌。手动添加连接时可参考以下配置。
 
 ```json
 {
@@ -40,6 +40,8 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 ## 更换端口
 
 端口被占用时，拾言照常打开，你可以继续导入和分析。点击工作台底部的 **更换端口**，或打开 **设置 → Agent 连接**，输入新端口并点 **应用端口**。如果原端口已释放，点 **重试连接** 即可。
+
+Windows 同时打开多个窗口时，每个窗口都有独立的工作区。可为新窗口选择空闲端口，助手会操作连接地址对应的窗口。下次启动默认使用最近保存的端口。
 
 拾言会记住新端口。已配置的客户端需要更新地址，可以重新复制配置、复制安装指令交给助手，或重新导出并安装插件。
 
@@ -71,6 +73,8 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 ## 工具调用约定
 
+下表列出客户端可调用的工具。年度回顾、分享卡和文字蒙版按字导出 ZIP 可在桌面窗口操作。
+
 先调用 `get_state`。表中标有「版本」的操作都要把上次结果中的 `version` 原样传给 `expected_version`。连续操作时使用每一步返回的新版本。取消任务单独使用 `task.id`。
 
 | 工具 | 校验 | 参数和结果 |
@@ -88,7 +92,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 | `read_document` | 查询 | 传 `get_state.focus` 或搜索结果中的 `document_id` 读取导入时的正文。`offset` 从 0 开始，`length` 默认 4000 个字符，范围 1–20000。 |
 | `get_word_lists` | 查询 | 用 `kind="dictionary"` 或 `"stopwords"` 分页读取一张全局词表，或传 `words` 数组查指定词的归属。导入前也可用。 |
 | `set_word_membership` | 版本 | `words` 数组和 `target` 指定归属，可选 `dictionary`、`stopwords`、`normal`。默认预查，明确同意后传 `apply=true` 保存。生效词条变化后重新分析。 |
-| `set_layout` | 版本 | 每次传一个 `key` 和 `value`。可选 `width`、`height`、`max_words`、`scale`、`font`、`colormap`。导出倍率 `scale` 为 1–4，可用小数。单独换色保留排版。蒙版决定画布尺寸。 |
+| `set_layout` | 版本 | 每次传一个 `key` 和 `value`。`width`、`height` 为 1–65535 的整数，应用蒙版时由蒙版决定。`max_words` 为 1–10000 的整数，`scale` 为 1–4，可用小数。`font`、`colormap` 使用 `get_state(options=true)` 返回的名称。单独换色保留排版。 |
 | `preview_mask` | 查询 | `kind="text"` 传 `text`，可选 `font`、`width`、`height`、`font_size`、`bold`、`italic`。省略字号自动适配。`kind="image"` 将图片的本机绝对路径传给 `path`。返回轮廓缩略图、尺寸和 `digest`。 |
 | `set_mask` | 版本 | 使用与预览相同的参数，可附 `digest` 校验轮廓。传 `kind="none"` 清除蒙版。变更后生成词云即可。 |
 | `generate_cloud` | 版本 | 根据当前词频生成或复用成图，返回尺寸和排入词数。`thumbnail=true` 附 PNG 缩略图，`force=true` 重新排版。 |
@@ -99,7 +103,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 ## 一起分析日记和文章
 
-记录文件逐行读取日期，允许省略日期字段。普通文章优先使用 Markdown 文档头的 `date`，其次取文件名开头的 `YYYY-MM-DD`。参阅[导入示例](Usage.md#1-导入内容并分析词频)。一份 JSONL 内也能同时包含有日期和无日期的原文，此时 `source="records"`，日期覆盖情况由 `dated_count` 和 `undated_count` 给出。
+记录文件按篇读取日期，允许省略日期字段。普通文章优先使用 Markdown 文档头的 `date`，其次取文件名开头的 `YYYY-MM-DD`。参阅[导入示例](Usage.md#1-导入内容并分析词频)。一份 JSONL 内也能同时包含有日期和无日期的原文，此时 `source="records"`，日期覆盖情况由 `dated_count` 和 `undated_count` 给出。
 
 1. 调用 `get_state`，用返回的版本调用 `import_files(paths=["/Users/mei/日记.jsonl", "/Users/mei/随笔.md"], expected_version=…)`。下一步使用导入结果中的 `version`。
 2. `source="mixed"` 表示同时有记录和普通文章。`total_count`、`dated_count`、`undated_count` 分别是总篇数、有日期篇数、无日期篇数。`scope_count` 是当前分析篇数。`imported_count` 是本次导入篇数，追加时 `outside_scope_count` 表示其中落在当前范围外的篇数。
@@ -116,7 +120,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 
 ## 从词频回到原文
 
-用户说「这篇」时，重新调用 `get_state`，用 `focus.document_id` 读取当前全文。用户说「选中的词」时，读取 `focus.words`。单选取当前高亮词，包括自动高亮的首词。多选按勾选顺序返回，最多 8 个。只看到 `focus.word_count` 时，请用户减少勾选或直接给出词语。每次切换文章或选词后都需要重新读取，即便 `version` 保持不变。
+用户说「这篇」时，重新调用 `get_state`，用 `focus.document_id` 读取当前全文。用户说「选中的词」时，读取 `focus.words`。单选取当前高亮词，包括自动高亮的首词。多选按勾选顺序返回。超过 8 个词或 `focus` 超过 128 字节时，`focus.word_count` 会代替词语列表，请用户减少勾选或直接给出词语。设置、弹窗、待确认清单和年度关键词阅读期间会省略 `focus`。每次切换文章或选词后都需要重新读取，即便 `version` 保持不变。
 
 导入后就可以用 `search_documents(query="书店")` 找出正文含「书店」的文档。核对词频表的覆盖篇数时，先分析，再用 `search_documents(term="书店")` 查询实际分词命中的文档。两个条件每次选一个。
 

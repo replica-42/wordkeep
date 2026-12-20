@@ -34,7 +34,7 @@ ScrollView {
         }
         Label {
             Layout.fillWidth: true
-            text: "MCP 默认随拾言启动，关闭后会记住你的选择。启用时，本机程序可直接读取原文、修改词表和设置、生成并导出词云。移除整个文件的原文需要你在窗口确认。"
+            text: "MCP 默认随窗口启动，关闭后拾言会记住你的选择。本机程序可通过 MCP 读取原文、修改词表和分析设置、生成并导出词云。助手发起的导入、替换和移除由助手确认，直接在工作区生效。磁盘上的原文件保持不变。"
             wrapMode: Text.Wrap
             color: Theme.ink
             lineHeight: 1.25
