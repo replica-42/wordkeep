@@ -11,7 +11,7 @@ PaneSplit {
     readonly property bool generating: work.job === "generate"
     readonly property bool hasWords: work.hasTerms && !work.stale
     readonly property bool narrow: width <= 620
-    readonly property string previewSource: generating ? "" : cloud.image || cloud.maskPreview || (cloud.maskPreviewPending ? "" : cloud.maskImage)
+    readonly property string previewSource: generating ? "" : cloud.image || cloud.maskPreview || cloud.maskImage
     readonly property bool blankCanvas: !previewSource && !generating && !cloud.maskPreviewPending
         && (!work.analyzed || hasWords)
     readonly property int previewWidth: cloud.image ? cloud.imageWidth : cloud.width
@@ -69,7 +69,7 @@ PaneSplit {
                     if (pane.generating)
                         return "正在生成词云";
                     if (!pane.cloud.image) {
-                        if (pane.cloud.maskPreview || pane.cloud.maskPreviewPending)
+                        if (pane.cloud.maskPreview)
                             return "配色示例 · 内置样例词";
                         if (pane.previewSource)
                             return "蒙版预览";
@@ -82,6 +82,7 @@ PaneSplit {
                 color: Theme.green
             }
             Label {
+                objectName: "cloudPreviewStatus"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 horizontalAlignment: Text.AlignRight
@@ -94,6 +95,8 @@ PaneSplit {
                         return "";
                     if (pane.work.job === "recolor")
                         return "保留布局换色中…";
+                    if (pane.cloud.maskPreviewPending)
+                        return "正在准备配色预览…";
                     if (pane.cloud.image)
                         return pane.cloud.wordCount + " 个词 · " + pane.previewWidth + " × " + pane.previewHeight + " px";
                     return "";
@@ -169,8 +172,6 @@ PaneSplit {
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: !pane.generating && text.length > 0
                     text: {
-                        if (pane.cloud.maskPreviewPending)
-                            return "正在准备配色预览…";
                         if (pane.work.stale)
                             return "等待重新分析";
                         if (!pane.work.analyzed)

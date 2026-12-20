@@ -68,7 +68,7 @@ from wordkeep.domain.sources.document import Document
 
 `Interaction` 将设置页和弹窗占用同步给工作台。分析设置与日志级别修改后，切页和退出共用保存确认。词表只在主动保存时处理移词与冲突确认。Qt 和 MCP 都通过 `set_analysis_settings` 修改最少出现次数。日期输入由 `WorkbenchAPI.edit_dates` 暂存，`Snapshot.date_draft` 只对当前来源有效。界面和命令共用 `Snapshot.unavailable` 判断操作条件。跨入口写入和导出可传 `expected=snapshot.version`，工作台在同一次调用中核对实例、内容修订及回顾选择。任务号也包含工作台实例标识，确认和取消时原样传回。
 
-`Dispatcher.post` 把后台结果投递回 Qt 所属线程。文字蒙版只在点击预览时试排，确认应用后才进入工作区。分享卡使用领域层的统计与摘句校验，由 Qt 完成字体测量和绘制。
+`Dispatcher.post` 把后台结果投递回 Qt 所属线程。文字蒙版只在点击预览时试排，确认应用后才进入工作区。文字试排和配色示例各有一条串行队列，各自只交付最新请求的结果。等待配色示例时，画布先展示已应用的蒙版。分享卡使用领域层的统计与摘句校验，由 Qt 完成字体测量和绘制。
 
 ## 依赖方向
 

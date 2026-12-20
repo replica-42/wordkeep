@@ -73,6 +73,15 @@ Python 工作台用 `api.import_files(paths, append=True)` 追加文章和记录
 
 最少出现次数与日志级别保存在 `config.json`。分词运行器负责分批，旧配置里的 `analysis.batch_size` 在下次保存分析设置时清除。个人词典和停用词分别位于 `wordlists/dict.txt` 和 `wordlists/stopwords.txt`。工作区恢复文件在 `workspace/`。
 
+### 排查蒙版预览耗时
+
+在「设置 → 应用维护」将日志级别设为「信息」并保存，复现操作后查看用户目录下的 `wordkeep.log`。默认的「警告」级别会记录耗时达到 1 秒的预览任务或阶段组。耗时单位为毫秒。
+
+- `预览任务` 分别记录排队与后台计算时间。`resources` 加载字体和配色，`text` 试排文字，`example` 生成配色示例。计算时间包含下列阶段。
+- `预览资源` 区分系统字体清单与调色盘加载。`文字蒙版` 记录字体加载、字号试排、单字蒙版和整图编码，启动时恢复文字蒙版也走这条路径。
+- `配色示例` 记录布局缓存命中情况、字体覆盖检查和排版耗时。排版耗时包含 WordCloud 内部试排时的字体操作。
+- `词云渲染` 记录蒙版示例和正式换色的字体加载、字形绘制、着色绘制与 PNG 编码耗时。字体加载只统计为已排好的词准备灰度字形时的加载。缓存命中后只需着色绘制与编码。
+
 ## 基础设施
 
 [基础设施](../src/wordkeep/infrastructure/__init__.py)按对外能力分包。调用方从子包的公开入口导入，例如 `from wordkeep.infrastructure.imports import read_image`。各包的 `__init__.py` 说明输入、输出和使用方式。

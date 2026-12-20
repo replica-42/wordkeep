@@ -1,19 +1,24 @@
-"""将窗口内可被替代的预览请求交给单独的工作线程。"""
+"""让文字试排和配色示例各自串行计算，完成后交回窗口线程。"""
 
+import logging
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from time import perf_counter
 from typing import Any
 
 from wordkeep.qt.adapters.dispatch import Dispatcher
+
+logger = logging.getLogger(__name__)
 
 
 class Previews:
     """每个预览位置只采用最后一次请求，统一在主线程提交结果。"""
 
     def __init__(self, dispatcher: Dispatcher) -> None:
-        """用单线程复用蒙版样例的排版缓存。"""
+        """文字试排独享线程，配色示例在资源载入后使用同一条队列。"""
         self._post = dispatcher.post
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="preview")
+        self._text = ThreadPoolExecutor(max_workers=1, thread_name_prefix="text-mask")
+        self._example = ThreadPoolExecutor(max_workers=1, thread_name_prefix="preview")
         self._requests: dict[str, Future[Any]] = {}
         self._closed = False
 
@@ -43,7 +48,25 @@ class Previews:
         if self._closed:
             return
         self.cancel(name)
-        future = self._pool.submit(build)
+        submitted = perf_counter()
+
+        def run() -> T:
+            """分开记录等待空闲线程和实际计算的耗时，包含已被替换的任务。"""
+            started = perf_counter()
+            try:
+                return build()
+            finally:
+                finished = perf_counter()
+                logger.log(
+                    logging.WARNING if finished - submitted >= 1 else logging.INFO,
+                    "预览任务 %s 排队=%.1fms 计算=%.1fms",
+                    name,
+                    (started - submitted) * 1000,
+                    (finished - started) * 1000,
+                )
+
+        pool = self._text if name == "text" else self._example
+        future = pool.submit(run)
         self._requests[name] = future
 
         def deliver() -> None:
@@ -64,4 +87,5 @@ class Previews:
         """释放线程前使所有排队回调失效。"""
         self._closed = True
         self._requests.clear()
-        self._pool.shutdown(cancel_futures=True)
+        self._text.shutdown(cancel_futures=True)
+        self._example.shutdown(cancel_futures=True)

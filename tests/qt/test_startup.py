@@ -4,9 +4,16 @@ import os
 import subprocess
 import sys
 
+from wordkeep.application import Preferences
+from wordkeep.application.cloud import SavedLayout, WorkspaceStore
+from wordkeep.domain.cloud import TextMaskSettings
 
-def test_root_entrypoint(tmp_path):
-    """新进程进入真实事件循环，首屏加载后退出，全部用户文件放在临时目录。"""
+
+def test_root_entrypoint(tmp_path, font_path):
+    """新进程启动时恢复文字蒙版，首屏显示前的试排也应写入用户日志。"""
+    Preferences(tmp_path).set_log_level("INFO")
+    mask = TextMaskSettings("PrivateMask", font_path, 480, 300)
+    WorkspaceStore(tmp_path).save(SavedLayout(mask=mask), "mask")
     script = """
 import runpy
 import sys
@@ -50,4 +57,6 @@ with (
         check=True,
         timeout=90,
     )
-    assert (tmp_path / "wordkeep.log").is_file()
+    log = (tmp_path / "wordkeep.log").read_text(encoding="utf-8")
+    assert "文字蒙版 画布=480x300" in log and "字号试排=" in log
+    assert mask.text not in log and str(font_path) not in log

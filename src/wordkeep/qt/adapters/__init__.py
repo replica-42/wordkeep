@@ -3,7 +3,8 @@
 窗口与预览
     InstanceLock 按配置目录识别桌面实例。Dispatcher.post 将回调交回窗口线程。
     Previews.submit(name, build, display, failed) 在后台计算，每个名称只交付
-    最后一次请求的结果或错误。Images 供 QML 按名称读取预览图。
+    最后一次请求的结果或错误。文字试排与配色示例使用独立队列。
+    Images 供 QML 按名称读取预览图。
 
 年度回顾与分享
     reading_family() 选择可用的阅读字体。calendar 和 keyword_layout 返回

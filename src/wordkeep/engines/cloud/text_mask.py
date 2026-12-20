@@ -1,8 +1,10 @@
 """根据文字的实际笔画范围生成居中的词云蒙版。"""
 
+import logging
 from dataclasses import dataclass
 from math import ceil, floor, modf
 from pathlib import Path
+from time import perf_counter
 from typing import TYPE_CHECKING
 from unicodedata import category, name
 
@@ -11,6 +13,8 @@ from wordkeep.engines.cloud.images import encode_png
 if TYPE_CHECKING:
     from PIL.Image import Image
     from PIL.ImageFont import FreeTypeFont
+
+logger = logging.getLogger(__name__)
 
 MAX_SIDE = 65_535
 MAX_PIXELS = 32 * 1024 * 1024
@@ -202,7 +206,9 @@ def generate_text_mask(
     if not font_path.is_absolute():
         raise ValueError("font_path must be absolute")
 
+    started = perf_counter()
     face = ImageFont.truetype(font_path, size=1)
+    loaded = perf_counter()
     measure = ImageDraw.Draw(Image.new("L", (1, 1)))
 
     def fitted_ink(size: int) -> _TextInk | None:
@@ -277,6 +283,7 @@ def generate_text_mask(
     if ink is None or not ink.image.width:
         raise ValueError("no visible glyphs at this font size")
 
+    fitted = perf_counter()
     mask = Image.new("1", (width, height), 1)
     offset = ((width - ink.image.width) // 2, (height - ink.image.height) // 2)
     visible, glyphs = _glyphs(
@@ -288,4 +295,18 @@ def generate_text_mask(
         offset,
     )
     mask.paste(0, offset, visible)
-    return TextMaskResult(encode_png(mask), width, height, size, maximum, glyphs)
+    drawn = perf_counter()
+    png = encode_png(mask)
+    finished = perf_counter()
+    logger.log(
+        logging.WARNING if finished - started >= 1 else logging.INFO,
+        "文字蒙版 画布=%dx%d 字体加载=%.1fms 字号试排=%.1fms "
+        "单字蒙版=%.1fms 整图PNG编码=%.1fms",
+        width,
+        height,
+        (loaded - started) * 1000,
+        (fitted - loaded) * 1000,
+        (drawn - fitted) * 1000,
+        (finished - drawn) * 1000,
+    )
+    return TextMaskResult(png, width, height, size, maximum, glyphs)

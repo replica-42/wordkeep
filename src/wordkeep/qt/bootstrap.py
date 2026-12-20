@@ -7,6 +7,25 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 
+def _configure_logging(profile: Path, level: str) -> None:
+    """在打开工作台前启用日志，覆盖启动时恢复文字蒙版的过程。"""
+    try:
+        profile.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(
+            profile / "wordkeep.log",
+            maxBytes=1_048_576,
+            backupCount=2,
+            encoding="utf-8",
+        )
+        logging.basicConfig(
+            handlers=[handler],
+            level=level,
+            format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        )
+    except (OSError, ValueError) as error:
+        logging.warning("日志初始化失败：%s", error)
+
+
 def main() -> int:
     """在主线程加载首个窗口并运行事件循环。"""
     if sys.platform == "win32":
@@ -41,6 +60,7 @@ def main() -> int:
         desktop = Desktop(app, preferences, qml)
         if desktop.macos and not desktop.claim_instance():
             return 0
+        _configure_logging(profile, level)
         if not desktop.open_window():
             return 1
     except (OSError, ValueError) as error:
@@ -53,20 +73,6 @@ def main() -> int:
         if engine.rootObjects():
             app.exec()
         return 1
-    try:
-        handler = RotatingFileHandler(
-            profile / "wordkeep.log",
-            maxBytes=1_048_576,
-            backupCount=2,
-            encoding="utf-8",
-        )
-        logging.basicConfig(
-            handlers=[handler],
-            level=level,
-            format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        )
-    except (OSError, ValueError) as error:
-        logging.warning("日志初始化失败：%s", error)
     try:
         return app.exec()
     finally:
