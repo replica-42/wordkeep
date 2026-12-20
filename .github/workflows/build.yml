@@ -37,24 +37,35 @@ jobs:
           else
             uv run --no-sync python -m tools.bundle dist
           fi
-      - name: Test installer upgrade
+      - name: Check that upgrade and silent uninstall preserve user data
         shell: pwsh
         run: |
           $installer = (Get-ChildItem dist/installer/wordkeep-qt-*-win-x64.exe).FullName
           $destination = Join-Path $env:RUNNER_TEMP 'Wordkeep install test'
-          $profile = Join-Path $env:APPDATA Wordkeep
-          $config = Join-Path $profile config.json
-          $settings = '{"analysis":{"min_occurrences":4,"batch_size":16}}'
-          $dictionary = Join-Path $profile 'wordlists/dict.txt'
+          $profileDir = Join-Path $env:APPDATA Wordkeep
+          $userFiles = @{
+            'config.json' = '{"analysis":{"min_occurrences":4,"batch_size":16}}'
+            'wordlists/dict.txt' = '拾言'
+            'wordlists/stopwords.txt' = '今天'
+            'agent.json' = '{"enabled":false,"port":17942}'
+          }
+          function Assert-WordkeepUserData([string]$step) {
+            foreach ($entry in $userFiles.GetEnumerator()) {
+              $path = Join-Path $profileDir $entry.Key
+              if ((Get-Content -LiteralPath $path -Raw -ErrorAction Stop) -cne $entry.Value) {
+                throw "User data changed after $step at $path"
+              }
+            }
+          }
           $first = Start-Process -FilePath $installer -ArgumentList "/S /D=$destination" -PassThru -Wait
           if ($first.ExitCode -or !(Test-Path "$destination/wordkeep-app.exe")) { throw 'Install failed' }
-          New-Item -ItemType Directory -Path (Split-Path $dictionary) -Force | Out-Null
-          Set-Content -LiteralPath $config -Value $settings
-          Set-Content -LiteralPath $dictionary -Value '拾言'
+          New-Item -ItemType Directory -Path "$profileDir/wordlists" -Force | Out-Null
+          foreach ($entry in $userFiles.GetEnumerator()) {
+            Set-Content -LiteralPath (Join-Path $profileDir $entry.Key) -Value $entry.Value -NoNewline
+          }
           $second = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru -Wait
           if ($second.ExitCode -or !(Test-Path "$destination/wordkeep-app.exe")) { throw 'Upgrade failed' }
-          if ((Get-Content -LiteralPath $config) -ne $settings) { throw 'Settings changed on upgrade' }
-          if ((Get-Content -LiteralPath $dictionary) -ne '拾言') { throw 'Dictionary changed on upgrade' }
+          Assert-WordkeepUserData 'upgrade'
           foreach ($file in @('_internal/resources/hanlp/executorch/encode.pte',
                               '_internal/wordkeep/qt/qml/Main.qml',
                               '_internal/wordkeep/agent/plugins/skills/wordkeep/SKILL.md',
@@ -67,7 +78,8 @@ jobs:
           }
           $uninstaller = (Get-ChildItem -LiteralPath $destination -Filter 'Uninstall *.exe').FullName
           $removed = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait
-          if ($removed.ExitCode -or (Test-Path $profile) -or (Test-Path "$destination/wordkeep-app.exe")) { throw 'Uninstall failed' }
+          if ($removed.ExitCode -or (Test-Path "$destination/wordkeep-app.exe")) { throw 'Uninstall failed' }
+          Assert-WordkeepUserData 'silent uninstall'
       - uses: actions/upload-artifact@v7
         with:
           name: wordkeep-qt-win

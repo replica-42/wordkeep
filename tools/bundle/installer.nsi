@@ -5,12 +5,13 @@ ShowInstDetails show
 ShowUninstDetails show
 
 !include "MUI2.nsh"
-!include "FileFunc.nsh"
+!include "nsDialogs.nsh"
 !include "x64.nsh"
 
 !define PRODUCT "拾言 Wordkeep"
 !define EXE "wordkeep-app.exe"
 !define UNINSTALLER "Uninstall wordkeep-app.exe"
+!define PROFILE_DIR "$APPDATA\Wordkeep"
 ; 升级沿用已有的安装目录和卸载记录。
 !define GUID "aee74126-52a2-56ce-8eb6-37b93746cd5b"
 !define INSTALL_KEY "Software\${GUID}"
@@ -28,7 +29,7 @@ InstallDirRegKey HKCU "${INSTALL_KEY}" "InstallLocation"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
-!insertmacro MUI_UNPAGE_CONFIRM
+UninstPage custom un.Confirm un.ReadChoice
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
@@ -41,6 +42,18 @@ LangString ExitApp ${LANG_SIMPCHINESE} "请先退出拾言，再重试。"
 LangString ExitApp ${LANG_ENGLISH} "Close Wordkeep and try again."
 LangString UpgradeFailed ${LANG_SIMPCHINESE} "旧版本卸载失败，请退出拾言后重试。"
 LangString UpgradeFailed ${LANG_ENGLISH} "Could not remove the previous version. Close Wordkeep and try again."
+LangString UninstallTitle ${LANG_SIMPCHINESE} "卸载 ${PRODUCT}"
+LangString UninstallTitle ${LANG_ENGLISH} "Uninstall ${PRODUCT}"
+LangString KeepData ${LANG_SIMPCHINESE} "默认保留个人数据，重新安装后可继续使用原有词表和设置。"
+LangString KeepData ${LANG_ENGLISH} "Your word lists and settings are kept by default for future installations."
+LangString InstallFolder ${LANG_SIMPCHINESE} "将从以下位置卸载拾言"
+LangString InstallFolder ${LANG_ENGLISH} "Wordkeep will be uninstalled from this folder"
+LangString DeleteData ${LANG_SIMPCHINESE} "同时删除个人数据"
+LangString DeleteData ${LANG_ENGLISH} "Also delete my personal data"
+LangString DeleteDetails ${LANG_SIMPCHINESE} "勾选后将永久删除以下文件夹中的所有内容，包括个人词典、停用词、应用设置、缓存和日志。"
+LangString DeleteDetails ${LANG_ENGLISH} "This permanently deletes everything in the folder below, including your personal dictionary, stopwords, settings, cache and logs."
+LangString DeleteFailed ${LANG_SIMPCHINESE} "拾言已卸载，部分个人数据仍保留在 ${PROFILE_DIR}。"
+LangString DeleteFailed ${LANG_ENGLISH} "Wordkeep was uninstalled. Some personal data remains in ${PROFILE_DIR}."
 
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -90,8 +103,41 @@ Section "Wordkeep"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
 SectionEnd
 
+Var DeleteCheckbox
+Var DeleteProfile
+
 Function un.onInit
   SetRegView 64
+  ; 升级和静默卸载跳过确认页，只有用户主动勾选才清理个人数据。
+  StrCpy $DeleteProfile ${BST_UNCHECKED}
+FunctionEnd
+
+Function un.Confirm
+  !insertmacro MUI_HEADER_TEXT "$(UninstallTitle)" "$(KeepData)"
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 12u "$(InstallFolder)"
+  Pop $0
+  ${NSD_CreateText} 0 14u 100% 14u "$INSTDIR"
+  Pop $0
+  ${NSD_Edit_SetReadOnly} $0 1
+  ${NSD_CreateCheckbox} 0 48u 100% 14u "$(DeleteData)"
+  Pop $DeleteCheckbox
+  ${NSD_SetState} $DeleteCheckbox $DeleteProfile
+  ${NSD_CreateLabel} 12u 66u 94% 32u "$(DeleteDetails)"
+  Pop $0
+  ${NSD_CreateText} 12u 100u 94% 14u "${PROFILE_DIR}"
+  Pop $0
+  ${NSD_Edit_SetReadOnly} $0 1
+  nsDialogs::Show
+FunctionEnd
+
+Function un.ReadChoice
+  ${NSD_GetState} $DeleteCheckbox $DeleteProfile
 FunctionEnd
 
 Section "Uninstall"
@@ -112,10 +158,11 @@ Section "Uninstall"
   Delete "$DESKTOP\${PRODUCT}.lnk"
   DeleteRegKey HKCU "${INSTALL_KEY}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
-  ${GetParameters} $0
-  ClearErrors
-  ${GetOptions} $0 "--updated" $1
-  ${If} ${Errors}
-    RMDir /r "$APPDATA\Wordkeep"
+  ${If} $DeleteProfile == ${BST_CHECKED}
+    RMDir /r "${PROFILE_DIR}"
+    ${If} ${FileExists} "${PROFILE_DIR}\."
+      MessageBox MB_ICONEXCLAMATION "$(DeleteFailed)"
+      SetErrorLevel 3
+    ${EndIf}
   ${EndIf}
 SectionEnd
