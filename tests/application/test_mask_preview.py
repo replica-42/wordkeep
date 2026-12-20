@@ -2,7 +2,7 @@
 
 import logging
 from io import BytesIO
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PIL import Image
@@ -33,9 +33,14 @@ def test_mask_sample_recolors_one_bounded_layout(font_path, monkeypatch, caplog)
     def preview(palette, mask=data):
         return mask_preview.preview_mask(mask, font_path, (), palette, cache=cache)
 
-    first = preview("ocean")
+    with (
+        patch.object(mask_preview, "process_time", side_effect=[2.0, 2.75]),
+        patch.object(mask_preview, "thread_time", side_effect=[1.0, 1.5]),
+    ):
+        first = preview("ocean")
     assert "缓存未命中" in caplog.text
     assert "字体检查=" in caplog.text and "排版=" in caplog.text
+    assert "进程CPU=750.0ms 线程CPU=500.0ms" in caplog.text
     assert "字体加载=" in caplog.text and "字形绘制=" in caplog.text
     assert str(font_path) not in caplog.text
     caplog.clear()
@@ -43,6 +48,7 @@ def test_mask_sample_recolors_one_bounded_layout(font_path, monkeypatch, caplog)
     assert "缓存命中" in caplog.text
     assert "着色绘制=" in caplog.text and "PNG编码=" in caplog.text
     assert "排版=" not in caplog.text and "字体加载=" not in caplog.text
+    assert "线程CPU=" not in caplog.text
     assert first and changed and first != changed
     assert preview("ocean") == first
     layout.assert_called_once()

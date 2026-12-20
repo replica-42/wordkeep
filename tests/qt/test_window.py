@@ -1,5 +1,6 @@
 """验证工作台与 Qt 的通知、用户确认和窗口生命周期。"""
 
+import logging
 from pathlib import Path
 from threading import Event, get_ident
 from unittest.mock import patch
@@ -279,7 +280,7 @@ def test_close_during_job(ui):
         assert job.status == Status.CANCELLED
 
 
-def test_only_applied_mask_restored(ui):
+def test_only_applied_mask_restored(ui, caplog):
     """文字试排只保留在弹窗内，重开后恢复上次应用的配方。"""
     api = ui.work.api
     studio = ui.work.studio
@@ -287,8 +288,16 @@ def test_only_applied_mask_restored(ui):
     assert font
     studio.previewTextMask("拾言", font, 600, 400, 0, True, True)
     ui.ready()
-    assert studio.applyTextMask()
-    ui.ready()
+    with caplog.at_level(logging.INFO, logger="wordkeep.qt.adapters.background"):
+        assert studio.applyTextMask()
+        ui.ready()
+    assert any(
+        message.startswith("预览任务 example 排队=")
+        and "计算=" in message
+        and "进程CPU=" in message
+        and "线程CPU=" in message
+        for message in caplog.messages
+    )
     assert api.workspace.layout.mask.recipe.text == "拾言"
     studio.previewTextMask("草稿", font, 600, 400, 0, False, False)
     ui.ready()

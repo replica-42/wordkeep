@@ -5,7 +5,7 @@ from collections.abc import Callable
 from itertools import chain
 from pathlib import Path
 from threading import Lock
-from time import perf_counter
+from time import perf_counter, process_time, thread_time
 from types import MappingProxyType
 
 from wordkeep.engines.cloud import GlyphRenderer, layout_mask
@@ -129,6 +129,8 @@ def _sample_preview(
         logger.info("配色示例 无可用字体 字体检查=%.1fms", (selected - started) * 1000)
         return None
     try:
+        # CPU 时间与排版耗时取同一区间，排除字体筛选和后续字形绘制。
+        process_start, thread_start = process_time(), thread_time()
         # 仅预览时重复样例词以填充细窄笔画，正式成图使用原文词频。
         layout = layout_mask(
             SAMPLE_COUNTS,
@@ -145,12 +147,15 @@ def _sample_preview(
         placed = perf_counter()
         logger.log(
             logging.WARNING if placed - started >= 1 else logging.INFO,
-            "配色示例 缓存未命中 画布=%dx%d 词数=%d 字体检查=%.1fms 排版=%.1fms",
+            "配色示例 缓存未命中 画布=%dx%d 词数=%d 字体检查=%.1fms 排版=%.1fms "
+            "进程CPU=%.1fms 线程CPU=%.1fms",
             layout.width,
             layout.height,
             len(layout.placements),
             (selected - started) * 1000,
             (placed - selected) * 1000,
+            (process_time() - process_start) * 1000,
+            (thread_time() - thread_start) * 1000,
         )
         return GlyphRenderer(layout)
     except (OSError, Image.DecompressionBombError, ValueError) as exc:

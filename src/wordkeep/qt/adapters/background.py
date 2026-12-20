@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from time import perf_counter
+from time import perf_counter, process_time, thread_time
 from typing import Any
 
 from wordkeep.qt.adapters.dispatch import Dispatcher
@@ -51,18 +51,21 @@ class Previews:
         submitted = perf_counter()
 
         def run() -> T:
-            """分开记录等待空闲线程和实际计算的耗时，包含已被替换的任务。"""
+            """在工作线程内测量计算阶段的实际耗时和 CPU 时间，排队单独计时。"""
             started = perf_counter()
+            process_start, thread_start = process_time(), thread_time()
             try:
                 return build()
             finally:
                 finished = perf_counter()
                 logger.log(
                     logging.WARNING if finished - submitted >= 1 else logging.INFO,
-                    "预览任务 %s 排队=%.1fms 计算=%.1fms",
+                    "预览任务 %s 排队=%.1fms 计算=%.1fms 进程CPU=%.1fms 线程CPU=%.1fms",
                     name,
                     (started - submitted) * 1000,
                     (finished - started) * 1000,
+                    (process_time() - process_start) * 1000,
+                    (thread_time() - thread_start) * 1000,
                 )
 
         pool = self._text if name == "text" else self._example
