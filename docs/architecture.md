@@ -68,7 +68,7 @@ from wordkeep.domain.sources.document import Document
 
 `Interaction` 将设置页和弹窗占用同步给工作台。分析设置与日志级别修改后，切页和退出共用保存确认。词表只在主动保存时处理移词与冲突确认。Qt 和 MCP 都通过 `set_analysis_settings` 修改最少出现次数。日期输入由 `WorkbenchAPI.edit_dates` 暂存，`Snapshot.date_draft` 只对当前来源有效。界面和命令共用 `Snapshot.unavailable` 判断操作条件。跨入口写入和导出可传 `expected=snapshot.version`，工作台在同一次调用中核对实例、内容修订及回顾选择。任务号也包含工作台实例标识，确认和取消时原样传回。
 
-`Dispatcher.post` 把后台结果投递回 Qt 所属线程。文字蒙版只在点击预览时试排，确认应用后才进入工作区。文字试排和配色示例各有一条串行队列，各自只交付最新请求的结果。等待配色示例时，画布先展示已应用的蒙版。分享卡使用领域层的统计与摘句校验，由 Qt 完成字体测量和绘制。
+`Dispatcher.post` 把后台结果投递回 Qt 所属线程。文字蒙版只在点击预览时试排，确认应用后才进入工作区。[预览调度器](../src/wordkeep/qt/adapters/background.py)用一条队列处理文字试排，另一条队列先加载排版资源，再生成配色示例。每个预览位置只接收最新请求的结果或错误。已开始的计算会继续运行，关闭窗口时等待队列退出。等待配色示例时，画布先展示已应用的蒙版。分享卡使用领域层的统计与摘句校验，由 Qt 完成字体测量和绘制。
 
 ## 依赖方向
 
@@ -95,7 +95,7 @@ from wordkeep.domain.sources.document import Document
 
 ## 变更验证
 
-修改依赖边界时同步更新上表与[架构测试](../tests/architecture/test_dependencies.py)。Ruff 的 `TID252` 规则要求使用绝对导入。架构测试检查导入路径、目录、公开名称、依赖方向与包间循环。PySide6 与 shiboken6 的运行时导入集中在 `qt` 层。两个引擎各自独立。桌面入口只调用 `qt.bootstrap.main`。
+修改依赖边界时同步更新上表与[架构测试](../tests/architecture/test_dependencies.py)。Ruff 的 `TID252` 规则要求使用绝对导入。架构测试检查导入路径、目录、公开名称、依赖方向与包间循环。PySide6 与 shiboken6 的运行时导入集中在 `qt` 层。两个引擎各自独立。[桌面入口](../src/wordkeep/__main__.py)先调用 `multiprocessing.freeze_support()` 分流打包后的子进程，再调用 `qt.bootstrap.main`。
 
 [模型工具](../tools/models/)和[桌面打包工具](../tools/bundle/)通过 `wordkeep.infrastructure.models` 公开接口读取推理规格和文件清单。应用运行时独立于 `tools/`。构建工具共用的路径和摘要函数由 [tools](../tools/__init__.py) 导出。
 

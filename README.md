@@ -1,17 +1,33 @@
 # 拾言 · Wordkeep
 
-从聊天记录、日记或文章中提取词语，阅读原文，生成词云。
+拾言是一款在本机分析中文文本的桌面应用。把日记、聊天记录或文章拖进窗口，就能看哪些词出现得最多，回到原文读上下文，再生成词云。
 
-[阅读使用指南](docs/usage/Usage.md)，了解如何混合导入文章和记录、按日期筛选原文、生成和导出词云，以及查看年度回顾。
+**[下载安装包](https://github.com/replica-42/wordkeep/releases)** · [使用指南](docs/usage/Usage.md) · [连接本机 Agent](docs/usage/MCP.md) · [问题反馈](https://github.com/replica-42/wordkeep/issues)
 
-[连接本机 Agent](docs/usage/MCP.md)，让支持 MCP 的客户端在当前窗口检索和阅读原文、追加内容、查看来源文件、按篇或按文件移除原文、调整最少出现次数、分析文本、编辑词表和应用蒙版、生成并导出词云。
+| 系统 | 下载与安装 |
+| --- | --- |
+| Windows x64 | 下载 `win-x64.exe` 结尾的安装包并运行 |
+| macOS 26 及以上，Apple Silicon | 打开 `mac-arm64.dmg`，将拾言拖入「应用程序」 |
 
-首页可 **导出安装包**，也可 **复制安装指令** 发给本机助手。MCP 默认随拾言窗口启动，本机客户端可直接连接 `http://127.0.0.1:17942/mcp`。在 **设置 → Agent 连接** 中可更换端口或关闭服务。仓库中的 [SKILL.md](src/wordkeep/agent/plugins/skills/wordkeep/SKILL.md) 和[插件模板](src/wordkeep/agent/plugins/templates/)随应用分发。
+本文介绍 1.0 系列当前开发版本。发布页中标有 **Pre-release** 的版本供试用，已发布功能以对应版本的更新说明为准。
 
-[用 AI 整理词云素材](docs/usage/LLM_USAGE.md)。复制指令给 AI 助手，它会根据原文是否带日期，选择 JSONL 或普通文章格式。
+![拾言工作台左侧显示词频和原文片段，右侧展示生成的词云及排版设置](docs/usage/images/02-word-cloud.png)
 
-- [桌面界面](src/wordkeep/qt/) 使用 PySide6 和 Qt Quick，通过[工作台](src/wordkeep/application/)完成导入、分析和导出。
-- [计算引擎](src/wordkeep/engines/) 提供分词、词频统计和词云生成的 Python API。
+## 第一次使用
+
+1. **打开文件**。可混选 TXT、Markdown、Word（DOC、DOCX）和 JSONL、NDJSON 记录。文件夹和 ZIP 会递归读取普通文章。聊天记录需要整理时，可把[素材整理指令](docs/usage/LLM_USAGE.md)交给 AI 助手。
+2. **分析词频**。选择全部内容、指定日期范围或无日期原文。点「原文数」查看包含这个词的文章。将专名加入个人词典，将想忽略的词加入停用词，再次分析即可看到变化。
+3. **生成词云**。选择字体和配色，也可用文字或图片限定形状。单独换色会保留排版，满意后导出 PNG。
+
+有日期的原文还可以生成[年度回顾和分享卡](docs/usage/Usage.md#4-查看年度回顾)。点击月份、日期或时段，能直接查看并分析这段时间的原文。
+
+## 本地数据与助手
+
+分词模型随桌面应用安装，词频分析和词云生成都在本机完成。关闭工作台后，拾言保留词表、设置、排版和已应用的文字蒙版。下次使用时重新导入原文，需要留存的图片请在关闭前导出。
+
+MCP 默认随窗口启动，监听 `http://127.0.0.1:17942/mcp`。本机程序可直接读取工作区原文、修改词表和设置、生成并导出词云。助手发起的导入、替换和移除由助手确认，直接生效。在 **设置 → Agent 连接** 可更换端口或关闭服务。
+
+想让助手接着操作当前窗口，可以在首页点 **导出安装包** 或 **复制安装指令**。[连接指南](docs/usage/MCP.md)介绍客户端安装方法，[江边手记](agent-eval/README.md)提供试用素材和示例问题。
 
 ## 从源码运行
 
@@ -29,7 +45,8 @@ uv run --no-sync python -m wordkeep
 ## 开发与验证
 
 - [开发指南](docs/development.md)介绍工作台命令、用户目录、模型准备和两端打包。
-- [分层与分包规范](docs/architecture.md)说明各层职责和公开入口。[视觉语言规约](docs/visual-language.md)定义字体、配色、布局和状态反馈。
+- [分层与分包规范](docs/architecture.md)说明各层职责和公开入口。[Agent 接入](docs/agent-integration.md)说明窗口与 MCP 如何共用工作台。
+- [视觉语言规约](docs/visual-language.md)定义字体、配色、布局和状态反馈。
 - [测试指南](docs/testing.md)列出检查命令、窗口流程和失败截图位置。
 
 ```sh
@@ -38,7 +55,7 @@ uv sync --locked --inexact --group packaging
 uv run --no-sync python -m tools.bundle dist
 ```
 
-安装包输出到 `dist/installer/`。macOS 使用 Apple Silicon，Windows x64 需要安装 NSIS 并将 `makensis.exe` 加入 `PATH`。
+安装包输出到 `dist/installer/`。Windows 构建需要安装 NSIS 并将 `makensis.exe` 加入 `PATH`。
 
 ## 许可
 

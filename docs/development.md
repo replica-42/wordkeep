@@ -50,28 +50,30 @@ with TemporaryDirectory() as directory:
 
 `api.terms()` 默认按出现次数降序返回词频，次数相同的词按词语升序排列。传入 `sort_by="document_count"` 可按篇数降序查询，传入 `ascending=True` 可改为升序。每次查询先筛选、再排序、最后分页，工作台只读取本次传入的排序参数。工作台通过命中标识回查原文，跳过例句采集。
 
-从 `wordkeep.domain.wordlists` 导入 `Membership` 后，调用 `api.set_word_membership(["今天", "昨天"], Membership.STOPWORDS)` 可一次保存一批停用词。单个词可直接传字符串。目标也可以是个人词典（`DICTIONARY`）或普通词（`NORMAL`）。生效词条改变后，工作台清空词频、年度关键词和成图。调用 `api.analyze()` 按新词表分析当前范围。
+从 `wordkeep.domain.wordlists` 导入 `Membership` 后，用 `api.update_word_list(["今天", "昨天"], Membership.STOPWORDS)` 批量保存停用词，导入前也可调用。词频表行内操作使用 `api.set_word_membership(words, target)`，要求当前分析有效。单个词可直接传字符串。目标也可以是个人词典（`DICTIONARY`）或普通词（`NORMAL`）。生效词条改变后，工作台清空词频、年度关键词和成图。调用 `api.analyze()` 按新词表分析当前范围。
 
-`api.analyze()` 和 `api.analyze_year()` 优先复用有效结果。重复请求当前词频会保留已有成图。调用 `api.generate_cloud(force=True)` 可用当前词频更换布局。预览时记录 `version = api.revision`，导出时调用 `api.export_png(path, expected=version)`。版本变化时返回 `REVISION_CHANGED` 并保留原文件。完整用例见[真实模型工作台测试](../tests/application/test_analysis_flow.py)和[任务与确认测试](../tests/application/workbench/)。
+`api.analyze()` 和 `api.analyze_year()` 优先复用有效结果。重复请求当前词频会保留已有成图。调用 `api.generate_cloud(force=True)` 可用当前词频更换布局。跨入口操作时记录 `version = api.snapshot().version`，它包含工作台修订号、回顾年份和图表选择。导出时调用 `api.export_png(path, expected=version)`。版本变化时返回 `REVISION_CHANGED` 并保留原文件。完整用例见[真实模型工作台测试](../tests/application/test_analysis_flow.py)和[任务与确认测试](../tests/application/workbench/)。
 
 ## 工作区与用户数据
 
-[工作区](../src/wordkeep/domain/workspace/__init__.py)统一维护原文、分析时段、回顾年份、词表快照、分析结果和成图。[导入模块](../src/wordkeep/application/sources/__init__.py)将[本地文件](../src/wordkeep/infrastructure/imports/)解析得到的字段组装成按文件分组的导入清单，确认后再替换或追加。MCP 为本次 `import_files`、`remove_file` 或 `remove_document` 传 `confirmed=True`，导入时用 `on_batch` 收集本批跳过和失败的文件。传给分词引擎的每篇原文只包含标识和正文。
+[工作区](../src/wordkeep/domain/workspace/__init__.py)统一维护原文、分析时段、回顾年份、词表快照、分析结果和成图。[导入模块](../src/wordkeep/application/sources/__init__.py)将[本地文件](../src/wordkeep/infrastructure/imports/)解析得到的字段组装成按文件分组的导入清单，确认后再替换或追加。MCP 的 `import_files`、`remove_file` 和 `remove_article` 分别调用工作台的 `import_files`、`remove_file` 和 `remove_document`，只为本次调用传 `confirmed=True`。导入时通过 `on_batch` 收集本批跳过和失败的文件。传给分词引擎的每篇原文只包含标识和正文。
 
-工作台通过 [`open_workspace(preferences)`](../src/wordkeep/application/workbench/__init__.py) 恢复排版和分析设置。[Preferences](../src/wordkeep/application/settings/__init__.py) 默认使用桌面版用户目录。开发和测试时可传入临时目录，隔离 `config.json`、`wordlists/` 和 `workspace/`。
+工作台通过 [`open_workspace(preferences)`](../src/wordkeep/application/workbench/__init__.py) 恢复排版和分析设置。[Preferences](../src/wordkeep/application/settings/__init__.py) 使用[系统用户目录](../src/wordkeep/infrastructure/system/paths.py)，Windows 为 `%APPDATA%\Wordkeep`，macOS 为 `~/Library/Application Support/Wordkeep`。开发和测试可传入临时目录隔离配置。分词运行器自行管理批次大小，旧版配置中的 `analysis.batch_size` 在下次保存分析设置时清除。
 
-Python 工作台用 `api.import_files(paths, append=True)` 追加文章和记录。MCP 的 `import_files` 默认追加，只有显式传入 `mode="replace"` 时替换全部。普通文章按来源与正文去重。记录文件按路径和行号跳过已在工作区的记录。用 `api.remove_document(key)` 按内部标识移除当前范围的原文，原文件保持不变。
+| 位置 | 重新启动后保留的内容 |
+| --- | --- |
+| `config.json` | 分析设置和日志级别 |
+| `wordlists/` | 个人词典 `dict.txt` 和停用词 `stopwords.txt` |
+| `workspace/` | 词云排版 `cloud.json` 和已应用的文字蒙版配方 `mask.json` |
+| `agent.json` | 本机 MCP 服务开关和端口 |
+
+Python 工作台的 `api.import_files(paths)` 默认走替换流程，传 `append=True` 追加文章和记录。MCP 的 `import_files` 默认追加，只有显式传入 `mode="replace"` 时替换全部。普通文章按来源与正文去重。记录文件按路径和行号跳过已在工作区的记录。用 `api.remove_document(key)` 按内部标识移除当前范围的原文，原文件保持不变。
 
 文章和记录的日期均可选。Markdown 顶层 `date` 优先于文件名日期，JSONL 逐行提供日期。通过 `api.snapshot()` 读取 `dated_count` 和 `undated_count`。从 `wordkeep.domain.sources` 导入 `Scope` 后，可用 `api.set_scope(Scope.UNDATED)` 只选无日期原文，用 `api.set_scope(Scope.ALL)` 恢复全部。
 
-工作区独享最近八组分析结果。应用层为每个工作台缓存一份蒙版示例的布局和灰度字形，换色时直接复用，蒙版或字体改变时重新生成。跨会话恢复普通排版和已应用的文字蒙版。预览比例、分栏比例、表头排序与未应用的蒙版文字由界面临时维护。
+每个工作区在内存中保留最近八组分析结果。重开窗口后重新导入原文。图片蒙版、预览比例、分栏比例、表头排序与未应用的蒙版文字只在当前窗口生效。
 
-| 系统 | 用户目录 | 应用标识 |
-| --- | --- | --- |
-| macOS | `~/Library/Application Support/Wordkeep` | `com.replica42.wordkeep` |
-| Windows | `%APPDATA%\Wordkeep` | `wordkeep-app.exe` |
-
-最少出现次数与日志级别保存在 `config.json`。分词运行器负责分批，旧配置里的 `analysis.batch_size` 在下次保存分析设置时清除。个人词典和停用词分别位于 `wordlists/dict.txt` 和 `wordlists/stopwords.txt`。工作区恢复文件在 `workspace/`。
+[CloudStudio](../src/wordkeep/qt/viewmodels/studio.py) 为当前窗口持有一份 [MaskLayoutCache](../src/wordkeep/application/cloud/preview.py)。蒙版内容、首选字体和候选字体共同决定能否复用布局与灰度字形。单独换色只重新绘制。
 
 ### 排查蒙版预览耗时
 
@@ -123,7 +125,7 @@ PY
 
 ## 代码说明与测试
 
-[Python 分层与分包规范](architecture.md)说明桌面端和四个核心层的职责、子包划分和公开入口。[架构测试](../tests/architecture/test_dependencies.py)检查目录结构、公开名称、依赖方向和包间循环。
+[Python 分层与分包规范](architecture.md)说明桌面端、Agent 接入层和四个核心层的职责、子包划分和公开入口。[架构测试](../tests/architecture/test_dependencies.py)检查目录结构、公开名称、依赖方向和包间循环。
 
 使用中文编写文档字符串和注释。文档字符串遵循 PEP 257，首句概括用途，按需补充参数约束、返回值、异常及调用示例。注释重点解释实现原因，例如区间的计量单位、重试时如何保留已完成的批次。Ruff 按 Google 风格检查文档字符串，保留中文句末标点。
 
@@ -147,4 +149,10 @@ uv run --no-sync python -m tools.bundle dist
 
 [构建脚本](../tools/bundle/)调用 [PyInstaller 配置](../tools/bundle/wordkeep.spec)，从与开发环境相同的入口收集运行库、QML、图标、技能、插件模板和版本文件。推理图、分词器、字符映射和标签按[模型清单接口](../src/wordkeep/infrastructure/models/__init__.py)打包。许可目录里的 `packages.json` 列出实际随包依赖及对应的许可文本。
 
-[构建工作流](../.github/workflows/build.yml)在 Windows 上调用 [NSIS](../tools/bundle/installer.nsi)，沿用原安装目录、注册表标识和卸载入口。在 macOS 上，未指定证书时使用本地临时签名。发行环境使用 Developer ID 签名并在公证通过后装订票据。手动补发已有版本的 DMG 前，工作流会对照标签检查源码、资源、打包脚本、锁文件和项目许可。
+Windows 使用 [NSIS](../tools/bundle/installer.nsi)，沿用原安装目录、注册表标识和卸载入口。配置 `WIN_CSC_LINK` 后，构建脚本会签名应用、卸载程序和安装包。macOS 默认使用临时签名。配置 Developer ID 后对应用和 DMG 签名，公证凭据齐全时再提交公证并装订票据。
+
+## 发布版本
+
+1. 在 `pyproject.toml` 更新项目版本，运行 `uv lock` 并核对 `uv.lock`。在 [release-notes](../release-notes/) 中添加与标签同名的 Markdown 文件，可参考 [Alpha 3 更新说明](../release-notes/v1.0.0-alpha.3.md)。
+2. 提交版本变更，给发布提交打上 `v<版本>` 标签。推送标签会触发[构建工作流](../.github/workflows/build.yml)。Windows 和 macOS 构建均成功后，工作流读取对应的更新说明并把 EXE 和 DMG 上传至 GitHub Releases。标签中含 `-` 时标为预发布版。
+3. 手动运行工作流可单独验证构建。为已有版本补发 DMG 时填写 `macos_qt_release_tag`，工作流会先对照标签检查源码、资源、打包脚本、锁文件和项目许可。
