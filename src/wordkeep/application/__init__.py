@@ -58,7 +58,7 @@
     按目标归属批量提交。target 为 Membership.DICTIONARY、STOPWORDS 或 NORMAL。
     set_word_membership 供有效词频表的行操作使用。两种入口共用双表保存逻辑，
     词条变化后由调用方另行发起分析。
-    initialize_layout 接收可用的字体和配色，clear_cache 释放分析缓存和标注器。
+    initialize_layout 接收可用的字体和配色，clear_cache 释放分析缓存、换色字形和标注器。
     set_layout 设置画布、字体、最多词数（max_words）、倍率及配色，
     generate_cloud() 生成词云，传入 force=True 可重新排版。
     preview_mask 接受 TextMaskSettings 或图片路径，返回带轮廓数据的 Mask。

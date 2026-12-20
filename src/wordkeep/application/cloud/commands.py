@@ -10,6 +10,7 @@ from wordkeep.application.tasks import Operation, Reason, TaskRunner
 from wordkeep.domain.cloud import CloudSettings, Layout, Mask, TextMaskSettings
 from wordkeep.domain.workspace import Workspace
 from wordkeep.engines.cloud import (
+    GlyphRenderer,
     WordCloudLayout,
     WordCloudResult,
     export_glyph_zip,
@@ -68,11 +69,13 @@ class CloudCommands:
             self._store.save(SavedLayout(cloud=settings), "cloud")
         except OSError as exc:
             return self._jobs.fail(exc)
-        # 只把换色需要的位置传给本次任务，排版生效后旧图片立即失效。
-        layout = w.output.layout if key == "colormap" and w.output else None
+        # 排版设置生效时旧图失效。提前取出本次换色需要的字形或布局。
+        recolor = None
+        if key == "colormap" and w.output is not None:
+            recolor = w.output.renderer or w.output.layout
         w.set_layout(replace(w.layout, settings=settings))
-        if layout is not None:
-            return self.render(recolor=layout)
+        if recolor is not None:
+            return self.render(recolor=recolor)
         self._jobs.changed.emit()
         return Operation()
 
@@ -95,7 +98,9 @@ class CloudCommands:
         self._jobs.changed.emit()
         return Operation()
 
-    def render(self, *, recolor: WordCloudLayout | None = None) -> Operation:
+    def render(
+        self, *, recolor: WordCloudLayout | GlyphRenderer | None = None
+    ) -> Operation:
         """按当前频次重新排版或仅更换颜色，拒绝覆盖后续修订。"""
         w = self._work
         analysis = w.current_analysis

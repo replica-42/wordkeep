@@ -64,7 +64,7 @@ Python 工作台用 `api.import_files(paths, append=True)` 追加文章和记录
 
 文章和记录的日期均可选。Markdown 顶层 `date` 优先于文件名日期，JSONL 逐行提供日期。通过 `api.snapshot()` 读取 `dated_count` 和 `undated_count`。从 `wordkeep.domain.sources` 导入 `Scope` 后，可用 `api.set_scope(Scope.UNDATED)` 只选无日期原文，用 `api.set_scope(Scope.ALL)` 恢复全部。
 
-工作区独享最近八组分析结果，蒙版预览的布局缓存由应用层单独管理。跨会话恢复普通排版和已应用的文字蒙版。预览比例、分栏比例、表头排序与未应用的蒙版文字由界面临时维护。
+工作区独享最近八组分析结果。应用层为每个工作台缓存一份蒙版示例的布局和灰度字形，换色时直接复用，蒙版或字体改变时重新生成。跨会话恢复普通排版和已应用的文字蒙版。预览比例、分栏比例、表头排序与未应用的蒙版文字由界面临时维护。
 
 | 系统 | 用户目录 | 应用标识 |
 | --- | --- | --- |

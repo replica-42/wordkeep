@@ -1,46 +1,52 @@
 """在用户请求预览时，用内置样例词展示蒙版和配色效果。"""
 
+import logging
 from collections.abc import Callable
 from itertools import chain
 from pathlib import Path
 from threading import Lock
+from time import perf_counter
 from types import MappingProxyType
 
-from wordkeep.engines.cloud import WordCloudLayout, layout_mask, recolor_wordcloud
+from wordkeep.engines.cloud import GlyphRenderer, layout_mask
 from wordkeep.infrastructure.system import SystemFont, covering_font
+
+logger = logging.getLogger(__name__)
 
 
 class MaskLayoutCache:
-    """复用单个工作台的预览布局，蒙版或字体变化时重新排版。"""
+    """复用单个工作台最近一次的预览布局和字形，蒙版或字体变化时一起替换。"""
 
     def __init__(self) -> None:
         """为本工作台建立独立的锁和单项缓存。"""
         self._lock = Lock()
         self._key: tuple[bytes, Path | None, tuple[SystemFont, ...]] | None = None
-        self._layout: WordCloudLayout | None = None
+        self._preview: GlyphRenderer | None = None
 
     def get_or_create(
         self,
         mask: bytes,
         preferred: Path | None,
         fonts: tuple[SystemFont, ...],
-        create: Callable[[], WordCloudLayout | None],
-    ) -> WordCloudLayout | None:
+        create: Callable[[], GlyphRenderer | None],
+    ) -> GlyphRenderer | None:
         """按蒙版、首选字体和候选字体查找布局，未命中时在锁内执行 create。
 
         调色盘只影响绘制。排版返回的 None 也会缓存，避免换色时反复尝试。
         """
         key = (mask, preferred, fonts)
         with self._lock:
-            if self._key != key:
-                self._layout = create()
+            if self._key == key:
+                logger.info("配色示例 缓存命中 有效布局=%s", self._preview is not None)
+            else:
+                self._preview = create()
                 self._key = key
-            return self._layout
+            return self._preview
 
     def clear(self) -> None:
         """丢弃当前布局和匹配条件，使下次请求重新排版。"""
         with self._lock:
-            self._key = self._layout = None
+            self._key = self._preview = None
 
 
 PREVIEW_MAX_SIDE = 768
@@ -101,10 +107,10 @@ CHINESE_FONT_HINTS = (
 )
 
 
-def _sample_layout(
+def _sample_preview(
     mask: bytes, preferred: Path | None, fonts: tuple[SystemFont, ...]
-) -> WordCloudLayout | None:
-    """优先使用指定字体，再从常用中文字体中查找覆盖全部样例字的字体。"""
+) -> GlyphRenderer | None:
+    """选择覆盖样例字的字体，准备可重复着色的蒙版布局和字形。"""
     from PIL import Image
 
     candidates = (
@@ -116,12 +122,15 @@ def _sample_layout(
         )
     )
     paths = chain((preferred,) if preferred is not None else (), candidates)
+    started = perf_counter()
     font = covering_font(paths, SAMPLE_CHARACTERS)
+    selected = perf_counter()
     if font is None:
+        logger.info("配色示例 无可用字体 字体检查=%.1fms", (selected - started) * 1000)
         return None
     try:
         # 仅预览时重复样例词以填充细窄笔画，正式成图使用原文词频。
-        return layout_mask(
+        layout = layout_mask(
             SAMPLE_COUNTS,
             mask,
             font,
@@ -133,7 +142,19 @@ def _sample_layout(
             prefer_horizontal=1,
             seed=42,
         )
-    except OSError, Image.DecompressionBombError, ValueError:
+        placed = perf_counter()
+        logger.log(
+            logging.WARNING if placed - started >= 1 else logging.INFO,
+            "配色示例 缓存未命中 画布=%dx%d 词数=%d 字体检查=%.1fms 排版=%.1fms",
+            layout.width,
+            layout.height,
+            len(layout.placements),
+            (selected - started) * 1000,
+            (placed - selected) * 1000,
+        )
+        return GlyphRenderer(layout)
+    except (OSError, Image.DecompressionBombError, ValueError) as exc:
+        logger.info("配色示例 无法生成预览 原因=%s", type(exc).__name__)
         return None
 
 
@@ -147,10 +168,10 @@ def preview_mask(
 ) -> bytes | None:
     """按指定配色绘制样例词，返回预览 PNG 字节。
 
-    同一工作台切换配色时复用 cache 中的布局。没有合适的字体、蒙版
+    同一工作台切换配色时复用 cache 中的布局和字形。没有合适的字体、蒙版
     无法读取或放不下样例词时返回 None。
     """
-    layout = cache.get_or_create(
-        mask, font_path, fonts, lambda: _sample_layout(mask, font_path, fonts)
+    preview = cache.get_or_create(
+        mask, font_path, fonts, lambda: _sample_preview(mask, font_path, fonts)
     )
-    return None if layout is None else recolor_wordcloud(layout, colormap).png
+    return None if preview is None else preview.png(colormap)

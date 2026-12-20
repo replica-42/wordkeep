@@ -61,6 +61,6 @@ class AnalysisCommands:
         )
 
     def clear_cache(self) -> None:
-        """清空工作区分析缓存并释放本地标注器。"""
+        """清空工作区缓存并释放本地标注器。"""
         self._work.clear_cache()
         self._runner.clear_cache()

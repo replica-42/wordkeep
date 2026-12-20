@@ -4,7 +4,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wordkeep.engines.cloud.images import decode_mask, encode_png, scale_stencil
+from wordkeep.engines.cloud.glyphs import GlyphRenderer
+from wordkeep.engines.cloud.images import decode_mask
 from wordkeep.engines.cloud.palette import palette_color_func
 from wordkeep.engines.cloud.types import (
     Placement,
@@ -33,24 +34,29 @@ def _ordered(frequencies: Mapping[str, int]) -> dict[str, int]:
     return dict(sorted(frequencies.items(), key=lambda item: (-item[1], item[0])))
 
 
-def _place(cloud: WordCloud, frequencies: Mapping[str, int]) -> WordCloudLayout:
-    """提取实际放入画布的词语和蒙版，供后续绘制与换色共用。"""
+def _place(
+    cloud: WordCloud, frequencies: Mapping[str, int]
+) -> tuple[WordCloudLayout, tuple[tuple[int, ...], ...]]:
+    """只在此处读取 WordCloud 的排版结果，分离固定布局和首图颜色。"""
     import numpy as np
     from PIL import Image
 
     cloud.generate_from_frequencies(_ordered(frequencies))
     if not cloud.layout_:
         raise ValueError("no words fit in the canvas or mask")
-    placements = tuple(
-        Placement(word, float(weight), int(size), int(row), int(col), rotation)
-        for (word, weight), size, (row, col), rotation, _ in cloud.layout_
-    )
+    placements = []
+    colors = []
+    for (word, weight), size, (row, col), rotation, color in cloud.layout_:
+        placements.append(
+            Placement(word, float(weight), int(size), int(row), int(col), rotation)
+        )
+        colors.append(color)
     stencil = None
     if cloud.background_color is None and cloud.mask is not None:
         # 与排版器的纯白排除规则保持一致，换色时只需还原这一位掩码。
         stencil = Image.fromarray(np.any(cloud.mask != 255, axis=-1)).tobytes()
-    return WordCloudLayout(
-        placements,
+    layout = WordCloudLayout(
+        tuple(placements),
         Path(cloud.font_path),
         cloud.width,
         cloud.height,
@@ -58,21 +64,7 @@ def _place(cloud: WordCloud, frequencies: Mapping[str, int]) -> WordCloudLayout:
         cloud.background_color,
         stencil,
     )
-
-
-def _paint(cloud: WordCloud, layout: WordCloudLayout) -> WordCloudResult:
-    """按成图倍率绘制词语，并用蒙版裁掉越过边界的像素。"""
-    from PIL import Image, ImageChops
-
-    image = cloud.to_image()
-    if layout.stencil is not None:
-        stencil = Image.frombytes(
-            "1", (layout.width, layout.height), layout.stencil
-        ).convert("L")
-        if layout.scale != 1:
-            stencil = scale_stencil(stencil, image.size, layout.scale)
-        image.putalpha(ImageChops.multiply(image.getchannel("A"), stencil))
-    return WordCloudResult(encode_png(image), image.width, image.height, layout)
+    return layout, tuple(colors)
 
 
 def generate_wordcloud(
@@ -125,7 +117,12 @@ def generate_wordcloud(
         mode="RGBA" if config.background_color is None else "RGB",
         random_state=seed,
     )
-    return _paint(cloud, _place(cloud, frequencies))
+    layout, colors = _place(cloud, frequencies)
+    # 保留排版时由调色盘回调取得的颜色，避免再次抽色改变首图。
+    renderer = GlyphRenderer(layout)
+    png = renderer.paint(colors)
+    # 首图来自一次性进程，返回值只携带 PNG 和布局，字形留在子进程。
+    return WordCloudResult(png, *renderer.size, layout)
 
 
 def layout_mask(
@@ -158,29 +155,17 @@ def layout_mask(
         max_words=max_words,
         max_font_size=max_font_size,
         random_state=seed,
-        color_func=lambda *args, **kwargs: "black",
+        color_func=lambda *args, **kwargs: (0, 0, 0),
     )
-    return _place(cloud, frequencies)
+    layout, _ = _place(cloud, frequencies)
+    return layout
 
 
-def recolor_wordcloud(layout: WordCloudLayout, colormap: str) -> WordCloudResult:
-    """按新调色盘绘制原布局，保留词语位置、输出倍率和蒙版。"""
-    from wordcloud import WordCloud
-
-    color = palette_color_func(colormap)
-    cloud = WordCloud(
-        font_path=str(layout.font_path),
-        width=layout.width,
-        height=layout.height,
-        scale=layout.scale,
-        background_color=layout.background_color,
-        mode="RGBA" if layout.background_color is None else "RGB",
-        color_func=color,
+def recolor_wordcloud(
+    layout: WordCloudLayout | GlyphRenderer, colormap: str
+) -> WordCloudResult:
+    """首次按布局准备字形，后续传入上一版的渲染器直接换色。"""
+    renderer = layout if isinstance(layout, GlyphRenderer) else GlyphRenderer(layout)
+    return WordCloudResult(
+        renderer.png(colormap), *renderer.size, renderer.layout, renderer
     )
-    cloud.layout_ = [
-        ((p.word, p.weight), p.size, (p.row, p.column), p.rotation, "black")
-        for p in layout.placements
-    ]
-    # 固定取色顺序，切回同一调色盘时每个词能复现上次换色的结果。
-    cloud.recolor(color_func=color, random_state=17)
-    return _paint(cloud, layout)

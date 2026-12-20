@@ -313,7 +313,7 @@ class SettingsSession(QObject):
 
     @Slot()
     def clearCache(self) -> None:
-        """释放工作台的分析缓存和模型。"""
+        """释放工作台的分析缓存、字形和模型。"""
         if self.api.clear_cache().status != Status.SUCCEEDED:
             return
         self.cacheCleared.emit()

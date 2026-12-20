@@ -6,6 +6,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from random import Random
 
+# 按排版顺序固定每个词的取色位置，切回同一调色盘时还原原色。
+RECOLOR_SEED = 17
+
 
 def list_colormaps() -> tuple[str, ...]:
     """按名称升序列出当前可用的 Matplotlib 调色盘。"""

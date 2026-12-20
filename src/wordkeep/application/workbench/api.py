@@ -462,7 +462,7 @@ class WorkbenchAPI:
             self.changed.emit()
 
     def clear_cache(self) -> Operation:
-        """设置页清理分析缓存和标注器，保留当前工作内容。"""
+        """设置页清理分析缓存、换色字形和标注器，保留当前工作内容。"""
         if self._work.jobs.closing:
             return Operation.blocked(Reason.CLOSING)
         if self._work.jobs.current:

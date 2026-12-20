@@ -8,12 +8,28 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
     from PIL.Image import Image
 
+    from wordkeep.engines.cloud.types import WordCloudLayout
+
 
 def encode_png(image: Image) -> bytes:
     """将 Pillow 图像编码成可直接保存或传递的 PNG 字节。"""
     output = BytesIO()
     image.save(output, format="PNG")
     return output.getvalue()
+
+
+def clip_to_mask(image: Image, layout: WordCloudLayout) -> None:
+    """按排版保留的笔画范围裁掉越界像素，让预览和成图共用透明度规则。"""
+    from PIL import Image, ImageChops
+
+    if layout.stencil is None:
+        return
+    stencil = Image.frombytes(
+        "1", (layout.width, layout.height), layout.stencil
+    ).convert("L")
+    if layout.scale != 1:
+        stencil = scale_stencil(stencil, image.size, layout.scale)
+    image.putalpha(ImageChops.multiply(image.getchannel("A"), stencil))
 
 
 def decode_mask(data: bytes, *, max_side: int | None = None) -> NDArray[np.uint8]:

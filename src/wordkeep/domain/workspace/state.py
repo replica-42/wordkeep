@@ -257,8 +257,10 @@ class Workspace:
         self._clear_output()
 
     def clear_cache(self) -> None:
-        """释放分析缓存，保留正在展示的词频和成图。"""
+        """释放分析缓存和换色字形，保留正在展示的词频和成图。"""
         self._cache.clear()
+        if self._output is not None and self._output.renderer is not None:
+            self._output = replace(self._output, renderer=None)
 
     @property
     def stale_reason(self) -> StaleReason | None:

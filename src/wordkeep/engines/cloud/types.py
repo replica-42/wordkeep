@@ -1,7 +1,11 @@
 """定义词云参数、原始画布上的布局和缩放后的成图。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from wordkeep.engines.cloud.glyphs import GlyphRenderer
 
 MAX_SCALE = 4
 
@@ -118,12 +122,13 @@ class WordCloudLayout:
 
 @dataclass(frozen=True, slots=True)
 class WordCloudResult:
-    """包含 PNG 字节、成图的实际像素尺寸和可复用的布局。"""
+    """包含 PNG、实际尺寸和排版。首次换色后随成图保留可复用的字形。"""
 
     png: bytes
     width: int
     height: int
     layout: WordCloudLayout
+    renderer: GlyphRenderer | None = field(default=None, repr=False, compare=False)
 
     @property
     def rendered_words(self) -> tuple[str, ...]:

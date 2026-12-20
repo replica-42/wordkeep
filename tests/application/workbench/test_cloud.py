@@ -110,11 +110,20 @@ def test_cloud_force_recolor_and_inflight_mask(analyzed, font_path, tmp_path, co
     control.finish(api.generate_cloud(force=True))
     assert api.revision.image > valid.image
     output = api.workspace.output
+    assert output.renderer is None
     recolor = api.set_layout("colormap", "viridis")
     assert recolor.kind == "recolor" and not api.snapshot().has_output
     assert api.set_mask(None).reason == Reason.BUSY
     control.finish(recolor)
     assert api.workspace.output.layout == output.layout
+    renderer = api.workspace.output.renderer
+    assert renderer is not None and renderer.layout is output.layout
+    control.finish(api.set_layout("colormap", "plasma"))
+    assert api.workspace.output.renderer is renderer
+    png, revision = api.workspace.output.png, api.revision
+    api.clear_cache()
+    assert api.workspace.output.renderer is None
+    assert api.workspace.output.png == png and api.revision == revision
     control.finish(api.set_layout("scale", 2))
     assert api.unavailable(Action.EXPORT) == Reason.NO_OUTPUT
     assert not api.snapshot().exportable

@@ -27,7 +27,9 @@
 
 `application.tasks` 管理任务号、进度、取消和结果投递。手动批量导入时，`sources` 保存待确认的清单，`tasks` 保留原任务号，用户勾选后提交。MCP 在发起本次导入时确认全部可用项，读取完成后直接提交。两条路径都核对来源版本，再一次性更新 `Workspace`。
 
-正式生成词云或重新排版时，[词云调度器](../src/wordkeep/application/cloud/runner.py)从后台线程启动一次性进程，只传入词频、排版参数和蒙版。子进程返回 PNG 和布局，工作台核对版本后再接收。取消或关闭窗口时，调度器终止本次生成进程。分词与词云进程共用 `infrastructure.system.watch_parent_exit` 监听父进程退出。固定布局换色、蒙版预览和文件导出沿用原有执行方式。
+正式生成词云或重新排版时，[词云调度器](../src/wordkeep/application/cloud/runner.py)从后台线程启动一次性进程，只传入词频、排版参数和蒙版。子进程返回 PNG 和布局，工作台核对版本后再接收。取消或关闭窗口时，调度器终止本次生成进程。分词与词云进程共用 `infrastructure.system.watch_parent_exit` 监听父进程退出。
+
+词云引擎从 WordCloud 的 `layout_` 读取排版结果。首图沿用排版时由 Matplotlib 调色盘回调选出的颜色。正式成图和蒙版示例共用 [GlyphRenderer](../src/wordkeep/engines/cloud/glyphs.py)，通过 Pillow 按实际输出倍率绘制灰度字形、逐词着色并裁切。首次换色在工作台的后台线程准备字形，随后随当前成图复用。更换布局或清理缓存时释放字形。
 
 词频表的改词操作一次提交一批词。存储层在同一把锁内核对两张表并写入，工作区同步保存后的词表。整表编辑时，`WordListEditor` 只保留当前页的输入，保存后回到只读，取消或离开时丢弃输入。文件已更改时保留编辑内容，提示重新加载后再编辑。保存和分析是两个独立命令。
 

@@ -7,6 +7,7 @@ import sys
 from dataclasses import replace
 from io import BytesIO
 from types import MappingProxyType
+from unittest.mock import Mock
 from zipfile import ZipFile
 
 import numpy as np
@@ -23,6 +24,7 @@ from wordkeep.engines.cloud import (
     recolor_wordcloud,
 )
 from wordkeep.engines.cloud import generate_wordcloud as render
+from wordkeep.engines.cloud import render as renderer
 
 
 def generate_wordcloud(frequencies, config, *, mask=None):
@@ -34,6 +36,14 @@ def config(font_path, cloud_options):
     return WordCloudConfig(font_path, **(cloud_options | {"width": 640, "height": 360}))
 
 
+@pytest.fixture
+def placement(monkeypatch):
+    """在拾言的排版入口记录调用，保留第三方库的原始行为。"""
+    place = Mock(wraps=renderer._place)
+    monkeypatch.setattr(renderer, "_place", place)
+    return place
+
+
 def encode(image):
     stream = BytesIO()
     image.save(stream, format="PNG")
@@ -42,7 +52,7 @@ def encode(image):
 
 @pytest.mark.parametrize("masked", [True, False])
 def test_recolor_preserves_positions_and_alpha_without_placing_words(
-    config, monkeypatch, masked
+    config, placement, masked
 ):
     config = replace(config, background_color=None, colormap="ocean", scale=1.5)
     mask = (
@@ -53,12 +63,8 @@ def test_recolor_preserves_positions_and_alpha_without_placing_words(
     first = generate_wordcloud(
         {"one": 6, "two": 4, "three": 3, "four": 2}, config, mask=mask
     )
-    monkeypatch.setattr(
-        WordCloud,
-        "generate_from_frequencies",
-        lambda *a, **kw: pytest.fail("palette changes must reuse the layout"),
-    )
     changed = recolor_wordcloud(first.layout, "plasma")
+    placement.assert_called_once()
     assert first.layout is changed.layout
     assert first.rendered_words == changed.rendered_words
     assert first.png != changed.png
@@ -72,16 +78,8 @@ def test_recolor_preserves_positions_and_alpha_without_placing_words(
     [("white", 1, (255, 255, 255)), ("#102030", 0.4, (16, 32, 48))],
 )
 def test_supplied_terms_render_with_requested_style(
-    config, monkeypatch, color, orientation, pixel
+    config, placement, color, orientation, pixel
 ):
-    rendered = []
-    original = WordCloud.to_image
-
-    def capture(cloud):
-        rendered.append(cloud)
-        return original(cloud)
-
-    monkeypatch.setattr(WordCloud, "to_image", capture)
     frequencies = MappingProxyType({"the": 8, "C++": 5, "iPad Pro": 2, "rare": 1})
     result = generate_wordcloud(
         frequencies,
@@ -90,7 +88,7 @@ def test_supplied_terms_render_with_requested_style(
     assert result.png.startswith(b"\x89PNG\r\n\x1a\n")
     assert result.rendered_words == ("the", "C++", "iPad Pro", "rare")
     assert dict(frequencies) == {"the": 8, "C++": 5, "iPad Pro": 2, "rare": 1}
-    cloud = rendered[0]
+    cloud = placement.call_args.args[0]
     assert cloud.prefer_horizontal == orientation
     if orientation == 1:
         assert all(item[3] is None for item in cloud.layout_)
@@ -103,22 +101,15 @@ def test_supplied_terms_render_with_requested_style(
 
 
 def test_dimensions_and_font_sizes_follow_config_and_library(
-    font_path, cloud_options, monkeypatch
+    font_path, cloud_options, placement
 ):
-    seen = []
-    original = WordCloud.to_image
-
-    def capture(cloud):
-        seen.append(cloud)
-        return original(cloud)
-
-    monkeypatch.setattr(WordCloud, "to_image", capture)
     result = generate_wordcloud(
         {"coffee": 3}, WordCloudConfig(font_path, **cloud_options)
     )
     assert (result.width, result.height) == (1920, 1080)
-    assert seen[0].min_font_size == WordCloud().min_font_size
-    assert seen[0].max_font_size is None
+    cloud = placement.call_args.args[0]
+    assert cloud.min_font_size == WordCloud().min_font_size
+    assert cloud.max_font_size is None
 
 
 @pytest.mark.parametrize("scale", [1, 1.0, 1.5, 2, 4])
@@ -396,17 +387,9 @@ def test_seed_controls_layout_and_does_not_change_inputs(config):
     assert render(counts, config, seed=12).layout != first.layout
 
 
-def test_render_uses_library_randomness_by_default(config, monkeypatch):
-    states = []
-    original = WordCloud.generate_from_frequencies
-
-    def record(cloud, *args, **kwargs):
-        states.append(cloud.random_state)
-        return original(cloud, *args, **kwargs)
-
-    monkeypatch.setattr(WordCloud, "generate_from_frequencies", record)
+def test_render_uses_library_randomness_by_default(config, placement):
     render({"hello": 2, "world": 1}, config)
-    assert states[0] is None
+    assert placement.call_args.args[0].random_state is None
 
 
 def test_recolor_reuses_mask_even_when_original_bytes_are_unavailable(
@@ -419,8 +402,6 @@ def test_recolor_reuses_mask_even_when_original_bytes_are_unavailable(
         mask=mask,
         seed=11,
     )
-    from wordkeep.engines.cloud import render as renderer
-
     monkeypatch.setattr(
         renderer, "decode_mask", lambda data: pytest.fail("decoded mask twice")
     )
