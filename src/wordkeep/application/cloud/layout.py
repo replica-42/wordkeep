@@ -7,6 +7,7 @@ from typing import Any
 
 from wordkeep.domain.cloud import CloudSettings, TextMaskSettings
 from wordkeep.domain.workspace import Workspace
+from wordkeep.engines.cloud import MAX_SCALE
 from wordkeep.infrastructure.storage import read_section, write_sections
 
 logger = logging.getLogger(__name__)
@@ -30,13 +31,17 @@ def _font(value: object) -> Path | None:
 def _cloud(value: object) -> CloudSettings:
     """从普通排版分区恢复画布、字体、词数、配色与倍率。"""
     fields = _object(value)
+    scale = fields["scale"]
+    # 旧版允许 8 倍，恢复时仅收窄倍率，保留同一分区的其余排版偏好。
+    if isinstance(scale, (int, float)) and MAX_SCALE < scale <= 8:
+        scale = MAX_SCALE
     return CloudSettings(
         _font(fields.get("font_path")),
         fields["width"],
         fields["height"],
         fields["max_words"],
         fields["colormap"],
-        fields["scale"],
+        scale,
     )
 
 

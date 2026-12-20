@@ -15,7 +15,7 @@ from wordkeep.application.cloud import (
     preview_text_mask,
 )
 from wordkeep.domain.cloud import Mask, TextMaskSettings
-from wordkeep.engines.cloud import TextMaskResult
+from wordkeep.engines.cloud import MAX_SCALE, TextMaskResult
 from wordkeep.infrastructure.system import SystemFont
 from wordkeep.qt.adapters import Dispatcher, Images, Previews, destination
 
@@ -163,6 +163,7 @@ class CloudStudio(QObject):
             colormap=layout.colormap,
             words=layout.max_words,
             scale=layout.scale,
+            maxScale=MAX_SCALE,
             mask=layout.mask or "",
             textMaskApplied=layout.mask_kind == "text",
             hasMaskGlyphs=bool(mask and mask.glyphs),

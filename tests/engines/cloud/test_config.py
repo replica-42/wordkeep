@@ -18,6 +18,7 @@ from wordkeep.engines.cloud import WordCloudConfig, generate_text_mask
         ("height", "1080"),
         ("scale", 0),
         ("scale", -1),
+        ("scale", math.nextafter(4, 5)),
         ("scale", True),
         ("scale", float("nan")),
         ("scale", float("inf")),

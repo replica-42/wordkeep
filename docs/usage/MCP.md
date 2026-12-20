@@ -88,7 +88,7 @@ Agent 和你共用当前窗口。你可以让它分析文章、试做文字蒙�
 | `read_document` | 查询 | 传 `get_state.focus` 或搜索结果中的 `document_id` 读取导入时的正文。`offset` 从 0 开始，`length` 默认 4000 个字符，范围 1–20000。 |
 | `get_word_lists` | 查询 | 用 `kind="dictionary"` 或 `"stopwords"` 分页读取一张全局词表，或传 `words` 数组查指定词的归属。导入前也可用。 |
 | `set_word_membership` | 版本 | `words` 数组和 `target` 指定归属，可选 `dictionary`、`stopwords`、`normal`。默认预查，明确同意后传 `apply=true` 保存。生效词条变化后重新分析。 |
-| `set_layout` | 版本 | 每次传一个 `key` 和 `value`。可选 `width`、`height`、`max_words`、`scale`、`font`、`colormap`。单独换色保留排版。蒙版决定画布尺寸。 |
+| `set_layout` | 版本 | 每次传一个 `key` 和 `value`。可选 `width`、`height`、`max_words`、`scale`、`font`、`colormap`。导出倍率 `scale` 为 1–4，可用小数。单独换色保留排版。蒙版决定画布尺寸。 |
 | `preview_mask` | 查询 | `kind="text"` 传 `text`，可选 `font`、`width`、`height`、`font_size`、`bold`、`italic`。省略字号自动适配。`kind="image"` 将图片的本机绝对路径传给 `path`。返回轮廓缩略图、尺寸和 `digest`。 |
 | `set_mask` | 版本 | 使用与预览相同的参数，可附 `digest` 校验轮廓。传 `kind="none"` 清除蒙版。变更后生成词云即可。 |
 | `generate_cloud` | 版本 | 根据当前词频生成或复用成图，返回尺寸和排入词数。`thumbnail=true` 附 PNG 缩略图，`force=true` 重新排版。 |

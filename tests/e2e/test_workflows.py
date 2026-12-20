@@ -243,6 +243,7 @@ class Workflows(WindowCase):
             self.assertEqual(before.layout, after.layout)
             self.assertNotEqual(before.png, after.png)
             ui.checkpoint("recolored")
+            self.assertEqual(ui.item("exportScale").property("to"), 4)
             ui.click("exportScale")
             ui.key("exportScale", Qt.Key_Up)
             self.assertFalse(ui.item("exportCloud").isEnabled())

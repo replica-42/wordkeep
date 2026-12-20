@@ -121,7 +121,7 @@ def test_dimensions_and_font_sizes_follow_config_and_library(
     assert seen[0].max_font_size is None
 
 
-@pytest.mark.parametrize("scale", [1, 1.0, 1.5, 2])
+@pytest.mark.parametrize("scale", [1, 1.0, 1.5, 2, 4])
 def test_scale_controls_export_dimensions(config, scale):
     frequencies = {f"word{i:03}": 1 for i in range(400)}
     result = generate_wordcloud(frequencies, replace(config, scale=scale))

@@ -1,8 +1,9 @@
 """定义词云参数、原始画布上的布局和缩放后的成图。"""
 
-import math
 from dataclasses import dataclass
 from pathlib import Path
+
+MAX_SCALE = 4
 
 
 def _positive_integer(value: object, name: str) -> int:
@@ -20,21 +21,22 @@ def _nonempty_string(value: object, name: str) -> str:
 
 
 def validate_scale(value: object) -> float:
-    """校验成图倍率，返回大于或等于 1 的有限浮点数。
+    """校验 1 到 4 倍的成图倍率，允许小数。
 
     >>> validate_scale(2)
     2.0
     >>> validate_scale(0.5)
     Traceback (most recent call last):
         ...
-    ValueError: scale must be a finite number greater than or equal to 1
+    ValueError: scale must be between 1 and 4
     """
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        raise ValueError("scale must be a finite number greater than or equal to 1")
-    scale = float(value)
-    if not math.isfinite(scale) or scale < 1:
-        raise ValueError("scale must be a finite number greater than or equal to 1")
-    return scale
+    if (
+        not isinstance(value, (int, float))
+        or isinstance(value, bool)
+        or not 1 <= value <= MAX_SCALE
+    ):
+        raise ValueError(f"scale must be between 1 and {MAX_SCALE}")
+    return float(value)
 
 
 def _validate_orientation(value: object) -> float:
@@ -108,6 +110,10 @@ class WordCloudLayout:
     scale: float
     background_color: str | None
     stencil: bytes | None
+
+    def __post_init__(self) -> None:
+        """直接传入已有排版换色时也遵循成图倍率限制。"""
+        validate_scale(self.scale)
 
 
 @dataclass(frozen=True, slots=True)

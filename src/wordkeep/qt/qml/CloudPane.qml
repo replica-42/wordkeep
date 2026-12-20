@@ -468,7 +468,7 @@ PaneSplit {
                     NumberField {
                         objectName: "exportScale"
                         Layout.fillWidth: true
-                        to: 8
+                        to: pane.cloud.maxScale
                         decimals: 2
                         stepSize: 0.5
                         value: pane.cloud.scale

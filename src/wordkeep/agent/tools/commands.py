@@ -221,7 +221,8 @@ class Commands:
             if value not in self.resources()[1]:
                 return Operation.blocked(Reason.INVALID_ARGUMENT)
         elif key == "scale":
-            if not isinstance(value, (float, int)) or not 1 <= value <= 8:
+            # 倍率范围由工作台与桌面端共用的排版设置校验。
+            if type(value) not in (int, float):
                 return Operation.blocked(Reason.INVALID_ARGUMENT)
         elif key in ("width", "height", "max_words"):
             if type(value) is not int or not 1 <= value <= (

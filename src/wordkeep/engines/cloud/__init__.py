@@ -8,7 +8,7 @@
     返回的 WordCloudResult 包含 png 字节、实际宽高和 WordCloudLayout。
     rendered_words 给出实际排入的词，Placement 记录每个词的相对权重和位置。
     row、column 使用缩放前的像素坐标。validate_scale(value) 将合法倍率转为
-    大于或等于 1 的有限浮点数。recolor_wordcloud(layout, colormap) 保留排版，
+    1 至 4 的浮点数。recolor_wordcloud(layout, colormap) 保留排版，
     返回新配色的成图。
 
 蒙版与导出
@@ -32,6 +32,7 @@ from wordkeep.engines.cloud.text_mask import (
     generate_text_mask,
 )
 from wordkeep.engines.cloud.types import (
+    MAX_SCALE,
     Placement,
     WordCloudConfig,
     WordCloudLayout,
@@ -40,6 +41,7 @@ from wordkeep.engines.cloud.types import (
 )
 
 __all__ = [
+    "MAX_SCALE",
     "Placement",
     "TextMaskGlyph",
     "TextMaskResult",

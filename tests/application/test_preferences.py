@@ -113,7 +113,7 @@ def test_legacy_files_restore_independently(tmp_path, font_path):
         "cloud": {
             "width": 720,
             "height": 360,
-            "scale": 2,
+            "scale": 8,
             "max_words": 80,
             "colormap": "ocean",
             "font_path": str(font_path),
@@ -127,7 +127,7 @@ def test_legacy_files_restore_independently(tmp_path, font_path):
         (folder / f"{key}.json").write_text(json.dumps(value), encoding="utf-8")
     work = open_workspace(prefs)
     assert work.timeline is None and work.layout.mask is None
-    assert work.layout.settings == CloudSettings(font_path, 720, 360, 80, "ocean", 2)
+    assert work.layout.settings == CloudSettings(font_path, 720, 360, 80, "ocean", 4)
     assert work.mask_defaults() == TextMaskSettings("拾言", font_path, 720, 360)
     for name in ("text_mask", "cloud_zoom"):
         (folder / f"{name}.json").write_bytes(b"{")

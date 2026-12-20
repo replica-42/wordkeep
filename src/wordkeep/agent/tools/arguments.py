@@ -194,7 +194,7 @@ class SetWordMembership(Change):
 class SetLayout(Change):
     """每次更改一项并保存。
 
-    宽高为 1–65535，max_words 为 1–10000，scale 为 1–8。
+    宽高为 1–65535，max_words 为 1–10000，scale 为 1–4，可用小数。
     font 和 colormap 从 get_state(options=true) 选择。
     单独换色保留排版。
     """

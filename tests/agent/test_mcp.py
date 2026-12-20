@@ -378,14 +378,15 @@ def test_http_origin_paths_and_port_conflict(tmp_path, font_path):
                 expected_version=v,
                 error="no_font",
             )
-            await call(
-                session,
-                "set_layout",
-                key="scale",
-                value=True,
-                expected_version=v,
-                error="invalid_argument",
-            )
+            for invalid_scale in (True, 4.01):
+                await call(
+                    session,
+                    "set_layout",
+                    key="scale",
+                    value=invalid_scale,
+                    expected_version=v,
+                    error="invalid_argument",
+                )
             assert (await call(session, "get_state"))["version"] == v
 
     asyncio.run(exercise())
