@@ -36,7 +36,7 @@ uv run --no-sync python -m pytest -q -ra
 ## 选择桌面测试层次
 
 - **组件交互**放在 [tests/qt/qml](../tests/qt/qml/)。`tst_*.qml` 由 pytest 按文件收集，每个文件在独立进程中使用 Qt Quick Test，加载正式组件和临时工作台。用 `mouseClick`、`keyClick` 操作，用 `SignalSpy` 检查实际收到的信号及参数，用 `tryCompare` 检查属性变化。布局影响点击位置时，先用 `waitForPolish` 确认布局已更新。
-- **窗口集成**放在 [tests/qt](../tests/qt/)。通过工作台命令准备前置状态，验证 Qt 与命令、持久化或 MCP 的联动。pytest-qt 和 [测试驱动](../tests/qt/ui.py) 共用一个 `QGuiApplication`。发起异步操作前先订阅对应信号。对跨对象状态使用 `ui.wait`，`ui.ready()` 等待工作台退出忙碌状态并交付当前预览。验证任务回收时，另行检查线程或子进程是否退出。
+- **窗口集成**放在 [tests/qt](../tests/qt/)。通过工作台命令准备前置状态，验证 Qt 与命令、持久化或 MCP 的联动。pytest-qt 和 [测试驱动](../tests/qt/ui.py) 共用一个 `QGuiApplication`。发起异步操作前先订阅对应信号。对跨对象状态使用 `ui.wait`，`ui.ready()` 等待工作台退出忙碌状态并交付当前预览。[蒙版预览测试](../tests/qt/test_mask_previews.py)用事件控制结果返回顺序，用 `studio.previews.drained` 和子进程号核对回收情况。
 - **完整工作流**放在 [tests/e2e](../tests/e2e/)。覆盖原文查找与逐处跳转、词云生成换色与导出、追加与移除、改词重算、文字蒙版与字形导出、年度回顾与分享、取消生成与关窗、设置跨进程恢复，以及 MCP 与界面交替操作。
 
 超时只给未完成的操作设置退出上限。用例按信号、状态或输出内容判断结果。[同步规则检查](../tests/architecture/test_qt_waits.py)会报告 Python 和 QML 桌面测试中的固定延时调用。

@@ -1,23 +1,26 @@
 """词云排版控件、蒙版预览与导出对话框。"""
 
+import logging
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QImage
 
-from wordkeep.application import Reason, Revision, Status, WorkbenchAPI
+from wordkeep.application import Reason, Revision, Snapshot, Status, WorkbenchAPI
 from wordkeep.application.cloud import (
     CloudResources,
     MaskLayoutCache,
+    MaskLayoutKey,
     load_resources,
-    preview_mask,
     preview_text_mask,
 )
 from wordkeep.domain.cloud import Mask, TextMaskSettings
 from wordkeep.engines.cloud import MAX_SCALE, TextMaskResult
 from wordkeep.infrastructure.system import SystemFont
 from wordkeep.qt.adapters import Dispatcher, Images, Previews, destination
+
+logger = logging.getLogger(__name__)
 
 
 class CloudStudio(QObject):
@@ -44,7 +47,8 @@ class CloudStudio(QObject):
         self._revision: Revision | None = None
         self._png: Revision | None = None
         self._zip: Revision | None = None
-        self._sample: tuple[int, Path | None, str] | None = None
+        self._sample: tuple[MaskLayoutKey, str] | None = None
+        self._paused = False
         self._urls: dict[str, str] = {}
         self._counter = 0
         self._mask: Mask | None = None
@@ -59,15 +63,18 @@ class CloudStudio(QObject):
         return self.previews.idle
 
     def clear_cache(self) -> None:
-        """替换缓存，使正在排版的预览仍能完成，下一次预览重新排版。"""
+        """撤销进行中的计算，保留已经显示的图片，下一次换色重新排版。"""
+        self.previews.cancel("example")
+        self.previews.cancel("paint")
         self._cache = MaskLayoutCache()
+        self.cloudChanged.emit()
 
     def load_resources(self) -> None:
         """在后台枚举系统字体和调色盘。"""
         profile = self.api.preferences.profile
         self.previews.submit(
             "resources",
-            lambda: load_resources(profile),
+            lambda _: load_resources(profile),
             self._loaded,
             self._resources_failed,
         )
@@ -97,13 +104,19 @@ class CloudStudio(QObject):
             self.images.frames.pop(name, None)
             self._urls.pop(name, None)
 
-    def refresh(self, *, force: bool = False) -> None:
+    def refresh(self, state: Snapshot | None = None, *, force: bool = False) -> None:
         """只替换已变更的图片，蒙版可用且尚未成图时请求填充示例。"""
+        state = state or self.api.snapshot()
+        # 生成开始和取消都可能不改变修订号，界面和 MCP 共用任务快照。
+        paused = state.closing or bool(
+            state.task and state.task.kind in ("generate", "recolor")
+        )
         w = self.api.workspace
         previous = self._revision
         revision = w.revision
-        if previous == revision and not force:
+        if previous == revision and paused == self._paused and not force:
             return
+        self._paused = paused
         self._revision = revision
         if previous is None or revision.image != previous.image:
             self._image("cloud", w.output.png if w.output else None)
@@ -112,25 +125,52 @@ class CloudStudio(QObject):
             self._mask = mask
             self._image("mask", mask.data if mask else None)
         settings = w.layout.settings
-        font = settings.font_path
-        palette = settings.colormap
-        key = (
-            (id(mask), font, palette) if mask and self._ready and not w.output else None
-        )
-        if key != self._sample:
-            self._sample = key
-            self._image("example", None)
-            self.previews.cancel("example")
-            if key and mask:
-                fonts, cache = self.fonts, self._cache
-                data = mask.data
-                self.previews.submit(
-                    "example",
-                    lambda: preview_mask(data, font, fonts, palette, cache=cache),
-                    self._show_sample,
-                    lambda _: self._show_sample(None),
-                )
+        if mask and self._ready and not w.output and not paused:
+            key = (mask.data, settings.font_path, self.fonts)
+            self._request_sample(key, settings.colormap)
+        else:
+            self._request_sample(None, "")
+            if mask is None:
+                self._cache.clear()
         self.cloudChanged.emit()
+
+    def _request_sample(self, key: MaskLayoutKey | None, palette: str) -> None:
+        """换蒙版或字体时取消旧排版。同一排版期间只更新待绘制的配色。"""
+        request = (key, palette) if key is not None else None
+        if request == self._sample:
+            return
+        previous, self._sample = self._sample, request
+        self._image("example", None)
+        self.previews.cancel("paint")
+        if previous and previous[0] != key:
+            self.previews.cancel("example")
+        if key is None or self.previews.pending("example"):
+            return
+        if self._cache.matches(key):
+            logger.info("配色示例 缓存命中")
+            self._paint(self._cache, palette)
+            return
+        self.previews.submit(
+            "example",
+            lambda stop: MaskLayoutCache.prepare(key, stop),
+            self._accept_layout,
+            lambda _: self._show_sample(None),
+        )
+
+    def _accept_layout(self, cache: MaskLayoutCache) -> None:
+        """排版回到窗口线程后，再按当前请求接收字形、选择最新配色。"""
+        if self._sample and cache.matches(self._sample[0]):
+            self._cache = cache
+            self._paint(cache, self._sample[1])
+
+    def _paint(self, cache: MaskLayoutCache, palette: str) -> None:
+        """用已确认的缓存换色，连续操作只交付最新一张图片。"""
+        self.previews.submit(
+            "paint",
+            lambda _: cache.png(palette),
+            self._show_sample,
+            lambda _: self._show_sample(None),
+        )
 
     def _show_sample(self, data: bytes | None) -> None:
         """把配色示例交给预览区，保留工作台的正式成图。"""
@@ -172,7 +212,12 @@ class CloudStudio(QObject):
             maskPreviewPending=bool(
                 mask
                 and not output
-                and (not self._ready or self.previews.pending("example"))
+                and not self._paused
+                and (
+                    not self._ready
+                    or self.previews.pending("example")
+                    or self.previews.pending("paint")
+                )
             ),
             target=f"输出 {target[0]} × {target[1]} px"
             if target not in ((width, height), preview_size)
@@ -276,7 +321,7 @@ class CloudStudio(QObject):
             self.textMaskChanged.emit()
 
         self.previews.submit(
-            "text", lambda: preview_text_mask(recipe), done, self._preview_error
+            "text", lambda _: preview_text_mask(recipe), done, self._preview_error
         )
 
     def _preview_error(self, message: str) -> None:

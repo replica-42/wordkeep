@@ -2,16 +2,20 @@
 
 import logging
 from collections.abc import Callable
+from functools import partial
 from itertools import chain
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from time import perf_counter, process_time, thread_time
 from types import MappingProxyType
 
+from wordkeep.application.cloud.sample_process import prepare_in_process
 from wordkeep.engines.cloud import GlyphRenderer, layout_mask
 from wordkeep.infrastructure.system import SystemFont, covering_font
 
 logger = logging.getLogger(__name__)
+
+type MaskLayoutKey = tuple[bytes, Path | None, tuple[SystemFont, ...]]
 
 
 class MaskLayoutCache:
@@ -20,8 +24,28 @@ class MaskLayoutCache:
     def __init__(self) -> None:
         """为本工作台建立独立的锁和单项缓存。"""
         self._lock = Lock()
-        self._key: tuple[bytes, Path | None, tuple[SystemFont, ...]] | None = None
+        self._key: MaskLayoutKey | None = None
         self._preview: GlyphRenderer | None = None
+        self._generation = 0
+
+    @classmethod
+    def prepare(cls, key: MaskLayoutKey, cancelled: Event) -> MaskLayoutCache:
+        """在一次性子进程中准备独立结果，由窗口决定是否接收这份缓存。"""
+        cache = cls()
+        cache._preview = prepare_in_process(partial(_sample_preview, *key), cancelled)
+        cache._key = key
+        return cache
+
+    def matches(self, key: MaskLayoutKey) -> bool:
+        """按蒙版内容与字体匹配，换色沿用同一份布局。"""
+        with self._lock:
+            return self._key == key
+
+    def png(self, colormap: str) -> bytes | None:
+        """只为已准备好的字形上色，无可用布局时保留轮廓。"""
+        with self._lock:
+            preview = self._preview
+        return preview.png(colormap) if preview else None
 
     def get_or_create(
         self,
@@ -30,7 +54,7 @@ class MaskLayoutCache:
         fonts: tuple[SystemFont, ...],
         create: Callable[[], GlyphRenderer | None],
     ) -> GlyphRenderer | None:
-        """按蒙版、首选字体和候选字体查找布局，未命中时在锁内执行 create。
+        """供同步调用方查找或计算布局，只在读写缓存时持锁。
 
         调色盘只影响绘制。排版返回的 None 也会缓存，避免换色时反复尝试。
         """
@@ -38,14 +62,20 @@ class MaskLayoutCache:
         with self._lock:
             if self._key == key:
                 logger.info("配色示例 缓存命中 有效布局=%s", self._preview is not None)
-            else:
-                self._preview = create()
+                return self._preview
+            self._generation += 1
+            generation = self._generation
+        preview = create()
+        with self._lock:
+            if generation == self._generation:
+                self._preview = preview
                 self._key = key
-            return self._preview
+        return preview
 
     def clear(self) -> None:
         """丢弃当前布局和匹配条件，使下次请求重新排版。"""
         with self._lock:
+            self._generation += 1
             self._key = self._preview = None
 
 

@@ -15,6 +15,9 @@ read_mask(path) 读取图片，render_mask(recipe) 绘制文字，两者均返�
 preview_text_mask 返回文字试排结果，包含实际字号和最大字号。
 preview_mask 接收蒙版字节、首选字体、候选字体和调色盘，返回 PNG 字节，
 无法排版时返回 None。传入同一个 MaskLayoutCache 可在换色时复用布局和字形。
+桌面端将蒙版字节、首选字体和候选字体组成 MaskLayoutKey，后台调用
+MaskLayoutCache.prepare(key, cancelled) 在一次性进程排版。窗口接收当前请求
+返回的缓存后，调用 png(colormap) 绘制最新配色。
 
 >>> from pathlib import Path
 >>> from tempfile import TemporaryDirectory
@@ -35,7 +38,11 @@ from wordkeep.application.cloud.masks import (
     read_mask,
     render_mask,
 )
-from wordkeep.application.cloud.preview import MaskLayoutCache, preview_mask
+from wordkeep.application.cloud.preview import (
+    MaskLayoutCache,
+    MaskLayoutKey,
+    preview_mask,
+)
 from wordkeep.application.cloud.resources import (
     CloudResources,
     apply_resources,
@@ -45,6 +52,7 @@ from wordkeep.application.cloud.resources import (
 __all__ = [
     "CloudCommands",
     "MaskLayoutCache",
+    "MaskLayoutKey",
     "SavedLayout",
     "WorkspaceStore",
     "apply_resources",

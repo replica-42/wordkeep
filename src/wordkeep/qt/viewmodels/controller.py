@@ -132,7 +132,7 @@ class Workbench(Reading):
             self.refresh_annual(year)
             self._card.clear()
         self._imports.refresh()
-        self._studio.refresh()
+        self._studio.refresh(after)
         if after.task or source or analysis or after.error:
             self._notice = ""
         if source and before.task and before.task.kind == "append":
@@ -414,8 +414,9 @@ class Workbench(Reading):
     @Slot(result=bool)
     def requestClose(self) -> bool:
         """处理待保存设置与任务取消，返回窗口能否立即关闭。"""
+        previews = self._studio.previews
         if self._closing:
-            return self.api.snapshot().task is None
+            return self.api.snapshot().task is None and previews.drained
         if self.awaiting_confirmation:
             return False
         if self._in_settings and self.settings_session.needs_confirmation:
@@ -426,15 +427,18 @@ class Workbench(Reading):
         self._agent.stop()
         op = self.api.request_close()
         self._closing = op.status != Status.BLOCKED
+        if not self._closing:
+            return False
+
+        def done() -> None:
+            """前台任务和后台预览都回收后，通知宿主继续关闭窗口。"""
+            if op.done and previews.drained:
+                QTimer.singleShot(0, self, self.closeReady.emit)
+
+        previews.close(done)
         if op.status == Status.RUNNING:
-
-            def done() -> None:
-                """操作结束后在下一轮事件循环通知宿主继续关闭窗口。"""
-                if op.done:
-                    QTimer.singleShot(0, self, self.closeReady.emit)
-
             op.changed.connect(done)
-        return op.status == Status.SUCCEEDED
+        return op.status == Status.SUCCEEDED and previews.drained
 
     def _quit_after_settings(self) -> None:
         """设置页完成保存或放弃改动后，继续处理关闭请求。"""

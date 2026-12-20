@@ -2,8 +2,10 @@
 
 窗口与预览
     InstanceLock 按配置目录识别桌面实例。Dispatcher.post 将回调交回窗口线程。
-    Previews.submit(name, build, display, failed) 在后台计算，每个名称只交付
-    最后一次请求的结果或错误。文字试排与配色示例使用独立队列。
+    Previews.submit(name, build, display, failed) 在后台调用 build(stop)，
+    每个名称只交付最新请求的结果或错误。文字试排独立执行，示例排版允许
+    新进程与旧进程的回收重叠。idle 表示当前结果已交付或取消，drained
+    表示后台任务已全部退出。close 撤销请求，shutdown 在窗口销毁前回收线程。
     Images 供 QML 按名称读取预览图。
 
 年度回顾与分享

@@ -1,14 +1,20 @@
 """验证蒙版预览的尺寸限制、布局复用和字体选择。"""
 
 import logging
+import os
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from io import BytesIO
+from multiprocessing import active_children, parent_process
+from threading import Event
 from unittest.mock import Mock, patch
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from wordkeep.application.cloud import MaskLayoutCache
 from wordkeep.application.cloud import preview as mask_preview
+from wordkeep.application.cloud.sample_process import prepare_in_process
 from wordkeep.engines.cloud import generate_text_mask
 from wordkeep.engines.cloud.images import decode_mask
 
@@ -20,6 +26,57 @@ def test_preview_cache_is_local_to_the_workbench():
     assert first.get_or_create(b"mask", None, (), build) is None
     assert second.get_or_create(b"mask", None, (), build) is not None
     assert build.call_count == 2
+
+
+def _crash_sample():
+    """模拟子进程在发送布局前退出。"""
+    if parent_process() is None:
+        raise AssertionError("预览排版需要在独立进程内运行")
+    os._exit(1)
+
+
+def test_cancel_before_launch_and_reap_after_worker_failure():
+    """启动前取消、异常退出及下一次正常执行都要回收资源。"""
+    existing = set(active_children())
+    stop = Event()
+    stop.set()
+    with pytest.raises(CancelledError):
+        prepare_in_process(_crash_sample, stop)
+    with pytest.raises(RuntimeError, match="排版进程意外退出"):
+        prepare_in_process(_crash_sample, Event())
+    cache = MaskLayoutCache.prepare((b"mask", None, ()), Event())
+    assert cache.png("ocean") is None
+    assert not set(active_children()) - existing
+
+
+def test_late_layout_cannot_replace_newer_cache_or_restore_cleared_cache():
+    """同步调用在锁外排版，先返回的新布局与之后的清理都优先于旧结果。"""
+    cache = MaskLayoutCache()
+    started, release = Event(), Event()
+
+    def hold():
+        started.set()
+        if not release.wait(20):
+            raise TimeoutError("等待允许旧排版完成")
+        return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for clear in (False, True):
+            started.clear()
+            release.clear()
+            future = pool.submit(cache.get_or_create, b"old", None, (), hold)
+            try:
+                assert started.wait(10)
+                if clear:
+                    cache.clear()
+                else:
+                    new = pool.submit(cache.get_or_create, b"new", None, (), object)
+                    assert new.result(timeout=10) is not None
+            finally:
+                release.set()
+            future.result(timeout=10)
+            assert not cache.matches((b"old", None, ()))
+            assert cache.matches((b"new", None, ())) == (not clear)
 
 
 def test_mask_sample_recolors_one_bounded_layout(font_path, monkeypatch, caplog):
