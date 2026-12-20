@@ -200,7 +200,6 @@ ApplicationWindow {
                             AnnualPane {
                                 id: annual
                                 api: root.controller
-                                windowWidth: root.width
                             }
                         }
                     }

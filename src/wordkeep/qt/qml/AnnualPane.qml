@@ -5,10 +5,9 @@ import QtQuick.Layouts
 Item {
     id: pane
     required property var api
-    required property int windowWidth
     readonly property var work: api.state
     readonly property var report: api.annual
-    readonly property int inset: Math.min(56, Math.max(16, Math.round(windowWidth * 0.04)))
+    readonly property int inset: Math.min(56, Math.max(16, Math.round(width * 0.07)))
 
     EmptyState {
         visible: !pane.report.hasPosts
@@ -31,14 +30,17 @@ Item {
             x: (scroller.width - width) / 2
             y: 32
             width: Math.min(780, Math.max(0, scroller.width - 2 * pane.inset))
+            // 按扣除页边距后的行宽排版，拖动分栏与调整窗口走同一套规则。
+            readonly property real scaleRatio: Math.max(0, Math.min(1, (width - 420) / (680 - 420)))
             spacing: 0
             Label {
+                objectName: "annualTitle"
                 text: pane.report.year + " 年度回顾"
                 color: Theme.green
                 font.family: pane.api.readingFamily
-                font.pixelSize: Math.min(46, Math.max(30, Math.round(pane.windowWidth * 0.04)))
+                font.pixelSize: Math.round(32 + 8 * article.scaleRatio)
                 font.weight: Font.DemiBold
-                Layout.bottomMargin: 16
+                Layout.bottomMargin: Math.round(10 + 2 * article.scaleRatio)
             }
             Label {
                 objectName: "annualExcluded"
@@ -59,9 +61,9 @@ Item {
                 wrapMode: Text.Wrap
                 color: Theme.ink
                 font.family: pane.api.readingFamily
-                font.pixelSize: Math.min(25, Math.max(18, Math.round(pane.windowWidth * 0.0215)))
+                font.pixelSize: Math.round(18 + 4 * article.scaleRatio)
                 lineHeightMode: Text.FixedHeight
-                lineHeight: Math.round(font.pixelSize * 1.6)
+                lineHeight: Math.round(font.pixelSize * 1.55)
             }
 
             Divider {

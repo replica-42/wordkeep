@@ -175,6 +175,10 @@ Item {
             verify(text.text.includes("PySide6"))
             keyClick(Qt.Key_Down)
             verify(text.text.includes("GNU LESSER GENERAL PUBLIC LICENSE"))
+            const font = choice.find("思源宋体 CN · SIL OFL 1.1")
+            verify(font >= 0)
+            choice.currentIndex = font
+            verify(text.text.includes("SIL OPEN FONT LICENSE Version 1.1"))
             keyClick(Qt.Key_Escape)
             tryCompare(settings, "licenseOpen", false)
             verify(workbench.state.settings)

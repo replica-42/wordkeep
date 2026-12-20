@@ -7,13 +7,14 @@ from unittest.mock import patch
 
 import pytest
 from PySide6.QtCore import QObject, Qt, QUrl, QUrlQuery
+from PySide6.QtGui import QRawFont
 from PySide6.QtTest import QTest
 
 from tests.qt.ui import launch
 from wordkeep.application import Preferences, Reason, Status, WorkbenchAPI
 from wordkeep.domain.cloud import TextMaskSettings
 from wordkeep.domain.wordlists import Membership
-from wordkeep.qt.adapters import license_files
+from wordkeep.qt.adapters import license_files, reading_family, reading_font
 from wordkeep.qt.viewmodels.settings import SettingsSession
 
 
@@ -40,6 +41,7 @@ def test_document_rows_resize_after_import_and_removal(ui):
     ui.click("acceptImport")
     ui.resize(900, 660)
     ui.click("openArticle0")
+    assert ui.item("articleText").property("font").family() == reading_family()
     assert ui.work.documents.document["plain"] == "沿海边散步。"
     updates = []
     ui.work.documents.pageChanged.connect(
@@ -330,6 +332,17 @@ def test_mac_instance_forwards_activation(ui):
         activate.assert_called_once()
 
 
+def test_reading_font(qapp):
+    """界面和分享卡使用同一内置字体，中文与数字由字体自身提供。"""
+    family = reading_family()
+    assert family in {"Source Han Serif CN VF", "思源宋体 CN VF"}
+    for bold in (False, True):
+        font = reading_font(22, bold=bold)
+        assert font.family() == family
+        raw = QRawFont.fromFont(font)
+        assert all(raw.supportsCharacter(ord(c)) for c in "年度回顾0123456789，。:–")
+
+
 def test_local_licenses(tmp_path):
     """关于页列出的每份许可都应返回对应文件的完整正文。"""
     api = WorkbenchAPI(Preferences(tmp_path))
@@ -338,6 +351,11 @@ def test_local_licenses(tmp_path):
         session = SettingsSession(api, parent)
         files = license_files()
         assert session.aboutInfo()["licenses"] == list(files)
+        font_license = session.licenseText("思源宋体 CN · SIL OFL 1.1")
+        assert (
+            "Adobe" in font_license
+            and "SIL OPEN FONT LICENSE Version 1.1" in font_license
+        )
         for name, path in files.items():
             expected = path.read_text(encoding="utf-8").strip()
             assert expected and session.licenseText(name) == expected

@@ -1,5 +1,10 @@
 [
   {
+    "file": "SourceHanSerifCN-OFL.txt",
+    "source": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/LICENSE.txt",
+    "sha256": "9ff5bb567e1b92c801fc1069e5fbf992ff8efccacb9db94e5959a5b3ba9bb903"
+  },
+  {
     "file": "CC-BY-NC-SA-4.0.txt",
     "source": "https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode.txt",
     "sha256": "1349a4b6148492b44f629e64eed676612e234fe9a839e4f3b277c1482c8849f1",

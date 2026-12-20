@@ -33,6 +33,8 @@ def test_release_copies_only_runtime_model_and_desktop_data(tmp_path, monkeypatc
     monkeypatch.setattr(sys, "_MEIPASS", str(frozen), raising=False)
     data = resources.application_data(version)
     assert all(Path(source).exists() for source, _ in data)
+    assets = next(Path(source) for source, dest in data if dest == "wordkeep/qt/assets")
+    assert (assets / "fonts/SourceHanSerifCN-VF.ttf").is_file()
     # PyInstaller 将目录内容直接放到目标，单个文件则保留其文件名。
     targets = {
         frozen / folder / (Path(source).name if Path(source).is_file() else "")
@@ -64,6 +66,9 @@ def test_about_licenses_match_the_installed_files(tmp_path, monkeypatch, platfor
     monkeypatch.setattr(sys, "executable", str(executable))
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert (
+        license_files()["思源宋体 CN · SIL OFL 1.1"].name == "SourceHanSerifCN-OFL.txt"
+    )
     assert all(
         p.is_relative_to(tmp_path) and p.stat().st_size
         for p in license_files().values()

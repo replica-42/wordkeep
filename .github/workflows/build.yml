@@ -68,11 +68,13 @@ jobs:
           Assert-WordkeepUserData 'upgrade'
           foreach ($file in @('_internal/resources/hanlp/executorch/encode.pte',
                               '_internal/wordkeep/qt/qml/Main.qml',
+                              '_internal/wordkeep/qt/assets/fonts/SourceHanSerifCN-VF.ttf',
                               '_internal/wordkeep/agent/plugins/skills/wordkeep/SKILL.md',
                               '_internal/wordkeep/agent/plugins/templates/agent-plugins/plugin.json',
                               '_internal/wordkeep/agent/plugins/templates/agent-plugins/mcp.json',
                               '_internal/wordkeep/agent/plugins/templates/claude/plugin.json',
                               '_internal/wordkeep/agent/plugins/templates/claude/mcp.json',
+                              'licenses/SourceHanSerifCN-OFL.txt',
                               'licenses/packages.json')) {
             if (!(Test-Path -LiteralPath (Join-Path $destination $file))) { throw "Missing $file" }
           }

@@ -63,6 +63,7 @@ def license_files() -> dict[str, Path]:
         "Qt · GPL 3.0": qt / "GPL-3.0-only.txt",
         "HanLP 模型 · CC BY-NC-SA 4.0": model,
         "Remix Icon": icons,
+        "思源宋体 CN · SIL OFL 1.1": folder / "SourceHanSerifCN-OFL.txt",
     }
 
 

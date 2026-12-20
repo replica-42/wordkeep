@@ -118,7 +118,8 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             text: clock.timeWindow(clock.currentHour)
             font.family: clock.api.readingFamily
-            font.pixelSize: Math.round(clock.diameter * 0.08)
+            // 在两侧柱条之间给最宽的时间范围留出空隙。
+            font.pixelSize: Math.round(clock.diameter * 0.07)
             color: Theme.green
         }
         Label {

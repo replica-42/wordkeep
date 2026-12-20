@@ -9,7 +9,9 @@
     Images 供 QML 按名称读取预览图。
 
 年度回顾与分享
-    reading_family() 选择可用的阅读字体。calendar 和 keyword_layout 返回
+    reading_family() 在 Qt 应用内注册思源宋体 CN 并返回字体族名。
+    reading_font(size, bold=False) 按像素字号和字重创建同族字体。
+    calendar 和 keyword_layout 返回
     日历与关键词布局数据，narrative 返回回顾富文本。CARD_THEMES 按展示顺序
     提供插画与主色、强调色，render_card 按所选主题绘制 900 × 1350 的 QImage。
     destination(filename) 提供保存对话框的初始 QUrl。export_path(path, suffix)
@@ -32,12 +34,12 @@ from wordkeep.qt.adapters.annual import (
     calendar,
     keyword_layout,
     narrative,
-    reading_family,
     render_card,
 )
 from wordkeep.qt.adapters.background import Previews
 from wordkeep.qt.adapters.card_art import CARD_THEMES
 from wordkeep.qt.adapters.dispatch import Dispatcher
+from wordkeep.qt.adapters.fonts import reading_family, reading_font
 from wordkeep.qt.adapters.images import Images, destination, export_path, save_export
 from wordkeep.qt.adapters.instance import InstanceLock
 
@@ -55,6 +57,7 @@ __all__ = [
     "narrative",
     "keyword_layout",
     "reading_family",
+    "reading_font",
     "render_card",
     "Images",
     "destination",

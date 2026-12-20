@@ -147,7 +147,9 @@ uv run --no-sync python -m tools.bundle dist
 | macOS | `dist/wordkeep-app.app` | `dist/installer/wordkeep-qt-<版本>-mac-arm64.dmg` |
 | Windows | `dist/wordkeep-app/wordkeep-app.exe` | `dist/installer/wordkeep-qt-<版本>-win-x64.exe` |
 
-[构建脚本](../tools/bundle/)调用 [PyInstaller 配置](../tools/bundle/wordkeep.spec)，从与开发环境相同的入口收集运行库、QML、图标、技能、插件模板和版本文件。推理图、分词器、字符映射和标签按[模型清单接口](../src/wordkeep/infrastructure/models/__init__.py)打包。许可目录里的 `packages.json` 列出实际随包依赖及对应的许可文本。
+[构建脚本](../tools/bundle/)调用 [PyInstaller 配置](../tools/bundle/wordkeep.spec)，从与开发环境相同的入口收集运行库、QML、图标、阅读字体、技能、插件模板和版本文件。推理图、分词器、字符映射和标签按[模型清单接口](../src/wordkeep/infrastructure/models/__init__.py)打包。许可目录里的 `packages.json` 列出实际随包的 Python 依赖及对应的许可文本。
+
+更新阅读字体时，使用 [Adobe 发布的简体中文可变 TTF](https://github.com/adobe-fonts/source-han-serif/tree/release/Variable/TTF/Subset)，替换 [assets/fonts](../src/wordkeep/qt/assets/fonts) 下的原始文件。同步核对[许可原文](../resources/licenses/SourceHanSerifCN-OFL.txt)、[许可来源和校验值](../resources/licenses/sources.json)以及[第三方声明](../resources/licenses/THIRD_PARTY_NOTICES.md)中的版本。桌面应用在「设置 → 关于 → 开源许可」提供离线查阅。
 
 Windows 使用 [NSIS](../tools/bundle/installer.nsi)，沿用原安装目录、注册表标识和卸载入口。配置 `WIN_CSC_LINK` 后，构建脚本会签名应用、卸载程序和安装包。macOS 默认使用临时签名。配置 Developer ID 后对应用和 DMG 签名，公证凭据齐全时再提交公证并装订票据。
 

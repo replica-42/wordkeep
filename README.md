@@ -59,7 +59,9 @@ uv run --no-sync python -m tools.bundle dist
 
 ## 许可
 
-项目代码使用 [MIT 许可证](LICENSE)。依赖和模型许可见
+项目代码使用 [MIT 许可证](LICENSE)。内置阅读字体[思源宋体 CN](https://github.com/adobe-fonts/source-han-serif) 使用 [SIL Open Font License 1.1](resources/licenses/SourceHanSerifCN-OFL.txt)。
+
+其他依赖和模型许可见
 [Qt 许可声明](resources/licenses/qt/NOTICE.md)、
 [图标许可声明](resources/licenses/Remix-Icon-NOTICE.txt)和
 [第三方组件与模型声明](resources/licenses/THIRD_PARTY_NOTICES.md)。

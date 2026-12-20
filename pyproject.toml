@@ -4,7 +4,7 @@ version = "1.0.0-rc.1"
 description = "Wordkeep desktop application for text analysis and word clouds"
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "resources/licenses/SourceHanSerifCN-OFL.txt"]
 authors = [{ name = "replica42", email = "replica42@outlook.com" }]
 requires-python = ">=3.14,<3.15"
 dependencies = [

@@ -15,7 +15,13 @@
 
 ## 字体与字号
 
-操作控件继承 Qt 系统界面字体，便于扫读数字、表格和菜单。标题、例句、原文和年度叙述使用阅读字体。QML 绑定 `readingFamily`，Python 绘制时使用 [annual.py](../src/wordkeep/qt/adapters/annual.py) 的 `reading_font()`。按顺序选用 Songti SC、Noto Serif CJK SC、SimSun、Georgia，最后回退到 `serif`。
+按内容用途选字体。字号和间距使用 Qt 逻辑像素，分享卡使用成品像素。
+
+- **阅读内容**统一使用内置的[思源宋体 CN 可变字体](../src/wordkeep/qt/assets/fonts/SourceHanSerifCN-VF.ttf)。内容标题、例句、原文、年度叙述、年度关键词、时段图中央的时间和分享卡都用同一字体排中文和数字。
+- **操作控件**继承 Qt 系统界面字体，包括按钮、输入框、菜单、词频表数据、日历标签和辅助说明。
+- **词云与文字蒙版**使用各自的排版选项，保留用户选定的系统字体或外部字体文件。
+
+[fonts.py](../src/wordkeep/qt/adapters/fonts.py) 在应用内注册一次字体。QML 绑定 `readingFamily`，Python 用 `reading_font()` 测量关键词和绘制分享卡，两端共用 Qt 实际返回的族名。加载失败时记录警告，依次选用 Songti SC、Noto Serif CJK SC、SimSun、Georgia、`serif`。
 
 | 用途 | 字号 | 样式 |
 | --- | --- | --- |
@@ -24,7 +30,13 @@
 | 原文摘要和例句 | `bodySize` 14 | 阅读字体，例句行高 132% |
 | 原文阅读 | `readingSize` 16、`readingTitleSize` 24 | 正文行高 140%，标题加粗 |
 | 设置分组、预览与排版标题 | `sectionSize` 16、`titleSize` 20 | 阅读字体，深绿 |
-| 年度回顾 | `annualSectionSize` 23 | 章节标题加粗。年份标题随窗口宽度取 30–46 px，叙述取 18–25 px，按字号的 1.6 倍取整设置固定像素行高 |
+| 年度回顾标题 | 32–40 | 深绿，600 字重，标题下留 10–12 px |
+| 年度叙述 | 18–22 | 正文 400 字重，行高 28–34 px。重点数据及关键词使用深绿、600 字重，字号与正文一致 |
+| 年度章节标题 | `annualSectionSize` 23 | 深绿、加粗 |
+
+[年度回顾](../src/wordkeep/qt/qml/AnnualPane.qml) 按右栏扣除页边距后的正文宽度排版。正文宽度在 420 px 及以下取最小字号，在 680 px 及以上取最大字号，中间线性过渡并取整。拖动分栏时同步调整标题、正文和标题下间距。正文行高取字号的 1.55 倍并四舍五入。
+
+叙述中的数字与单位用约 3 px 的不换行空格连接。短关键词尽量整词换行。时段图中央的时间字号取图表直径的 7%，给两侧柱条留出间距。
 
 首屏提问在 22–40 px 之间随栏宽调整。长文保留换行。原文命中词用浅绿底、深绿字和 600 字重标出，具体富文本样式见 [tables.py](../src/wordkeep/qt/viewmodels/tables.py)。
 
@@ -57,7 +69,7 @@
 - **插画**沿用套色版画风格。除去纸面留白，主色系约占着墨面积的 80%。用同色系的明度和色度变化区分远近、受光和阴影。另选两到三种辅助色，集中在灯光、屋顶、树叶等局部。
 - **素材**使用 2∶3 的 8 位索引色 PNG，放在 [assets/cards](../src/wordkeep/qt/assets/cards)。缩略图与成品保留原稿套色，将红、绿、蓝三个通道均达到 236 的近白色统一为纸色。
 - **构图**以 900 × 1350 px 成品为准。顶部 600 px 留给标题和年度叙述。左侧从 x=72 到 516、下至 y=856 留给最多 72 字的摘句，日期下方留白至 y=910。主景集中在右侧和底部。
-- **排版**使用 64 px 标题、39 px 叙述和 31 px 摘句。预览与导出共用 [annual.py](../src/wordkeep/qt/adapters/annual.py) 的 `render_card()` 绘制结果。
+- **排版**使用思源宋体 CN。署名和年份 27 px，标题 64 px，叙述 39 px，摘句 31 px，日期 25 px。预览与导出共用 [annual.py](../src/wordkeep/qt/adapters/annual.py) 的 `render_card()` 绘制结果。
 
 ## 文案与状态
 

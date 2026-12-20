@@ -1,6 +1,7 @@
 # Third-party notices
 
-The release includes CPython, Python runtime dependencies and HanLP model resources.
+The release includes CPython, Python runtime dependencies, Source Han Serif CN
+and HanLP model resources.
 Copyright notices and full license texts are distributed in `licenses/`;
 `licenses/packages.json` records bundled dependency versions and license paths.
 Python notices include the PyInstaller bootloader.
@@ -12,7 +13,17 @@ Python notices include the PyInstaller bootloader.
 - Copyright (c) 2012 Andreas Christian Mueller.
 
 The original copyright and full MIT notice are included in `licenses/python/wordcloud/`.
-Wordkeep uses fonts selected by the user.
+Word clouds and text masks use fonts selected by the user.
+
+## Source Han Serif CN
+
+Wordkeep uses the unmodified Simplified Chinese variable font for reading,
+annual reviews and share cards.
+
+- [Source Han Serif CN 2.003](https://github.com/adobe-fonts/source-han-serif/blob/release/Variable/TTF/Subset/SourceHanSerifCN-VF.ttf)
+- Copyright 2017–2022 Adobe, with Reserved Font Name "Source".
+- SIL Open Font License 1.1. The full copyright notice and license are included
+  in `licenses/SourceHanSerifCN-OFL.txt`.
 
 ## HanLP model resources
 

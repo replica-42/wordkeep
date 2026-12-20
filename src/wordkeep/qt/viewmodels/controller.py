@@ -58,7 +58,6 @@ class Workbench(Reading):
         self._geometry = QSettings(
             str(preferences.profile / "settings.ini"), QSettings.Format.IniFormat
         )
-        self._reading_family = reading_family()
         self._last = self.api.snapshot()
         self._review = self.api.workspace.review_result
         self.result_index = 0
@@ -183,8 +182,8 @@ class Workbench(Reading):
 
     @Property(str, constant=True)
     def readingFamily(self) -> str:
-        """返回当前系统可用的阅读字体。"""
-        return self._reading_family
+        """返回界面和分享卡共用的阅读字体族名。"""
+        return reading_family()
 
     @Property(bool, constant=True)
     def macDesktop(self) -> bool:

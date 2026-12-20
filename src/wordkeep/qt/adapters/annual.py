@@ -9,8 +9,6 @@ from typing import Any
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
-    QFont,
-    QFontDatabase,
     QFontMetricsF,
     QImage,
     QPainter,
@@ -22,25 +20,10 @@ from PySide6.QtGui import (
 from wordkeep.domain.sources import AnnualSummary
 from wordkeep.engines.analysis import Term
 from wordkeep.qt.adapters.card_art import CARD_THEMES, CardTheme
+from wordkeep.qt.adapters.fonts import reading_font
 
 HEAT_COLORS = ("#e7eeeb", "#d2ddc8", "#aec6a8", "#72957a", "#386348")
 GREEN = "#28573f"
-READING_FAMILIES = ("Songti SC", "Noto Serif CJK SC", "SimSun", "Georgia")
-
-
-def reading_font(size: int, *, bold: bool = False) -> QFont:
-    """按像素大小和字重创建阅读字体。"""
-    font = QFont()
-    font.setFamilies([*READING_FAMILIES, "serif"])
-    font.setPixelSize(size)
-    font.setBold(bold)
-    return font
-
-
-def reading_family() -> str:
-    """从系统可用字体中选取阅读字体。"""
-    families = set(QFontDatabase.families())
-    return next((name for name in READING_FAMILIES if name in families), "serif")
 
 
 def narrative(
@@ -51,6 +34,14 @@ def narrative(
     card: CardTheme | None = None,
 ) -> str:
     """以指定人称组织年度统计，分享卡使用适合导出的字号。"""
+    # 思源宋体 CN 的空格宽度约为字号的四分之一。屏幕上用 12 px
+    # 的不换行空格，让数字和单位相隔约 3 px，分享卡保留印刷字号。
+    gap = '<span style="font-size:12px">&nbsp;</span>'
+    before_number = " " if card else gap
+
+    def phrase(text: str) -> str:
+        """用 WORD JOINER 让短词整体换行，长词和含符号的词保留原有换行点。"""
+        return "\u2060".join(text) if len(text) <= 6 and text.isalpha() else text
 
     def emphasize(text: str, tone: str = "") -> str:
         """转义动态文本，用对应的字号和颜色突出回顾正文或分享卡中的数据。"""
@@ -58,36 +49,39 @@ def narrative(
             color = card.accent if tone in ("warm", "total") else card.primary
             size = 53 if tone == "total" else 44
             style = f"color:{color};font-size:{size}px"
-        else:
-            style = f"color:{GREEN}"
-            if tone == "total":
-                style += ";font-size:132%"
-        label = escape(text).replace(" ", "&nbsp;")
-        return f'<strong style="{style}">{label}</strong>'
+            label = escape(text).replace(" ", "&nbsp;")
+            return f'<strong style="{style}">{label}</strong>'
+        label = escape(text).replace(" ", gap)
+        return f'<span style="color:{GREEN};font-weight:600">{label}</span>'
 
     days = emphasize(f"{summary.active_days:,} 天")
     total = emphasize(f"{len(summary.records):,} 条", "total")
-    story = f"这一年，{subject}在 {days}里留下了 {total}记录。"
+    record = phrase("记录")
+    story = (
+        f"这一年，{escape(subject)}在{before_number}{days}里留下了"
+        f"{before_number}{total}{record}。"
+    )
     month = summary.peak_month
     hour = summary.peak_hour
     if month is not None:
         label_month = emphasize(f"{month} 月")
         peak = emphasize(f"{summary.months[month - 1]:,} 条")
-        story += f"{label_month}最多，有 {peak}。"
+        story += f"{label_month}{phrase('最多')}，有{before_number}{peak}。"
     if hour is not None:
         if hour == 23:
             period = "晚上 11 点到午夜"
         elif hour >= 18:
             period = f"晚上 {hour - 12} 点到 {hour - 11} 点"
         elif hour == 0:
-            period = "午夜到凌晨 1 点"
+            period = f"{phrase('午夜到凌晨')} 1 点"
         else:
             period = f"{hour} 点到 {hour + 1} 点"
-        story += f"记录最集中的时段是 {emphasize(period, 'warm')}。"
+        space = before_number if card or period[0].isdigit() else ""
+        story += f"{record}最集中的时段是{space}{emphasize(period, 'warm')}。"
     if term:
-        word = emphasize(f"「{term.text}」", "warm")
+        word = emphasize(f"「{phrase(term.text)}」", "warm")
         docs = emphasize(f"{term.document_count:,} 条")
-        story += f"{word}出现在 {docs}原文中。"
+        story += f"{word}出现在{before_number}{docs}原文中。"
     return story
 
 
@@ -200,9 +194,7 @@ def render_card(
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
     painter.setPen(QColor(theme.primary))
-    font = QFont()
-    font.setPixelSize(27)
-    painter.setFont(font)
+    painter.setFont(reading_font(27))
     painter.drawText(72, 91, "拾言 Wordkeep")
     painter.drawText(
         QRectF(70, 54, 758, 50), Qt.AlignmentFlag.AlignRight, str(summary.year)

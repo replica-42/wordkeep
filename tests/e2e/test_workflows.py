@@ -331,11 +331,22 @@ class Workflows(WindowCase):
             ui.ready()
             self.assertIn("原文", ui.item("sourcesTab").property("text"))
             story = ui.item("annualStory")
-            self.assertAlmostEqual(
-                story.property("lineHeight") / story.property("font").pixelSize(),
-                1.6,
-                delta=0.04,
-            )
+            title = ui.item("annualTitle")
+            split = ui.item("workspaceSplit")
+            ui.resize(1440, 1000)
+            # 固定窗口尺寸，只改变右栏的可用行宽。
+            for left, heading, body, line in [
+                (split.width(), 32, 18, 28),
+                (0, 40, 22, 34),
+            ]:
+                split.resizeFirst(left)
+                ui.frame()
+                self.assertEqual(title.property("font").pixelSize(), heading)
+                self.assertEqual(story.property("font").pixelSize(), body)
+                self.assertEqual(story.property("lineHeight"), line)
+                self.assertEqual(story.property("font").family(), ui.work.readingFamily)
+            split.reset()
+            ui.frame()
             self.assertNotIn("时段", ui.item("reviewPeriodHint").property("text"))
             ui.click("filesTab")
             ui.click("reviewMonth-3")
