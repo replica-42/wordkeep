@@ -2,18 +2,21 @@
 
 import html
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from concurrent.futures import CancelledError
 from dataclasses import dataclass, field
-from itertools import zip_longest
+from threading import Event
 
 from wordkeep.engines.analysis.candidates import Lexicon, candidates
 from wordkeep.engines.analysis.types import (
     AnalysisConfig,
     AnalysisResult,
     Annotator,
+    DocumentStatistics,
     Post,
     Source,
     Term,
+    WordCount,
     WordLists,
 )
 
@@ -30,15 +33,137 @@ def _sentences(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[。！？!?])|\n+", text) if s.strip()]
 
 
-@dataclass
+# 同一词可同时来自多种识别途径。只给最终词频表构造来源集合。
+_BITS: dict[Source, int] = {"pos": 1, "entity": 2, "dictionary": 4}
+
+
+def analyze_documents(
+    posts: Iterable[Post],
+    config: AnalysisConfig,
+    *,
+    word_lists: WordLists,
+    annotator: Annotator,
+) -> dict[str, DocumentStatistics]:
+    """按原文切分统计，跨篇批量标注。最少出现次数留到范围汇总时判断。"""
+    words = word_lists.dictionary | word_lists.stopwords
+    lexicon = Lexicon(words)
+    lengths: dict[str, int] = {}
+    sentences: list[str] = []
+    for post in posts:
+        if not isinstance(post.id, str) or not post.id.strip():
+            raise ValueError("post id must be nonempty text")
+        if not isinstance(post.text, str):
+            raise ValueError(f"post {post.id!r}: text must be a string")
+        if post.id in lengths:
+            raise ValueError(f"duplicate post id: {post.id}")
+        parts = _sentences(post.text)
+        lengths[post.id] = len(parts)
+        sentences.extend(parts)
+
+    annotations = iter(annotator.annotate(sentences, words) if sentences else ())
+    # 临时表随本次调用释放，重复的不可变条目由各篇共享。
+    shared: dict[WordCount, WordCount] = {}
+    result: dict[str, DocumentStatistics] = {}
+    offset = 0
+    for key, size in lengths.items():
+        counts: dict[str, tuple[int, int]] = {}
+        examples: dict[str, list[str]] = {}
+        for index in range(offset, offset + size):
+            text = sentences[index]
+            annotation = next(annotations, None)
+            if annotation is None:
+                raise ValueError("annotation count does not match sentence count")
+            if annotation.text != text:
+                raise ValueError("annotation order does not match input sentences")
+            for candidate in candidates(
+                annotation, lexicon, word_lists, config.min_word_length
+            ):
+                word = candidate.text
+                count, mask = counts.get(word, (0, 0))
+                counts[word] = count + 1, mask | _BITS[candidate.source]
+                if config.max_examples:
+                    lines = examples.setdefault(word, [])
+                    if len(lines) < config.max_examples and text not in lines:
+                        lines.append(text)
+        offset += size
+        terms = []
+        for word, (count, mask) in counts.items():
+            row = (word, count, mask)
+            terms.append(shared.setdefault(row, row))
+        result[key] = DocumentStatistics(
+            size, tuple(terms), tuple(tuple(lines) for lines in examples.values())
+        )
+    if next(annotations, None) is not None:
+        raise ValueError("annotation count does not match sentence count")
+    return result
+
+
+@dataclass(slots=True)
 class _Stats:
-    """累计单个词的出现次数，分别对例句和文档标识去重。"""
+    """合并同一词的次数和来源，按原文顺序保留例句及其首个出处。"""
 
     occurrences: int = 0
+    mask: int = 0
     posts: set[str] = field(default_factory=set)
-    sources: set[Source] = field(default_factory=set)
-    examples: list[str] = field(default_factory=list)
-    example_post_ids: list[str] = field(default_factory=list)
+    examples: dict[str, str] = field(default_factory=dict)
+
+
+def aggregate(
+    documents: Mapping[str, DocumentStatistics],
+    config: AnalysisConfig,
+    *,
+    word_lists: WordLists,
+    cancelled: Event | None = None,
+) -> AnalysisResult:
+    """按映射顺序汇总同一分词条件下的原文，允许调整最少出现次数。
+
+    >>> docs = {key: DocumentStatistics(1, (("咖啡", 1, 1),)) for key in "ab"}
+    >>> aggregate(docs, AnalysisConfig(), word_lists=WordLists()).frequencies
+    {'咖啡': 2}
+    """
+    stats: dict[str, _Stats] = {}
+    sentences = 0
+    for key, doc in documents.items():
+        if cancelled is not None and cancelled.is_set():
+            raise CancelledError
+        sentences += doc.sentence_count
+        for index, (word, count, mask) in enumerate(doc.terms):
+            entry = stats.get(word)
+            if entry is None:
+                entry = stats[word] = _Stats()
+            entry.occurrences += count
+            entry.mask |= mask
+            entry.posts.add(key)
+            if doc.examples and len(entry.examples) < config.max_examples:
+                for line in doc.examples[index]:
+                    entry.examples.setdefault(line, key)
+                    if len(entry.examples) == config.max_examples:
+                        break
+
+    terms = []
+    # 逐词释放可变的命中集合，避免在构造最终结果时同时保留两份完整索引。
+    while stats:
+        if cancelled is not None and cancelled.is_set():
+            raise CancelledError
+        word, entry = stats.popitem()
+        if (
+            entry.occurrences < config.min_occurrences
+            and word not in word_lists.dictionary
+        ):
+            continue
+        terms.append(
+            Term(
+                word,
+                entry.occurrences,
+                len(entry.posts),
+                frozenset(name for name, bit in _BITS.items() if entry.mask & bit),
+                tuple(entry.examples),
+                tuple(entry.examples.values()),
+                frozenset(entry.posts),
+            )
+        )
+    terms.sort(key=lambda term: (-term.occurrences, term.text))
+    return AnalysisResult(tuple(terms), len(documents), sentences)
 
 
 def analyze(
@@ -74,56 +199,7 @@ def analyze(
     >>> result.terms[0].document_count, result.terms[0].examples
     (2, ('咖啡。',))
     """
-    words = word_lists.dictionary | word_lists.stopwords
-    lexicon = Lexicon(words)
-    ids: set[str] = set()
-    post_ids: list[str] = []
-    sentences: list[str] = []
-    for post in posts:
-        if not isinstance(post.id, str) or not post.id.strip():
-            raise ValueError("post id must be nonempty text")
-        if not isinstance(post.text, str):
-            raise ValueError(f"post {post.id!r}: text must be a string")
-        if post.id in ids:
-            raise ValueError(f"duplicate post id: {post.id}")
-        ids.add(post.id)
-        for sentence in _sentences(post.text):
-            post_ids.append(post.id)
-            sentences.append(sentence)
-    if not sentences:
-        return AnalysisResult((), len(ids), 0)
-
-    stats: dict[str, _Stats] = {}
-    annotations = annotator.annotate(sentences, words)
-    # 保留较长一侧的尾项，确保多返回或漏返回的句子都能被发现。
-    for post_id, text, annotation in zip_longest(post_ids, sentences, annotations):
-        if post_id is None or text is None or annotation is None:
-            raise ValueError("annotation count does not match sentence count")
-        if annotation.text != text:
-            raise ValueError("annotation order does not match input sentences")
-        for candidate in candidates(
-            annotation, lexicon, word_lists, config.min_word_length
-        ):
-            entry = stats.setdefault(candidate.text, _Stats())
-            entry.occurrences += 1
-            entry.posts.add(post_id)
-            entry.sources.add(candidate.source)
-            if len(entry.examples) < config.max_examples and text not in entry.examples:
-                entry.examples.append(text)
-                entry.example_post_ids.append(post_id)
-    terms = tuple(
-        Term(
-            text,
-            entry.occurrences,
-            len(entry.posts),
-            frozenset(entry.sources),
-            tuple(entry.examples),
-            tuple(entry.example_post_ids),
-            frozenset(entry.posts),
-        )
-        for text, entry in sorted(
-            stats.items(), key=lambda pair: (-pair[1].occurrences, pair[0])
-        )
-        if entry.occurrences >= config.min_occurrences or text in word_lists.dictionary
+    documents = analyze_documents(
+        posts, config, word_lists=word_lists, annotator=annotator
     )
-    return AnalysisResult(terms, len(ids), len(sentences))
+    return aggregate(documents, config, word_lists=word_lists)

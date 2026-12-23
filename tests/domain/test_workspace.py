@@ -5,11 +5,17 @@ from datetime import date
 
 import pytest
 
-from wordkeep.domain.analysis import AnalysisCache, AnalysisInputs, StaleReason
+from wordkeep.domain.analysis import AnalysisInputs, StaleReason
 from wordkeep.domain.sources import Scope
 from wordkeep.domain.wordlists import WordListSnapshot
 from wordkeep.domain.workspace import Workspace
-from wordkeep.engines.analysis import AnalysisConfig, AnalysisResult, Post, Term
+from wordkeep.engines.analysis import (
+    AnalysisConfig,
+    AnalysisResult,
+    DocumentStatistics,
+    Post,
+    Term,
+)
 
 
 def test_workspaces_own_separate_caches(work, records, result):
@@ -23,16 +29,25 @@ def test_workspaces_own_separate_caches(work, records, result):
     assert work.lookup(work.request()) is result
 
 
-def test_cache_key_preserves_order_and_evicts_least_recent(result):
-    cache = AnalysisCache()
-    posts = tuple(Post(str(i), "原文") for i in range(8))
-    cache.remember(posts, result)
-    assert cache.lookup(posts[::-1]) is None
-    for post in posts[:-1]:
-        cache.remember((post,), result)
-    assert cache.lookup(posts) is result
-    cache.remember(posts[-1:], result)
-    assert cache.lookup(posts[:1]) is None and cache.lookup(posts) is result
+def test_document_statistics_survive_filters_and_drop_removed_ids(work, records):
+    """空篇和低频词都要保留，重新导入相同标识后也要重新分词。"""
+    work.replace_documents(records)
+    request = work.request()
+    rows = {p.id: DocumentStatistics(0, ()) for p in request.posts}
+    with pytest.raises(ValueError, match="逐篇统计"):
+        work.accept_analysis(request, AnalysisResult((), 4, 0), added={})
+    assert work.missing_count == 4
+    work.accept_analysis(request, AnalysisResult((), 4, 0), added=rows)
+    work.set_year(2024)
+    assert work.missing_count == 0
+    assert list(work.statistics_for(work.request())) == ["c", "b", "a"]
+    work.remove_document("d")
+    work.append_documents((records[3],))
+    work.set_year(None)
+    assert work.missing_count == 1
+    assert "d" not in work.statistics_for(work.request())
+    work.clear_cache()
+    assert work.missing_count == 4
 
 
 def test_annual_and_custom_ranges_share_ordered_input(work, records):
@@ -46,7 +61,7 @@ def test_annual_and_custom_ranges_share_ordered_input(work, records):
     work.accept_analysis(annual, empty)
     assert work.revision == original and work.review_result is work.current_analysis
     work.set_year(2024)
-    assert work.stale_reason == StaleReason.PERIOD and work.current_analysis is None
+    assert work.stale_reason is None and work.current_analysis is empty
     assert work.lookup(work.request()) is empty
     new = AnalysisResult(
         tuple(Term(str(i), 3, 1, frozenset(), ()) for i in range(30)), 3, 3
@@ -55,9 +70,7 @@ def test_annual_and_custom_ranges_share_ordered_input(work, records):
     assert work.current_analysis is work.review_result is new
     assert len(work.keywords) == 24
     work.clear_cache()
-    assert (
-        work.lookup(work.request(annual=True)) is None and work.current_analysis is new
-    )
+    assert work.review_result is work.current_analysis is new
 
 
 def test_reimport_resets_results_range_and_cache(work, records, result):
@@ -252,7 +265,7 @@ def test_full_span_and_all_diverge_when_undated_documents_arrive(
     assert work.request().posts == (*ranged.posts, note.post)
     assert work.lookup(work.request()) is None
     work.set_scope(Scope.UNDATED)
-    assert work.lookup(work.request()) is result
+    assert work.lookup(work.request()) is None
 
 
 def test_main_scope_and_review_follow_their_own_documents(work, records, result):

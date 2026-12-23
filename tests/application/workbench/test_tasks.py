@@ -28,26 +28,27 @@ def test_cancel_after_worker_finished_and_retry_after_failure(
     control.deliver()
     assert op.status == Status.CANCELLED and api.snapshot().task is None
     assert api.revision == before and api.snapshot().exportable
+    control.finish(api.clear_cache())
     control.finish(api.set_period("month", "3"))
     before = api.revision
-    runner.analyze.side_effect = ValueError("分词失败")
+    runner.analyze_documents.side_effect = ValueError("分词失败")
     failed = control.finish(api.analyze(), Status.FAILED)
     assert failed.error == api.snapshot().error == "分词失败"
     assert api.revision == before
-    runner.analyze.side_effect = None
+    runner.analyze_documents.side_effect = None
     control.finish(api.analyze())
     assert not api.snapshot().error and api.revision != before
 
 
 def test_progress_and_late_notification_belong_to_one_task(loaded, control, runner):
-    result = runner.analyze.return_value
+    from wordkeep.engines.analysis import DocumentStatistics
 
-    def analyze(*args, on_progress, **kwargs):
+    def analyze(posts, *, on_progress, **kwargs):
         on_progress(1, 2)
         on_progress(2, 2)
-        return result
+        return {post.id: DocumentStatistics(1, ()) for post in posts}
 
-    runner.analyze.side_effect = analyze
+    runner.analyze_documents.side_effect = analyze
     first = loaded.analyze()
     control.run()
     control.callbacks.popleft()()
@@ -55,6 +56,7 @@ def test_progress_and_late_notification_belong_to_one_task(loaded, control, runn
     late = control.callbacks.popleft()
     control.deliver()
     assert first.done
+    control.finish(loaded.clear_cache())
     control.finish(loaded.set_period("month", "3"))
     second = loaded.analyze()
     late()
@@ -99,7 +101,7 @@ def test_close_after_word_change_needs_no_extra_confirmation(analyzed, control, 
     assert api.request_close().status == Status.SUCCEEDED
     assert api.snapshot().closing and api.snapshot().task is None
     assert api.preferences.word_lists.read().words.dictionary == {"walk"}
-    runner.analyze.assert_called_once()
+    runner.analyze_documents.assert_called_once()
     runner.clear_cache.assert_called_once()
 
 

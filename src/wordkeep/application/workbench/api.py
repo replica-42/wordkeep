@@ -14,7 +14,7 @@ from wordkeep.application.settings import (
     sync_inputs,
 )
 from wordkeep.application.sources import DocumentScope, ImportReview
-from wordkeep.application.tasks import Dispatch, Operation, Reason
+from wordkeep.application.tasks import Dispatch, Operation, Reason, Status
 from wordkeep.application.workbench import lifecycle, queries
 from wordkeep.application.workbench.bootstrap import Workbench
 from wordkeep.application.workbench.queries import (
@@ -215,7 +215,17 @@ class WorkbenchAPI:
         """按标识移除当前范围内的原文，最后一篇默认交给窗口确认。"""
         if reason := self.unavailable(Action.REMOVE_DOCUMENT, expected=expected):
             return Operation.blocked(reason)
-        return self._work.sources.remove(key, confirmed=confirmed)
+        review = self.workspace.review_result is not None
+        op = self._work.sources.remove(key, confirmed=confirmed)
+        return self._after_removal(op, review)
+
+    def _after_removal(self, op: Operation, review: bool) -> Operation:
+        """移除成功后汇总剩余原文，未确认或未覆盖的范围保留原有操作结果。"""
+        if op.status == Status.SUCCEEDED and self.workspace.documents:
+            refreshed = self._work.analysis.refresh(review=review)
+            if refreshed.task_id or refreshed.error:
+                return refreshed
+        return op
 
     def files(self) -> tuple[tuple[Path, int], ...]:
         """按文件名和完整路径列出工作区中的来源及其剩余篇数，包含筛选范围外的原文。"""
@@ -236,7 +246,9 @@ class WorkbenchAPI:
         """移除来源文件关联的全部原文。调用方已确认时直接生效，保留磁盘文件。"""
         if reason := self.unavailable(Action.REMOVE_FILE, expected=expected):
             return Operation.blocked(reason)
-        return self._work.sources.confirmation.remove_file(path, confirmed=confirmed)
+        review = self.workspace.review_result is not None
+        op = self._work.sources.confirmation.remove_file(path, confirmed=confirmed)
+        return self._after_removal(op, review)
 
     def accept_import(
         self, selected: Iterable[int] | None = None, *, task_id: str | None = None
@@ -253,7 +265,10 @@ class WorkbenchAPI:
         self, accepted: bool, *, task_id: str | None = None
     ) -> Operation:
         """确认替换全部、移除来源文件或移除工作区最后一篇原文。"""
-        return self._work.sources.confirmation.replace(accepted, task_id)
+        removing = self._work.sources.confirmation.removing_file is not None
+        review = self.workspace.review_result is not None
+        op = self._work.sources.confirmation.replace(accepted, task_id)
+        return self._after_removal(op, review) if removing else op
 
     def cancel_import(self, task_id: str | None = None) -> Operation:
         """取消等待中的导入确认。"""
@@ -280,9 +295,13 @@ class WorkbenchAPI:
             if change_scope:
                 self._dates = None
 
-        return change_period(
+        op = change_period(
             self.workspace, self._work.jobs, apply, notify_if_unchanged=finish_edit
         )
+        if op.status != Status.SUCCEEDED or state.scope == self.workspace.scope:
+            return op
+        self._work.jobs.supersede_aggregation()
+        return self._work.analysis.refresh()
 
     def edit_dates(self, start: str, end: str, *, submit: bool = True) -> Operation:
         """接收日期草稿，提交时将有效的起止日期应用到当前原文集合。"""
@@ -442,13 +461,14 @@ class WorkbenchAPI:
         """设置或整表保存后重新读取输入，清除失效的分析和成图。"""
         if self._work.jobs.closing:
             return Operation.blocked(Reason.CLOSING)
+        review = self.workspace.review_result is not None
         try:
             sync_inputs(self.workspace, self.preferences)
         except (ValueError, OSError) as exc:
             return self._work.jobs.fail(exc)
         self._work.jobs.error = ""
         self.changed.emit()
-        return Operation()
+        return self._work.analysis.refresh(review=review)
 
     def initialize_layout(
         self, fonts: tuple[SystemFont, ...], palettes: tuple[str, ...]

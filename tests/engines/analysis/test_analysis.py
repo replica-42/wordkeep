@@ -392,3 +392,28 @@ def test_snapshot_copies_input_and_prioritizes_dictionary():
     original.clear()
     assert words.dictionary == {"朋友"}
     assert words.stopwords == {"晚上"}
+
+
+def test_document_statistics_batching_order_and_cross_document_occurrences():
+    """跨篇标注一次，单次词和零句原文参与任意顺序的范围汇总。"""
+    from wordkeep.engines.analysis import aggregate, analyze_documents
+
+    annotator = StubAnnotator(
+        annotation(["咖啡"], ["NN"], text="咖啡。"),
+        annotation(["读书"], ["NN"], text="读书。"),
+    )
+    config = AnalysisConfig(min_occurrences=2)
+    words = WordLists(dictionary=frozenset({"读书"}))
+    posts = [Post("a", "咖啡。"), Post("b", "咖啡。读书。"), Post("c", "<br>")]
+    rows = analyze_documents(posts, config, word_lists=words, annotator=annotator)
+    assert annotator.calls == [(["咖啡。", "咖啡。", "读书。"], {"读书"})]
+    assert rows["c"].sentence_count == 0 and rows["c"].terms == ()
+    assert rows["a"].terms[0] is rows["b"].terms[0]
+    ordered = {key: rows[key] for key in ("b", "c", "a")}
+    result = aggregate(ordered, config, word_lists=words)
+    assert result.frequencies == {"咖啡": 2, "读书": 1}
+    assert result.post_count == result.sentence_count == 3
+    coffee = result.terms[0]
+    assert coffee.examples == ("咖啡。",) and coffee.example_post_ids == ("b",)
+    assert coffee.post_ids == {"a", "b"} and coffee.document_count == 2
+    assert not aggregate({"a": rows["a"]}, config, word_lists=words).terms

@@ -134,6 +134,7 @@ class Snapshot:
     dated_count: int
     date_bounds: AnalysisRange | None
     scope_count: int
+    missing_count: int
     years: tuple[int, ...]
     selection: Selection | None
     word_lists: WordListSummary | None
@@ -208,7 +209,11 @@ class Snapshot:
             return Reason.CLOSING
         if self.task and self.task.status != Status.WAITING:
             allow_period = action == Action.PERIOD and self.task.kind == "annual"
-            if not allow_period:
+            allow_scope = (
+                action in (Action.SCOPE, Action.PERIOD)
+                and self.task.kind == "aggregate"
+            )
+            if not allow_period and not allow_scope:
                 return Reason.BUSY
         # 设置页保存自己的草稿时可继续完成离开确认，其他入口等待用户处理。
         saving = (
@@ -332,6 +337,7 @@ def snapshot(
         dated_count=len(timeline.records) if timeline else 0,
         date_bounds=timeline.bounds if timeline else None,
         scope_count=len(entries),
+        missing_count=work.missing_count,
         years=timeline.years if timeline else (),
         review_year=work.review_year,
         selection=work.selection,

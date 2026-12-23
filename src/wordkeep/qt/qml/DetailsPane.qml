@@ -37,7 +37,7 @@ ColumnLayout {
         columns: width >= 365 ? 4 : 3
         columnSpacing: 4
         rowSpacing: 4
-        enabled: !panel.work.busy && panel.work.filename !== ""
+        enabled: (!panel.work.busy || panel.work.job === "aggregate") && panel.work.filename !== ""
         ComboField {
             objectName: "analysisYear"
             Layout.columnSpan: parent.columns === 3 ? 3 : 1
@@ -113,6 +113,8 @@ ColumnLayout {
             primary: !panel.work.analyzed
             text: panel.work.job === "analyze" ? "正在分析…"
                 : panel.work.analyzed ? "已分析"
+                : panel.work.aggregating ? "汇总中…"
+                : panel.work.partial ? "补充分析 " + panel.work.missingCount + " 篇"
                 : panel.work.single ? "分析全文"
                 : "分析 " + panel.work.scopeCount + " 篇"
             onClicked: panel.api.analyze()
@@ -182,7 +184,10 @@ ColumnLayout {
             EmptyState {
                 objectName: "emptyTerms"
                 visible: !panel.work.hasTerms
-                title: panel.work.stale ? "等待重新分析" : panel.work.analyzed ? "这次没有找到合适的词" : "尚未分析词频"
+                title: panel.work.aggregating ? "正在汇总词频…"
+                    : panel.work.stale ? "等待重新分析"
+                    : panel.work.analyzed ? "这次没有找到合适的词"
+                    : "尚未分析词频"
                 hint: terms.pageData.emptyHint
                 ActionButton {
                     objectName: "emptyTermsSettings"

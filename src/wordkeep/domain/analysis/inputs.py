@@ -15,7 +15,6 @@ class StaleReason(StrEnum):
     """提示用户当前需要重新分析的原因。"""
 
     UNREADABLE = "unreadable"
-    PERIOD = "period_changed"
     SETTINGS = "settings_changed"
     WORD_LISTS = "word_lists_changed"
 
@@ -32,6 +31,14 @@ class AnalysisInputs:
         if self.config.min_occurrences > MAX_MIN_OCCURRENCES:
             raise ValueError("最少出现次数超出可保存的范围")
         _ = self.lists.words
+
+    def can_reuse_statistics(self, updated: AnalysisInputs) -> bool:
+        """分词条件和例句采集规则一致时可以复用，次数门槛只影响范围汇总。"""
+        return (
+            self.lists.words == updated.lists.words
+            and self.config.min_word_length == updated.config.min_word_length
+            and self.config.max_examples == updated.config.max_examples
+        )
 
     def change_reason(self, updated: AnalysisInputs | None) -> StaleReason | None:
         """以生效的词条和分析参数判断是否需要重算，忽略文件的排版变化。"""

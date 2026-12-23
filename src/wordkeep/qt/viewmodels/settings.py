@@ -282,7 +282,8 @@ class SettingsSession(QObject):
                     op = self.api.set_analysis_settings(
                         int(draft.value), from_settings=True
                     )
-                    if op.status != Status.SUCCEEDED:
+                    # 设置已写入时，已有词频可能仍在后台按新门槛汇总。
+                    if op.status not in (Status.SUCCEEDED, Status.RUNNING):
                         self.error = (
                             op.error or "无法保存分析设置，请检查最少出现次数。"
                         )

@@ -14,7 +14,6 @@ from wordkeep.application import (
     TermCount,
     WorkbenchAPI,
 )
-from wordkeep.domain.analysis import StaleReason
 from wordkeep.domain.sources import AnalysisRange
 from wordkeep.domain.wordlists import Membership
 
@@ -45,16 +44,16 @@ def test_period_is_a_target_and_queries_keep_selection(loaded, control):
     control.finish(api.set_year(2026))
     control.finish(api.analyze())
     assert api.terms(" WALK ") == (TermCount("walk", 2, 2),)
-    assert api.terms(offset=1, limit=1) == (TermCount("books", 2, 1),)
+    assert api.terms(offset=1, limit=1) == (TermCount("walk", 2, 2),)
     assert api.terms(sort_by="word", ascending=True)[0].word == "books"
     with pytest.raises(ValueError):
         api.terms(offset=-1)
     changed.assert_not_called()
     unsubscribe()
     control.finish(api.set_period("month", "3"))
-    assert api.snapshot().stale_reason == StaleReason.PERIOD
-    assert api.terms() == ()
-    assert api.generate_cloud().reason == Reason.STALE_ANALYSIS
+    assert api.snapshot().stale_reason is None
+    assert api.terms() == (TermCount("books", 2, 1),)
+    assert api.snapshot().missing_count == 0
 
 
 def test_no_source_and_guard_reasons(api, control, source):
@@ -100,7 +99,7 @@ def test_cache_and_annual_reuse_preserve_current_output(analyzed, runner, contro
     image = api.workspace.output
     assert api.analyze().task_id is None
     assert api.snapshot() == before and api.workspace.output is image
-    assert "batch_size" not in runner.analyze.call_args.kwargs
+    assert "batch_size" not in runner.analyze_documents.call_args.kwargs
     assert api.analyze_year().status == Status.SUCCEEDED
     assert api.analyze_year().task_id is None
     assert api.workspace.review_result is api.workspace.current_analysis
@@ -108,7 +107,7 @@ def test_cache_and_annual_reuse_preserve_current_output(analyzed, runner, contro
     control.finish(api.set_year(2026))
     assert api.analyze().status == Status.SUCCEEDED
     assert api.workspace.current_analysis is api.workspace.review_result
-    runner.analyze.assert_called_once()
+    runner.analyze_documents.assert_called_once()
 
 
 def test_annual_analysis_allows_switching_main_period(loaded, runner, control):
@@ -121,8 +120,12 @@ def test_annual_analysis_allows_switching_main_period(loaded, runner, control):
     control.finish(api.set_period("month", "3"))
     control.finish(annual)
     assert api.workspace.review_result and not api.workspace.current_analysis
+    assert api.snapshot().task.kind == "aggregate"
+    control.run()
+    control.deliver()
+    assert api.terms() == (TermCount("books", 2, 1),)
     assert api.snapshot().scope_count == 1
-    assert runner.analyze.call_count == 2
+    assert runner.analyze_documents.call_count == 2
 
 
 def test_stale_analysis_and_changed_word_file_are_rejected(loaded, control):
@@ -160,13 +163,15 @@ def test_reanalysis_failure_is_independent_of_word_save(analyzed, control, runne
     api = analyzed
     saved = api.set_word_membership("books", Membership.STOPWORDS)
     assert saved.status == Status.SUCCEEDED and not control.work
-    runner.analyze.side_effect = RuntimeError("分词失败")
+    runner.analyze_documents.side_effect = RuntimeError("分词失败")
     control.finish(api.analyze(), Status.FAILED)
     assert saved.status == Status.SUCCEEDED and not api.terms()
     assert api.preferences.word_lists.read().words.stopwords == {"books"}
-    runner.analyze.side_effect = None
+    runner.analyze_documents.side_effect = None
     control.finish(api.analyze())
-    assert runner.analyze.call_args.kwargs["word_lists"].stopwords == {"books"}
+    assert runner.analyze_documents.call_args.kwargs["word_lists"].stopwords == {
+        "books"
+    }
     assert api.snapshot().stale_reason is None and not api.snapshot().error
 
 
@@ -306,7 +311,9 @@ def test_analysis_settings_share_invalidation_and_version(analyzed, control):
     api.set_interaction(Interaction())
     after = api.snapshot()
     assert (
-        after.version != before.version and after.stale_reason == StaleReason.SETTINGS
+        after.version != before.version
+        and after.stale_reason is None
+        and after.term_count == 0
     )
     assert not after.has_output and api.terms() == ()
     assert after.analysis_settings.min_occurrences == 3
@@ -345,3 +352,146 @@ def test_date_draft_and_committed_period(loaded, control, tmp_path):
     control.finish(api.confirm_replace(True))
     assert api.snapshot().date_draft is None
     assert api.unavailable(Action.ANALYZE) is None
+
+
+def test_partial_scope_and_append_analyze_only_missing_documents(
+    loaded, runner, control, tmp_path
+):
+    """先分析三月，扩到全年、追加和移除后核对实际推理输入与篇数。"""
+    api = loaded
+    control.finish(api.set_period("month", "3"))
+    control.finish(api.analyze())
+    assert api.terms() == (TermCount("books", 2, 1),)
+    control.finish(api.set_year(None))
+    assert api.snapshot().missing_count == 1
+    assert api.snapshot().term_count is None and not api.terms()
+    control.finish(api.analyze())
+    assert api.terms("walk") == (TermCount("walk", 2, 2),)
+    extra = tmp_path / "补充.txt"
+    extra.write_text("walk books", encoding="utf-8")
+    control.finish(api.import_files([extra], append=True))
+    assert api.snapshot().missing_count == 1 and not api.terms()
+    control.finish(api.analyze())
+    assert api.terms("walk") == (TermCount("walk", 3, 3),)
+    assert api.documents().search(term="books").total == 2
+    control.finish(api.remove_file(extra, confirmed=True))
+    assert api.terms("books") == (TermCount("books", 2, 1),)
+    assert api.documents().search(term="walk").total == 2
+    assert [
+        [p.text for p in c.args[0]] for c in runner.analyze_documents.call_args_list
+    ] == [["walk books books"], ["walk"], ["walk books"]]
+
+
+def test_month_and_year_reaggregate_with_new_threshold(analyzed, runner, control):
+    """年度和月份分别筛选，放宽次数后可找回原本低于门槛的词。"""
+    api = analyzed
+    control.finish(api.analyze_year())
+    control.finish(api.set_period("month", "5"))
+    assert api.snapshot().term_count == 0 and api.snapshot().missing_count == 0
+    assert len(api.workspace.keywords) == 2
+    control.finish(api.set_analysis_settings(3))
+    assert api.snapshot().term_count == 0 and api.workspace.keywords == ()
+    control.finish(api.set_analysis_settings(1))
+    assert api.terms() == (TermCount("walk", 1, 1),)
+    assert api.workspace.review_result.frequencies == {"books": 2, "walk": 2}
+    control.finish(api.clear_period())
+    assert api.workspace.review_result is api.workspace.current_analysis
+    runner.analyze_documents.assert_called_once()
+
+
+def test_only_latest_aggregation_can_publish(analyzed, runner, control):
+    """第一份结果已算完但还未投递，第二次切换只能展示五月的结果。"""
+    api = analyzed
+    first = api.set_period("month", "3")
+    assert first.kind == "aggregate"
+    control.run()
+    latest = api.set_period("month", "5")
+    assert first.reason == Reason.REVISION_CHANGED
+    control.deliver()
+    assert api.workspace.current_analysis is None
+    assert api.snapshot().task.id == latest.task_id
+    control.finish(latest)
+    assert api.snapshot().term_count == 0
+    assert api.workspace.current_analysis.post_count == 1
+    runner.analyze_documents.assert_called_once()
+
+
+def test_cancelled_incremental_analysis_keeps_only_previous_statistics(
+    loaded, runner, control
+):
+    """取消补算只丢弃未提交批次，旧范围仍能直接汇总。"""
+    api = loaded
+    control.finish(api.set_period("month", "3"))
+    control.finish(api.analyze())
+    control.finish(api.clear_period())
+    pending = api.analyze()
+    control.run()
+    api.cancel(pending.task_id)
+    control.deliver()
+    assert pending.status == Status.CANCELLED
+    assert api.snapshot().missing_count == 1 and not api.terms()
+    control.finish(api.set_period("month", "3"))
+    assert api.terms() == (TermCount("books", 2, 1),)
+    assert runner.analyze_documents.call_count == 2
+
+
+def test_empty_documents_are_covered_and_word_changes_discard_statistics(
+    api, runner, control, tmp_path
+):
+    """标注后没有候选词的原文也算已处理，修改词表后才需要再分析。"""
+    path = tmp_path / "空词.jsonl"
+    path.write_text(
+        '{"created_at":"2025-01-01","text":"a"}\n'
+        '{"created_at":"2025-02-01","text":"b"}\n',
+        encoding="utf-8",
+    )
+    control.finish(api.import_files([path]))
+    control.finish(api.analyze())
+    control.finish(api.set_period("month", "1"))
+    assert api.snapshot().missing_count == api.snapshot().term_count == 0
+    control.finish(api.update_word_list("a", Membership.DICTIONARY))
+    assert api.snapshot().missing_count == 1
+    control.finish(api.analyze())
+    assert api.terms()[0].word == "a"
+    control.finish(api.clear_period())
+    assert api.snapshot().missing_count == 1
+    control.finish(api.update_word_list("b", Membership.STOPWORDS))
+    assert api.snapshot().missing_count == 2
+    assert runner.analyze_documents.call_count == 2
+
+
+def test_equal_documents_keep_image_and_clear_cache_keeps_current_view(
+    analyzed, control, runner
+):
+    """筛选标签变化但有序原文相同时保留成图，清缓存后换范围才需分词。"""
+    api = analyzed
+    control.finish(api.generate_cloud())
+    image = api.workspace.output
+    result = api.workspace.current_analysis
+    control.finish(api.set_year(2026))
+    control.finish(api.clear_cache())
+    assert api.workspace.current_analysis is result and api.workspace.output is not None
+    assert api.workspace.export_png == image.png
+    assert api.snapshot().missing_count == 0
+    control.finish(api.set_period("month", "5"))
+    assert api.snapshot().missing_count == 1
+    assert api.workspace.current_analysis is api.workspace.output is None
+    control.finish(api.analyze())
+    assert api.snapshot().term_count == 0
+    assert runner.analyze_documents.call_count == 2
+
+
+def test_aggregation_rechecks_external_word_list_before_commit(
+    analyzed, control, runner
+):
+    """词表在汇总完成后、投递前改变时，旧范围结果和逐篇统计同时失效。"""
+    api = analyzed
+    pending = api.set_period("month", "3")
+    control.run()
+    api.preferences.word_lists.files.dictionary.write_text("walk", encoding="utf-8")
+    control.deliver()
+    assert pending.reason == Reason.REVISION_CHANGED
+    assert api.workspace.current_analysis is None and api.snapshot().missing_count == 1
+    control.finish(api.clear_period())
+    assert api.snapshot().missing_count == 2
+    runner.analyze_documents.assert_called_once()

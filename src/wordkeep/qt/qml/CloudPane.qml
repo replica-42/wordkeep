@@ -172,6 +172,8 @@ PaneSplit {
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: !pane.generating && text.length > 0
                     text: {
+                        if (pane.work.aggregating)
+                            return "正在汇总词频…";
                         if (pane.work.stale)
                             return "等待重新分析";
                         if (!pane.work.analyzed)

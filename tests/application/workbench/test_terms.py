@@ -7,23 +7,20 @@ import pytest
 from wordkeep.application import Action, Interaction, Reason, Status
 from wordkeep.domain.analysis import StaleReason
 from wordkeep.domain.wordlists import Membership
-from wordkeep.engines.analysis import AnalysisResult, Term
+from wordkeep.engines.analysis import DocumentStatistics
 
 
 def test_query_sort_filters_before_paging_and_preserves_analysis(
     loaded, runner, control
 ):
     api = loaded
-    runner.analyze.return_value = AnalysisResult(
-        (
-            Term("walk", 5, 2, frozenset(), ()),
-            Term("book", 4, 1, frozenset(), ()),
-            Term("talk", 3, 1, frozenset(), ()),
-            Term("wall", 3, 2, frozenset(), ()),
+    may, march = api.workspace.visible_documents
+    runner.analyze_documents.return_value = {
+        may.post.id: DocumentStatistics(
+            1, (("walk", 4, 1), ("wall", 2, 1), ("book", 4, 1), ("talk", 3, 1))
         ),
-        2,
-        2,
-    )
+        march.post.id: DocumentStatistics(1, (("walk", 1, 1), ("wall", 1, 1))),
+    }
     control.finish(api.analyze())
     original = api.terms()
     initial = api.snapshot()
@@ -92,7 +89,7 @@ def test_batch_saves_once_and_invalidates_only_after_commit(
     assert state.revision.analysis > before.analysis
     assert state.unavailable(Action.WORDS) == Reason.STALE_ANALYSIS
     assert api.unavailable(Action.ANALYZE) is None
-    runner.analyze.assert_called_once()
+    runner.analyze_documents.assert_called_once()
     assert not control.work
     disconnect()
 
@@ -144,7 +141,7 @@ def test_word_command_respects_current_analysis_and_busy_guards(loaded, control)
     api.set_interaction(Interaction(dialog_open=True))
     assert change().reason == Reason.DIALOG
     api.set_interaction(Interaction())
-    control.finish(api.set_period("month", "3"))
+    control.finish(api.update_word_list("books", Membership.STOPWORDS))
     assert change().reason == Reason.STALE_ANALYSIS
     assert not api.preferences.word_lists.read().dictionary
 

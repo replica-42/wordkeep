@@ -156,7 +156,7 @@ def test_file_append_remove_and_reimport(api, control, runner, tmp_path):
     second.write_text("books books", encoding="utf-8")
     control.finish(api.import_files([first]))
     assert api.snapshot().task is None
-    runner.analyze.assert_not_called()
+    runner.analyze_documents.assert_not_called()
     control.finish(api.analyze())
     initial = api.workspace.documents[0]
     before = api.revision
@@ -180,7 +180,7 @@ def test_file_append_remove_and_reimport(api, control, runner, tmp_path):
     assert api.workspace.documents[0] is added
     assert api.workspace.documents[1].post.text == "新版正文"
     assert api.workspace.documents[1].post.id != initial.post.id
-    runner.analyze.assert_called_once()
+    runner.analyze_documents.assert_called_once()
 
 
 def test_duplicate_skip_preserves_analysis_and_explains_original_file(
@@ -359,9 +359,11 @@ def test_remove_file_groups_archive_but_separates_same_names(api, tmp_path, cont
         api.confirm_replace(True, task_id=prompt.task_id).reason
         == Reason.INVALID_ARGUMENT
     )
-    assert api.confirm_replace(True) is request
+    control.finish(api.confirm_replace(True))
+    assert request.status == Status.SUCCEEDED
     assert api.workspace.file_counts == {first: 1, second: 1}
-    assert api.revision.source == previous.revision.source + 1 and not api.terms()
+    assert api.revision.source == previous.revision.source + 1
+    assert api.terms()[0].word == "walk"
     api.remove_file(first)
     control.finish(api.confirm_replace(True))
     assert api.workspace.file_counts == {second: 1}

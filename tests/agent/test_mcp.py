@@ -15,7 +15,7 @@ from tests.agent.client import call, client
 from wordkeep.agent.access import PORT, AgentSettings
 from wordkeep.agent.connection import Connection
 from wordkeep.application import Preferences, Status, WorkbenchAPI
-from wordkeep.engines.analysis import AnalysisResult, Term
+from wordkeep.engines.analysis import DocumentStatistics
 from wordkeep.infrastructure.system import SystemFont
 
 TOOLS = {
@@ -46,9 +46,10 @@ async def host(root, font_path):
     """在测试所属线程运行工作台，HTTP 在独立线程监听临时端口。"""
     post = asyncio.get_running_loop().call_soon_threadsafe
     runner = Mock()
-    runner.analyze.return_value = AnalysisResult(
-        (Term("walk", 2, 1, frozenset(), ()), Term("book", 2, 1, frozenset(), ())), 1, 1
-    )
+    runner.analyze_documents.side_effect = lambda posts, **_: {
+        post.id: DocumentStatistics(1, (("walk", 2, 1), ("book", 2, 1)))
+        for post in posts
+    }
     api = WorkbenchAPI(Preferences(root / "profile"), runner=runner, dispatch=post)
     fonts = (SystemFont("测试字体", font_path),)
     palettes = ("ocean", "viridis")
@@ -302,9 +303,9 @@ def test_http_cancellation_and_progress(tmp_path, font_path):
                 on_progress(1, 2)
                 if cancelled.wait(10):
                     stopped.set()
-                return runner.analyze.return_value
+                return {post.id: DocumentStatistics(0, ()) for post in args[0]}
 
-            runner.analyze.side_effect = wait
+            runner.analyze_documents.side_effect = wait
             active = asyncio.create_task(
                 session.call_tool(
                     "analyze",
@@ -446,9 +447,9 @@ def test_client_disconnect_leaves_task_in_window(tmp_path, font_path):
             def hold(*args, cancelled, **kwargs):
                 post(started.set)
                 assert cancelled.wait(30)
-                return runner.analyze.return_value
+                return {post.id: DocumentStatistics(0, ()) for post in args[0]}
 
-            runner.analyze.side_effect = hold
+            runner.analyze_documents.side_effect = hold
             async with client(service.url) as other:
                 request = asyncio.create_task(
                     other.call_tool(
@@ -657,20 +658,12 @@ def test_originals_in_current_scope(tmp_path, font_path):
             )
 
             march = api.workspace.visible_documents[1]
-            runner.analyze.return_value = AnalysisResult(
-                (
-                    Term(
-                        "读书",
-                        1,
-                        1,
-                        frozenset(),
-                        (),
-                        post_ids=frozenset({march.post.id}),
-                    ),
-                ),
-                2,
-                2,
-            )
+            runner.analyze_documents.side_effect = lambda posts, **_: {
+                p.id: DocumentStatistics(
+                    1, (("读书", 2, 1),) if p.id == march.post.id else ()
+                )
+                for p in posts
+            }
             result = await call(session, "analyze", expected_version=page["version"])
             matches = await call(session, "search_documents", term="读书")
             assert matches["total"] == 1 and matches["documents"] == second["documents"]
@@ -682,7 +675,7 @@ def test_originals_in_current_scope(tmp_path, font_path):
                 month=3,
                 expected_version=result["version"],
             )
-            await call(session, "search_documents", term="读书", error="stale_analysis")
+            assert (await call(session, "search_documents", term="读书"))["total"] == 1
             await call(
                 session,
                 "search_documents",
@@ -706,7 +699,7 @@ def test_originals_in_current_scope(tmp_path, font_path):
 
 
 def test_analysis_settings_and_empty_result(tmp_path, font_path):
-    """修改最少出现次数后重新分析，空结果返回与桌面端一致的说明。"""
+    """修改最少出现次数后自动汇总，空结果返回与桌面端一致的说明。"""
 
     async def exercise():
         async with host(tmp_path, font_path) as (api, _, runner, session):
@@ -762,7 +755,7 @@ def test_analysis_settings_and_empty_result(tmp_path, font_path):
                 min_occurrences=4,
                 expected_version=result["version"],
             )
-            assert changed["stale_reason"] == "settings_changed"
+            assert changed["stale_reason"] is None and changed["analysis"] == "empty"
             assert changed["analysis_settings"]["min_occurrences"] == 4
             await call(
                 session,
@@ -771,8 +764,8 @@ def test_analysis_settings_and_empty_result(tmp_path, font_path):
                 expected_version=result["version"],
                 error="revision_changed",
             )
-            runner.analyze.return_value = AnalysisResult((), 1, 1)
             empty = await call(session, "analyze", expected_version=changed["version"])
+            runner.analyze_documents.assert_called_once()
             assert empty["analysis"] == "empty"
             hint = empty["empty_hint"]
             assert "太短" in hint and "4 次" in hint
@@ -809,7 +802,7 @@ def test_remove_article_by_document_id(tmp_path, font_path):
                 expected_version=hits["version"],
             )
             removed = await call(session, "remove_article", **args)
-            assert removed["total_count"] == 1 and removed["term_count"] is None
+            assert removed["total_count"] == 1 and removed["term_count"] == 2
             await call(session, "remove_article", **args, error="revision_changed")
             remaining = await call(session, "search_documents")
             assert remaining["documents"][0]["title"] == "散步.txt"

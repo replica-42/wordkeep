@@ -9,7 +9,7 @@ import pytest
 from wordkeep.application import Action, Reason, Status
 from wordkeep.application.sources import DocumentScope, read_records
 from wordkeep.domain.sources import DocumentTime, Scope
-from wordkeep.engines.analysis import AnalysisResult, Term
+from wordkeep.engines.analysis import DocumentStatistics
 
 
 def test_document_query_retains_title_and_time_together(make_article):
@@ -40,15 +40,10 @@ def test_record_query_uses_scope_order_and_analysis_ids(loaded, runner, control)
     assert docs.search(offset=2).documents == ()
 
     records = api.workspace.visible_documents
-    runner.analyze.return_value = AnalysisResult(
-        (
-            Term(
-                "walk", 1, 1, frozenset(), (), post_ids=frozenset({records[1].post.id})
-            ),
-        ),
-        2,
-        2,
-    )
+    runner.analyze_documents.return_value = {
+        records[0].post.id: DocumentStatistics(1, ()),
+        records[1].post.id: DocumentStatistics(1, (("walk", 2, 1),)),
+    }
     control.finish(api.analyze())
     before = api.snapshot()
     changed = Mock()
@@ -140,10 +135,12 @@ def test_mixed_sources_share_order_and_ids_across_queries_and_analysis(
     page = api.documents().search()
     assert page.documents[0] == original
     assert [hit.document_id for hit in page.documents] == ids
-    term = Term("散步", 2, 2, frozenset(), (), post_ids=frozenset(ids[1:]))
-    runner.analyze.return_value = AnalysisResult((term,), 3, 3)
+    runner.analyze_documents.return_value = {
+        key: DocumentStatistics(1, (("散步", 1, 1),) if key in ids[1:] else ())
+        for key in ids
+    }
     control.finish(api.analyze())
-    assert [post.id for post in runner.analyze.call_args.args[0]] == ids
+    assert [post.id for post in runner.analyze_documents.call_args.args[0]] == ids
     assert api.documents().search(term="散步").documents == page.documents[1:]
 
     control.finish(api.set_year(2025))
@@ -179,7 +176,7 @@ def test_out_of_range_changes_keep_output_but_require_latest_version(
     before = api.snapshot()
     output = work.output
     analysis = work.current_analysis
-    calls = runner.analyze.call_count
+    calls = runner.analyze_documents.call_count
     assert before.exportable and output is not None
     note = make_article("随笔")
     work.append_documents((note,))
@@ -190,7 +187,7 @@ def test_out_of_range_changes_keep_output_but_require_latest_version(
     assert after.revision.image == before.revision.image
     assert work.current_analysis is analysis
     control.finish(api.analyze())
-    assert runner.analyze.call_count == calls and work.output is output
+    assert runner.analyze_documents.call_count == calls and work.output is output
     with pytest.raises(ValueError, match="成图输入已变化"):
         work.accept_output(before.revision, output)
     target = tmp_path / "过期.png"
@@ -206,8 +203,8 @@ def test_out_of_range_changes_keep_output_but_require_latest_version(
     assert work.current_analysis is analysis
     assert api.set_year(None, expected=after.version).reason == Reason.REVISION_CHANGED
     control.finish(api.remove_document(work.visible_documents[0].post.id))
-    assert work.current_analysis is work.export_png is None
-    assert not api.snapshot().exportable
+    assert work.current_analysis.frequencies == {"books": 2}
+    assert work.export_png is None and not api.snapshot().exportable
 
 
 def test_out_of_range_append_rejects_pending_analysis(loaded, control, make_article):

@@ -65,6 +65,7 @@ def summary(state: Snapshot) -> Data:
         undated_count=state.undated_count,
         scope="range" if isinstance(state.scope, AnalysisRange) else state.scope,
         scope_count=state.scope_count,
+        missing_count=state.missing_count,
         analysis=analysis,
         analysis_settings=asdict(state.analysis_settings)
         if state.analysis_settings

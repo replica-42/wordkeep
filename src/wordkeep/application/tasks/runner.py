@@ -211,6 +211,16 @@ class TaskRunner:
         self.changed.emit()
         return op
 
+    def supersede_aggregation(self) -> None:
+        """新范围取代旧汇总。停止旧计算，已投递的回调由任务身份检查丢弃。"""
+        if self.current is None or self.current.kind != "aggregate":
+            return
+        self._stop.set()
+        future, self._future = self._future, None
+        if future is not None:
+            future.cancel()
+        self.settle(Status.BLOCKED, Reason.REVISION_CHANGED)
+
     def cancel(self, task_id: str | None = None) -> Operation:
         """只取消匹配且允许中断的任务，等待结束回调再释放任务。"""
         task, op = self.task, self.current

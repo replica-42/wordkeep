@@ -15,11 +15,14 @@ set_scope(scope) 可选 Scope.ALL、Scope.UNDATED 或 AnalysisRange。set_year(N
 
 set_period(kind, key, year=...) 同时设置回顾年份和分析时段，省略年份时沿用当前回顾。
 request() 生成当前分析范围的请求，request(annual=True) 取回顾年份的所有记录。
-lookup(request) 查找可复用的结果，accept_analysis(request, result) 校验并提交。
+missing_count 给出主范围待分词篇数。statistics_for(request) 按标识取出已有统计。
+lookup(request) 复用可见结果，accept_analysis(request, result, added=...) 同时
+提交新增统计和完整汇总。已分析的空篇也保留，清理缓存时保留正在展示的结果。
 主分析与年度分析分别校验工作台标识、版本、范围和有序输入。切换主分析范围保留
 年度请求，只切换回顾年份保留主分析。已提交的结果可按相同的有序输入复用。
 增删原文后，当前范围及有序输入保持一致时保留词频和成图。年度关键词单独按回顾
-年份及该年原文判断。来源变化后旧请求失效，替换全部或改变生效条件会清空两类结果和缓存。
+年份及该年原文判断。来源变化后旧请求失效，替换全部或改变生效词表会清空统计。
+最少出现次数只在汇总后生效。
 stale_reason 给出当前分析需要重算的原因。
 
 set_layout(layout) 更新排版，mask_defaults() 从已应用的蒙版或当前画布取得

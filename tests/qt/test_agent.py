@@ -451,13 +451,18 @@ def test_mixed_scope_read_and_remove_across_window_and_mcp(qtbot, tmp_path, mode
             error="invalid_argument",
         )
         ui.choose("analysisYear", "2026")
+        ui.ready()
         ui.click("annualTab")
         ui.ready()
         assert ui.item("annualExcluded").isVisible()
         assert "1 篇" in ui.item("annualExcluded").property("text")
         assert len(ui.work.api.workspace.timeline.review.records) == 1
         ui.checkpoint("mixed-annual")
+        assert ui.work.state["detailIndex"] == 0
+        assert scoped["analysis"] == "empty" and scoped["missing_count"] == 0
+        ui.click("sourcesTab")
         ui.click("removeArticle0")
+        ui.ready()
         assert (
             not ui.item("annualTab").isVisible()
             and not ui.item("analysisYear").isVisible()

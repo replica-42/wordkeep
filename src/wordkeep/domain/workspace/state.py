@@ -8,7 +8,6 @@ from typing import Literal
 from uuid import uuid4
 
 from wordkeep.domain.analysis import (
-    AnalysisCache,
     AnalysisInputs,
     AnalysisRequest,
     AnalysisScope,
@@ -24,7 +23,7 @@ from wordkeep.domain.sources import (
     Timeline,
     select_period,
 )
-from wordkeep.engines.analysis import AnalysisResult, Term
+from wordkeep.engines.analysis import AnalysisResult, DocumentStatistics, Term
 from wordkeep.engines.cloud import WordCloudResult
 
 type SourceKind = Literal["articles", "records", "mixed", "empty"]
@@ -48,7 +47,7 @@ class Workspace:
     def __init__(self, *, layout: Layout | None = None) -> None:
         """创建独享的分析缓存，按恢复的排版偏好初始化空白工作区。"""
         self._id = uuid4().hex
-        self._cache = AnalysisCache()
+        self._statistics: dict[str, DocumentStatistics] = {}
         self._collection = DocumentCollection()
         self._source_version = 0
         self._inputs: AnalysisInputs | None = None
@@ -117,7 +116,7 @@ class Workspace:
             return
 
         # 增删沿用原有的不可变文档。范围外的改动保留已提交的词频和原图。
-        if before.scope != updated.scope or before.visible != updated.visible:
+        if before.visible != updated.visible:
             self._clear_analysis(None)
         if self._review_result is not None and (
             not before.timeline
@@ -127,7 +126,9 @@ class Workspace:
         ):
             self._set_review_result(None)
         if len(updated.documents) < len(before.documents):
-            self._cache.retain(item.post for item in updated.documents)
+            remaining = {item.post.id for item in updated.documents}
+            for key in self._statistics.keys() - remaining:
+                del self._statistics[key]
 
     def replace_documents(self, documents: tuple[Document, ...]) -> None:
         """替换后选中全部原文。确认移除最后一篇后，传入空元组回到首页。"""
@@ -181,8 +182,8 @@ class Workspace:
         """分别判断年度和主分析的有效性，同一时段切换选择方式时保留成图。"""
         if self.review_year != (updated.timeline.year if updated.timeline else None):
             self._set_review_result(None)
-        if self.scope != updated.scope:
-            self._clear_analysis(StaleReason.PERIOD)
+        if self.visible_documents != updated.visible:
+            self._clear_analysis(None)
         self._collection = updated
 
     def set_scope(self, scope: AnalysisScope) -> None:
@@ -234,7 +235,12 @@ class Workspace:
             return
         self._inputs = inputs
         reason = before.change_reason(inputs) if before else StaleReason.SETTINGS
-        if reason is not None:
+        if reason is None:
+            return
+        if before and inputs and before.can_reuse_statistics(inputs):
+            self._set_review_result(None)
+            self._clear_analysis(None if self._statistics else reason)
+        else:
             self._invalidate_analysis(reason)
 
     def _set_review_result(self, result: AnalysisResult | None) -> None:
@@ -258,7 +264,7 @@ class Workspace:
 
     def clear_cache(self) -> None:
         """释放分析缓存和换色字形，保留正在展示的词频和成图。"""
-        self._cache.clear()
+        self._statistics.clear()
         if self._output is not None and self._output.renderer is not None:
             self._output = replace(self._output, renderer=None)
 
@@ -356,15 +362,51 @@ class Workspace:
         if not self.matches(request):
             raise ValueError("分析输入已变化")
 
-    def lookup(self, request: AnalysisRequest) -> AnalysisResult | None:
-        """用实际有序输入匹配缓存，允许全年和日期范围复用同一结果。"""
-        self._check_request(request)
-        return self._cache.lookup(request.posts)
+    @property
+    def missing_count(self) -> int:
+        """当前范围仍需分词的篇数。已分析的空篇也计入覆盖范围。"""
+        if self._analysis is not None or len(self._statistics) == len(self.documents):
+            return 0
+        if self.scope is Scope.ALL:
+            return len(self.documents) - len(self._statistics)
+        if not self._statistics:
+            return len(self.visible_documents)
+        return sum(d.post.id not in self._statistics for d in self.visible_documents)
 
-    def accept_analysis(self, request: AnalysisRequest, result: AnalysisResult) -> None:
-        """校验输入后提交结果。年度分析只更新回顾，主分析同时清空成图。"""
+    def statistics_for(self, request: AnalysisRequest) -> dict[str, DocumentStatistics]:
+        """按请求顺序取出已有的不可变条目，后台任务只读本次快照。"""
         self._check_request(request)
-        self._cache.remember(request.posts, result)
+        return {
+            p.id: self._statistics[p.id]
+            for p in request.posts
+            if p.id in self._statistics
+        }
+
+    def lookup(self, request: AnalysisRequest) -> AnalysisResult | None:
+        """只复用正在展示的主词频和年度结果，两者输入相同时共享对象。"""
+        self._check_request(request)
+        result = self._review_result if request.annual else self._analysis
+        other = self._analysis if request.annual else self._review_result
+        if result is not None or other is None or not self.timeline:
+            return result
+        if self.visible_documents == self.timeline.review.records:
+            return other
+        return None
+
+    def accept_analysis(
+        self,
+        request: AnalysisRequest,
+        result: AnalysisResult,
+        *,
+        added: dict[str, DocumentStatistics] | None = None,
+    ) -> None:
+        """校验版本和整批标识后，同时提交新增统计及其范围结果。"""
+        self._check_request(request)
+        if added is not None:
+            missing = {p.id for p in request.posts if p.id not in self._statistics}
+            if added.keys() != missing:
+                raise ValueError("逐篇统计与待分析的原文不一致")
+            self._statistics.update(added)
         if request.annual:
             self._set_review_result(result)
             return
@@ -375,7 +417,7 @@ class Workspace:
         if (
             self._review_result is not None
             and self.timeline
-            and request.posts == tuple(r.post for r in self.timeline.review.records)
+            and self.visible_documents == self.timeline.review.records
         ):
             self._set_review_result(result)
 

@@ -9,12 +9,13 @@ from wordkeep.domain.workspace import Workspace
 
 STALE = {
     StaleReason.WORD_LISTS: "词表已更新",
-    StaleReason.PERIOD: "分析范围已更改",
     StaleReason.SETTINGS: "分析设置已更改",
     StaleReason.UNREADABLE: "无法读取分析设置或词表",
 }
 TASKS = {
     "analyze": "正在准备分词…",
+    "aggregate": "正在汇总词频…",
+    "recount": "正在汇总词频…",
     "annual": "正在整理年度关键词…",
     "import": "正在读取文件…",
     "append": "正在追加文件…",
@@ -47,6 +48,7 @@ def task_state(snapshot: Snapshot, notice: str, error: str) -> dict[str, Any]:
     return dict(
         busy=bool(running or snapshot.closing),
         job=kind,
+        aggregating=kind in ("aggregate", "recount") and snapshot.term_count is None,
         analysisProgress=running.progress
         if running and running.progress is not None
         else -1.0,
@@ -106,6 +108,8 @@ def scope_state(snapshot: Snapshot) -> dict[str, Any]:
     return dict(
         totalPosts=f"{snapshot.total_count:,}",
         scopeCount=f"{count:,}",
+        missingCount=f"{snapshot.missing_count:,}",
+        partial=0 < snapshot.missing_count < count,
         fullFile=full_file,
         undated=undated,
         hasDates=bool(snapshot.dated_count),

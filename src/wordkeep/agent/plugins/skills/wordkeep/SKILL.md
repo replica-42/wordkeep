@@ -36,7 +36,8 @@ description: 使用拾言 Wordkeep 分析词频、回查原文、调整词表、
 ## 分析与查阅
 
 - 用户要改变范围时用 `set_scope`。全部内容包含无日期原文，按日期筛选只统计有日期的原文，也可单选 `undated`。
-- 需要词频时用 `analyze` 和 `list_terms`，区分出现次数和覆盖篇数。结果为空时根据 `empty_hint` 解释原因。用户要求调整最少出现次数时用 `set_analysis_settings`，说明新值对以后导入的文件也生效。
+- 切换范围或调整最少出现次数后，已分析的原文会自动汇总。`scope_count` 是范围总篇数，`missing_count` 是待分词的篇数。
+- 需要词频时检查 `analysis`，`pending` 或 `stale` 时用 `analyze` 补齐统计，`ready` 时直接用 `list_terms`，区分出现次数和覆盖篇数。结果为空时根据 `empty_hint` 解释原因。用户要求调整最少出现次数时用 `set_analysis_settings`，说明新值对以后导入的文件也生效。
 - 字面搜索用 `search_documents` 的 `query`，从词频回查用 `term`。阅读完整原文用 `read_document`。结果分段时按 `next_offset` 继续。
 - 个人词典帮助识别专名，整词命中时跳过词长和次数限制。停用词按整词排除。恢复普通词会将词语移出两张表。两张表对后续文件也生效。
 - 用 `get_word_lists` 查询归属，先用 `set_word_membership` 预查变更。用户明确同意后传 `apply=true` 保存，按需重新分析。

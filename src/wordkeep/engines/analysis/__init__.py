@@ -17,6 +17,17 @@
     - annotator 是实现 Annotator 协议的标注器实例。需要分批处理、报告进度
       或取消分析时，使用下方的 AnalysisRunner。
 
+逐篇统计与范围汇总
+    analyze_documents(posts, config, *, word_lists, annotator) 和
+    runner.analyze_documents(posts, *, config, word_lists, ...) 按原文标识
+    返回有序的 dict[str, DocumentStatistics]。每篇保留句数、词语、次数和
+    来源，包含未达到次数门槛的词和没有候选词的原文。标注仍可跨篇分批。
+
+    aggregate(documents, config, *, word_lists, cancelled=None) -> AnalysisResult
+    调用方从相同分词条件下的统计中按目标范围与阅读顺序选择原文。汇总时
+    可调整 min_occurrences，按范围累计后再筛选。改变词表、min_word_length
+    或 max_examples 时重新采集逐篇统计。cancelled 可传入 threading.Event。
+
 分批与并发
     AnalysisRunner(HanLPAnnotator) 使用本地模型。每个进程首次标注时，
     HanLPAnnotator 从工程资源目录读取完整模型。使用自备资源时可直接构造
@@ -117,12 +128,13 @@
 
 from typing import TYPE_CHECKING
 
-from wordkeep.engines.analysis.pipeline import analyze
+from wordkeep.engines.analysis.pipeline import aggregate, analyze, analyze_documents
 from wordkeep.engines.analysis.types import (
     AnalysisConfig,
     AnalysisResult,
     AnnotatedSentence,
     Annotator,
+    DocumentStatistics,
     Entity,
     Post,
     Source,
@@ -155,6 +167,7 @@ __all__ = [
     "AnalysisRunner",
     "AnnotatedSentence",
     "Annotator",
+    "DocumentStatistics",
     "Entity",
     "HanLPAnnotator",
     "Post",
@@ -162,5 +175,7 @@ __all__ = [
     "Term",
     "Token",
     "WordLists",
+    "aggregate",
     "analyze",
+    "analyze_documents",
 ]

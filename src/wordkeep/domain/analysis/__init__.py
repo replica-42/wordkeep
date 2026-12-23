@@ -5,9 +5,8 @@ AnalysisInputs 冻结筛选配置和两张词表。AnalysisRequest 绑定工作�
 
 AnalysisInputs.change_reason 以实际生效的词表和配置判断是否需要重算，
 返回 StaleReason 或 None。传入 None 表示读取新条件失败。
-每个工作区独享一个 AnalysisCache。remember(posts, result) 以有序原文为键
-保留最近八组结果，lookup(posts) 返回匹配的分析结果，未命中时返回 None。
-retain(posts) 在移除原文后淘汰包含已移除内容的缓存。
+工作区按原文标识保留逐篇统计，主词频和年度回顾共用。
+只有最少出现次数变化时可以重新汇总已有统计。
 
 >>> from wordkeep.domain.wordlists import WordListSnapshot
 >>> original = AnalysisInputs(lists=WordListSnapshot(" 拾言 "))
@@ -20,7 +19,6 @@ True
 True
 """
 
-from wordkeep.domain.analysis.cache import AnalysisCache
 from wordkeep.domain.analysis.inputs import (
     MAX_MIN_OCCURRENCES,
     AnalysisInputs,
@@ -31,7 +29,6 @@ from wordkeep.domain.sources import AnalysisScope
 
 __all__ = [
     "MAX_MIN_OCCURRENCES",
-    "AnalysisCache",
     "AnalysisInputs",
     "AnalysisRequest",
     "AnalysisScope",

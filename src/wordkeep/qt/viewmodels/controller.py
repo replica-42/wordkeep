@@ -117,8 +117,17 @@ class Workbench(Reading):
                     else after.total_count < before.total_count
                 )
             )
+            # 自动汇总期间保留用户正在阅读的页签，手动分析完成才切到词频。
+            manual = before.task and before.task.kind == "analyze"
             if not keep_files:
-                self.detail_index = 0 if after.term_count is not None else 1
+                if manual and after.term_count is not None:
+                    self.detail_index = 0
+                elif (
+                    (before.scope != after.scope and self.detail_index == 2)
+                    or not after.total_count
+                    or after.missing_count
+                ):
+                    self.detail_index = 1
             self.termPageChanged.emit()
             self.termChanged.emit()
         elif source and (before.total_count == 1 or after.total_count == 1):

@@ -15,12 +15,13 @@ from functools import cache
 from multiprocessing import get_context
 from threading import Event, Lock
 
-from wordkeep.engines.analysis.pipeline import analyze
+from wordkeep.engines.analysis.pipeline import aggregate, analyze_documents
 from wordkeep.engines.analysis.types import (
     AnalysisConfig,
     AnalysisResult,
     AnnotatedSentence,
     Annotator,
+    DocumentStatistics,
     Post,
     WordLists,
 )
@@ -126,13 +127,36 @@ class AnalysisRunner:
         设置 cancelled 后，在下一次取消检查时抛出 CancelledError。
         内存分配失败时，每次分析最多重试一次，只补算未完成的批次。
         """
+        documents = self.analyze_documents(
+            posts,
+            config=config,
+            word_lists=word_lists,
+            batch_size=batch_size,
+            cancelled=cancelled,
+            on_progress=on_progress,
+        )
+        return aggregate(documents, config, word_lists=word_lists, cancelled=cancelled)
+
+    def analyze_documents(
+        self,
+        posts: Iterable[Post],
+        *,
+        config: AnalysisConfig,
+        word_lists: WordLists,
+        batch_size: int = 32,
+        cancelled: Event | None = None,
+        on_progress: Progress | None = None,
+    ) -> dict[str, DocumentStatistics]:
+        """按原文标识返回未过滤次数的统计，沿用 analyze 的调度与重试规则。"""
         if type(batch_size) is not int or batch_size < 1:
             raise ValueError("batch_size must be a positive integer")
         with self._lock:
             run = _Run(self, batch_size, cancelled or Event(), on_progress)
             run.check_cancelled()
             try:
-                return analyze(posts, config, word_lists=word_lists, annotator=run)
+                return analyze_documents(
+                    posts, config, word_lists=word_lists, annotator=run
+                )
             except CancelledError:
                 raise
             except Exception as error:

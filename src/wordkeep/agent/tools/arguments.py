@@ -68,7 +68,7 @@ class RemoveDocument(Change):
     """从当前分析范围中移除一条记录或一篇普通文章，保留磁盘上的原文件。
 
     document_id 来自 search_documents。调用即确认，移除最后一篇会清空工作区。
-    移除后重新分析。当前范围变空时自动回到全部内容。
+    剩余原文都已分析时自动更新词频。当前范围变空时自动回到全部内容。
     """
 
     document_id: Text
@@ -81,6 +81,7 @@ class SetScope(Change):
     未导入时返回 no_source。已导入但 dated_count 为 0 时，日期筛选返回 empty_scope。
     year 选全年，month 或 hour 需同时给 year。
     day 用 YYYY-MM-DD，range 给 start 和 end，包含首尾两天。
+    已覆盖的范围自动汇总，missing_count 是当前范围待分词的篇数。
     """
 
     kind: Literal["all", "undated", "year", "month", "day", "hour", "range"]
@@ -96,14 +97,14 @@ class SetAnalysisSettings(Change):
     """保存全局最少出现次数，对以后导入的素材也生效。
 
     先查看 get_state 的 analysis_settings。用户希望调整时指定正整数，
-    设置变化后调用 analyze 重新分析。个人词典中的整词可以跳过次数限制。
+    已分析的范围会自动汇总。个人词典中的整词可以跳过次数限制。
     """
 
     min_occurrences: int = Field(ge=1, le=MAX_MIN_OCCURRENCES)
 
 
 class Analyze(Change):
-    """分析当前范围，复用有效结果。
+    """仅补齐当前范围中缺少统计的原文，返回整个范围的结果。
 
     更改词表后请单独调用。
     empty 表示分析完成但没有符合条件的词。

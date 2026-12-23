@@ -110,6 +110,22 @@ class Annotator(Protocol):
         ...
 
 
+type WordCount = tuple[str, int, int]
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentStatistics:
+    """单篇原文的统计，包含只出现一次的词，空篇也有条目。
+
+    terms 中每项依次为词语、次数、来源位集合。启用例句时 examples
+    与 terms 按下标对应。工作台通过原文标识回查，省略全部例句。
+    """
+
+    sentence_count: int
+    terms: tuple[WordCount, ...]
+    examples: tuple[tuple[str, ...], ...] = ()
+
+
 @dataclass(frozen=True, slots=True)
 class Term:
     """记录一个词的出现总次数、覆盖篇数和来源。

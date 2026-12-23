@@ -11,7 +11,7 @@ from wordkeep.application import (
     Status,
     WorkbenchAPI,
 )
-from wordkeep.engines.analysis import AnalysisResult, Term
+from wordkeep.engines.analysis import AnalysisRunner, AnnotatedSentence, Token
 
 
 class Controlled(Executor):
@@ -73,13 +73,17 @@ def source(tmp_path):
 
 @pytest.fixture
 def runner():
-    runner = Mock()
-    runner.analyze.return_value = AnalysisResult(
-        (Term("walk", 2, 2, frozenset(), ()), Term("books", 2, 1, frozenset(), ())),
-        2,
-        2,
-    )
-    return runner
+    class Nouns:
+        """将空格分隔的词标为名词，让工作台使用真实统计和汇总。"""
+
+        def annotate(self, sentences, dictionary):
+            """保留句子顺序，便于测试跨篇次数和原文关联。"""
+            for text in sentences:
+                yield AnnotatedSentence(
+                    text, tuple(Token(w, "NN") for w in text.split())
+                )
+
+    return Mock(wraps=AnalysisRunner(Nouns, workers=1), spec=AnalysisRunner)
 
 
 @pytest.fixture

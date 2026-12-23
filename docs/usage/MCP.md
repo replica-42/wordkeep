@@ -85,8 +85,8 @@ Windows 同时打开多个窗口时，每个窗口都有独立的工作区。可
 | `remove_file` | 版本 | 传 `list_files` 返回的 `path`。直接移除这个文件的所有原文，包括筛选范围外的内容。ZIP 整包移除，文件夹内的普通文档按文件移除。磁盘原件保留。 |
 | `remove_article` | 版本 | 传 `search_documents` 返回的 `document_id`，从工作区移除当前范围内的一篇文章或一条记录。移除最后一篇后工作区清空，保留原文件。 |
 | `set_scope` | 版本 | `kind="all"` 选全部内容，`kind="undated"` 只选无日期原文，`kind="year"` 配合 `year` 选全年。`month` 和 `hour` 同时传年份和对应数值。`day` 传日期，`range` 传含首尾的 `start`、`end`。日期格式为 YYYY-MM-DD。 |
-| `set_analysis_settings` | 版本 | 传正整数 `min_occurrences` 保存最少出现次数。设置对后续导入也生效。修改后按需重新分析。 |
-| `analyze` | 版本 | 分析当前范围，复用有效结果。`analysis="empty"` 表示已分析，符合筛选条件的词数为零。`empty_hint` 给出当前次数要求和短文本提示。 |
+| `set_analysis_settings` | 版本 | 传正整数 `min_occurrences` 保存最少出现次数。设置对后续导入也生效。修改后自动汇总已分析的范围。 |
+| `analyze` | 版本 | 仅对当前范围中缺少统计的原文分词，返回整个范围的结果。`analysis="empty"` 表示已分析，符合筛选条件的词数为零。`empty_hint` 给出当前次数要求和短文本提示。 |
 | `list_terms` | 查询 | `query` 过滤词语，`sort_by` 可选 `occurrences`、`document_count`、`word`。默认按出现次数降序，`ascending=true` 改为升序。返回出现次数、覆盖篇数和词表归属。 |
 | `search_documents` | 查询 | `query` 在正文中查找字面子串，忽略大小写。也可以传 `term` 查询词频表中某个词实际命中的文档。省略条件时浏览当前范围。`offset` 按篇计，`limit` 默认 20，范围 1–100。 |
 | `read_document` | 查询 | 传 `get_state.focus` 或搜索结果中的 `document_id` 读取导入时的正文。`offset` 从 0 开始，`length` 默认 4000 个字符，范围 1–20000。 |
@@ -106,8 +106,8 @@ Windows 同时打开多个窗口时，每个窗口都有独立的工作区。可
 记录文件按篇读取日期，允许省略日期字段。普通文章优先使用 Markdown 文档头的 `date`，其次取文件名开头的 `YYYY-MM-DD`。参阅[导入示例](Usage.md#1-导入内容并分析词频)。一份 JSONL 内也能同时包含有日期和无日期的原文，此时 `source="records"`，日期覆盖情况由 `dated_count` 和 `undated_count` 给出。
 
 1. 调用 `get_state`，用返回的版本调用 `import_files(paths=["/Users/mei/日记.jsonl", "/Users/mei/随笔.md"], expected_version=…)`。下一步使用导入结果中的 `version`。
-2. `source="mixed"` 表示同时有记录和普通文章。`total_count`、`dated_count`、`undated_count` 分别是总篇数、有日期篇数、无日期篇数。`scope_count` 是当前分析篇数。`imported_count` 是本次导入篇数，追加时 `outside_scope_count` 表示其中落在当前范围外的篇数。
-3. 一起统计时调用 `set_scope(kind="all", expected_version=…)`，只分析无日期原文可用 `kind="undated"`。每次切换后用新版本调用 `analyze` 和 `list_terms`。
+2. `source="mixed"` 表示同时有记录和普通文章。`total_count`、`dated_count`、`undated_count` 分别是总篇数、有日期篇数、无日期篇数。`scope_count` 是当前范围篇数，`missing_count` 是其中待分词的篇数。`imported_count` 是本次导入篇数，追加时 `outside_scope_count` 表示其中落在当前范围外的篇数。
+3. 一起统计时调用 `set_scope(kind="all", expected_version=…)`，只分析无日期原文可用 `kind="undated"`。切换后查看 `analysis`。已有完整统计时，工作台自动汇总。`ready` 可直接调用 `list_terms`，`empty` 查看 `empty_hint`。需要补齐原文时，用新版本调用 `analyze`。
 4. 判断当前范围时以 `scope` 为准，取值为 `all`、`undated` 或 `range`，空工作区为 `null`。当 `scope="range"` 时，`period` 给出日期和可选小时。即使日期跨度覆盖所有年份，范围也只包含有日期的原文。
 
 同批有文件读取失败时，仍会导入其他有效文件。`skipped_files` 列出重复项，`failed_files` 列出失败项，两者都包含名称、位置和原因。`scan_skipped` 按原因汇总文件夹和 ZIP 扫描时跳过的项目。追加时整批重复会返回成功，新增 0 篇。整批读取失败会返回 `operation_failed`。这两种情况都保留已有原文和分析结果。

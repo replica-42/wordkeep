@@ -71,7 +71,11 @@ Python 工作台的 `api.import_files(paths)` 默认走替换流程，传 `appen
 
 文章和记录的日期均可选。Markdown 顶层 `date` 优先于文件名日期，JSONL 逐行提供日期。通过 `api.snapshot()` 读取 `dated_count` 和 `undated_count`。从 `wordkeep.domain.sources` 导入 `Scope` 后，可用 `api.set_scope(Scope.UNDATED)` 只选无日期原文，用 `api.set_scope(Scope.ALL)` 恢复全部。
 
-每个工作区在内存中保留最近八组分析结果。重开窗口后重新导入原文。图片蒙版、预览比例、分栏比例、表头排序与未应用的蒙版文字只在当前窗口生效。
+每个工作区按 `Post.id` 在内存中保留逐篇统计，包括空篇和只出现一次的词。主词频和年度回顾共用统计，按请求中的原文顺序汇总。选定范围已有完整统计时自动汇总，尚有缺口时 `api.snapshot().missing_count` 给出待分词篇数，调用 `api.analyze()` 只补齐缺失部分。
+
+移除原文时释放对应条目，替换全部、修改生效词表或清理缓存时释放整份索引。最少出现次数只参与范围汇总。后台任务使用不可变的逐篇条目，在工作台线程核对来源、分析条件和范围版本后统一提交。
+
+重开窗口后重新导入原文。图片蒙版、预览比例、分栏比例、表头排序与未应用的蒙版文字只在当前窗口生效。
 
 [CloudStudio](../src/wordkeep/qt/viewmodels/studio.py) 为当前窗口持有一份 [MaskLayoutCache](../src/wordkeep/application/cloud/preview.py)。蒙版内容、首选字体和候选字体共同决定能否复用布局与灰度字形。单独换色只重新绘制。
 

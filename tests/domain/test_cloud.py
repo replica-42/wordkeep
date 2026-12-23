@@ -90,7 +90,7 @@ def test_input_changes_and_reanalysis_clear_output(ready, result, make_article):
     assert work.output is None
 
 
-def test_period_changes_keep_cache_only(work, result, records, font_path):
+def test_only_current_period_holds_complete_result(work, result, records, font_path):
     work.replace_documents(records)
     work.set_period("month", "3")
     work.accept_analysis(work.request(), result)
@@ -104,7 +104,7 @@ def test_period_changes_keep_cache_only(work, result, records, font_path):
     assert work.current_analysis is work.output is work.export_png is None
     work.set_period("month", "3")
     assert work.current_analysis is work.output is None
-    assert work.lookup(work.request()) is result
+    assert work.lookup(work.request()) is None
 
 
 def test_mask_overrides_canvas_and_text_uses_alpha(ready, font_path):
