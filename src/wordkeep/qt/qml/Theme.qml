@@ -32,12 +32,16 @@ QtObject {
     readonly property int toolbarHeight: 44
     readonly property int controlHeight: 32
     readonly property int controlRadius: 4
+    readonly property int relatedGap: 4
+    readonly property int contentGap: 16
+    readonly property int groupGap: 24
     readonly property int metaSize: 12
     readonly property int textSize: 13
     readonly property int bodySize: 14
     readonly property int sectionSize: 16
     readonly property int readingSize: 16
-    readonly property int readingTitleSize: 24
+    readonly property int readingLineHeight: 25
+    readonly property int readingWidth: readingSize * 40
     readonly property int annualSectionSize: 23
     readonly property int titleSize: 20
 }

@@ -4,13 +4,30 @@ import re
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
+from PySide6.QtGui import QColor, QTextBlockFormat, QTextCharFormat, QTextCursor
+from PySide6.QtQuick import QQuickTextDocument
 
 from wordkeep.application import WorkbenchAPI
 from wordkeep.application.sources import excerpt, literal_pattern, term_documents
 from wordkeep.domain.sources import Document
 from wordkeep.engines.analysis import Term
 from wordkeep.qt.viewmodels.presentation import single_document
-from wordkeep.qt.viewmodels.tables import Page, highlight
+from wordkeep.qt.viewmodels.tables import MATCH_BACKGROUND, MATCH_INK, Page, highlight
+
+
+def _positions(text: str, pattern: re.Pattern[str]) -> list[int]:
+    """返回 Qt 选区的 UTF-16 起点，每段原文只计数一次。
+
+    >>> _positions("📚A&B <Read>📖read", literal_pattern("read"))
+    [7, 14]
+    """
+    starts = []
+    cursor = offset = 0
+    for match in pattern.finditer(text):
+        offset += len(text[cursor : match.start()].encode("utf-16-le")) // 2
+        starts.append(offset)
+        cursor = match.start()
+    return starts
 
 
 def caption(item: Document) -> tuple[str, str]:
@@ -73,8 +90,7 @@ def _preview(
     text = item.post.text
     if pattern and (match := pattern.search(text)):
         snippet = excerpt(text, match.start()) if by_term else _search_excerpt(match)
-        marked, _ = highlight(snippet.replace("\n", " "), pattern)
-        return marked, True
+        return highlight(snippet.replace("\n", " "), pattern), True
     if by_term:
         # 分词结果可能没有完全相同的字面片段。
         return excerpt(text, 0).replace("\n", " "), False
@@ -204,22 +220,50 @@ class Documents(QObject):
         title, location = caption(item) if item else ("", "")
         word = self.term.text if self.term else self.query.strip()
         text = item.post.text if item else ""
-        marked = ""
+        # Qt 将每个段落分隔符计为一个字符，查找和显示共用换行位置。
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
         positions: list[int] = []
         if text and word:
             pattern = literal_pattern(word, case_sensitive=bool(self.term))
-            marked, positions = highlight(
-                text.replace("\r\n", "\n").replace("\r", "\n"), pattern
-            )
+            positions = _positions(text, pattern)
         return dict(
             title=title,
             location=location,
             key=item.post.id if item else "",
-            text=marked if positions else "",
-            plain=text if not positions else "",
+            plain=text,
             word=word if positions else "",
             positions=positions,
         )
+
+    @Slot(QQuickTextDocument, int, "QVariantList", int)
+    def styleArticle(
+        self,
+        article: QQuickTextDocument,
+        line_height: int,
+        positions: list[int],
+        length: int,
+    ) -> None:
+        """全文固定基线间距，每次查找先还原正文样式，再给命中处上色。"""
+        document = article.textDocument()
+        # 只读正文没有用户编辑，避免每次查找为每个命中保留格式历史。
+        document.setUndoRedoEnabled(False)
+        cursor = QTextCursor(document)
+        cursor.beginEditBlock()
+        cursor.select(QTextCursor.SelectionType.Document)
+        block = QTextBlockFormat()
+        block.setLineHeight(
+            line_height, QTextBlockFormat.LineHeightTypes.FixedHeight.value
+        )
+        cursor.setBlockFormat(block)
+        cursor.setCharFormat(QTextCharFormat())
+        mark = QTextCharFormat()
+        mark.setForeground(QColor(MATCH_INK))
+        mark.setBackground(QColor(MATCH_BACKGROUND))
+        for start in positions:
+            cursor.setPosition(start)
+            cursor.setPosition(start + length, QTextCursor.MoveMode.KeepAnchor)
+            cursor.setCharFormat(mark)
+        cursor.endEditBlock()
 
     @Slot(str)
     def read(self, key: str) -> None:

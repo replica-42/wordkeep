@@ -15,34 +15,28 @@ from wordkeep.qt.viewmodels.presentation import single_document
 
 type Documents = tuple[Document, ...]
 
+MATCH_BACKGROUND = "#dcebdd"
+MATCH_INK = "#1c432e"
 
-def highlight(text: str, pattern: Pattern[str]) -> tuple[str, list[int]]:
-    """用原文中的大小写标出命中处，同时返回 Qt 选区所需的 UTF-16 起点。
 
-    >>> html, starts = highlight("📚A&B <Read>", literal_pattern("read"))
+def highlight(text: str, pattern: Pattern[str]) -> str:
+    """为列表片段和例句生成高亮，保留命中处的原始大小写。
+
+    >>> html = highlight("📚A&B <Read>", literal_pattern("read"))
     >>> html.startswith("📚A&amp;B &lt;") and html.endswith(">Read</span>&gt;")
     True
-    >>> starts
-    [7]
     """
     parts = []
-    starts = []
-    cursor = offset = 0
+    cursor = 0
     for match in pattern.finditer(text):
-        prefix = text[cursor : match.start()]
-        word = match.group()
-        parts.append(escape(prefix))
+        parts.append(escape(text[cursor : match.start()]))
         parts.append(
-            '<span style="background-color:#dcebdd;color:#1c432e;font-weight:600">'
-            f"{escape(word)}</span>"
+            f'<span style="background-color:{MATCH_BACKGROUND};color:{MATCH_INK}">'
+            f"{escape(match.group())}</span>"
         )
-        # Qt 的位置按原文计数，表情等补充字符占两个代码单元。
-        offset += len(prefix.encode("utf-16-le")) // 2
-        starts.append(offset)
-        offset += len(word.encode("utf-16-le")) // 2
         cursor = match.end()
     parts.append(escape(text[cursor:]))
-    return "".join(parts).replace("\n", "<br>"), starts
+    return "".join(parts).replace("\n", "<br>")
 
 
 def example_html(term: Term, posts: Documents) -> str:
@@ -54,7 +48,7 @@ def example_html(term: Term, posts: Documents) -> str:
         text = excerpt(body, body.find(term.text))
         label = entry.label
         stamp = f'<span style="color:#68716e;font-size:12px">{escape(label)}</span>'
-        marked, _ = highlight(text, pattern)
+        marked = highlight(text, pattern)
         excerpts.append(
             '<p style="margin-top:0;margin-bottom:9px;line-height:132%">'
             f"{stamp}<br>{marked}</p>"

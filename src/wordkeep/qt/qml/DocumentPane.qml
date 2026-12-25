@@ -96,7 +96,7 @@ ColumnLayout {
             }
         }
     }
-    Divider { visible: pane.info.reading; Layout.fillWidth: true }
+    Divider { visible: pane.info.reading && !pane.info.showText; Layout.fillWidth: true }
     ColumnLayout {
         visible: !pane.info.showText
         Layout.fillWidth: true
@@ -135,7 +135,7 @@ ColumnLayout {
                     Accessible.name: row.modelData.title + "，" + row.modelData.location
                     background: Rectangle {
                         color: parent.hovered || parent.visualFocus ? Theme.hover : "transparent"
-                        Divider { width: parent.width; anchors.bottom: parent.bottom }
+                        Divider { width: parent.width; anchors.bottom: parent.bottom; color: Theme.faint }
                     }
                     contentItem: ColumnLayout {
                         id: content
@@ -222,15 +222,20 @@ ColumnLayout {
     ColumnLayout {
         visible: pane.info.showText
         Layout.fillWidth: true
+        Layout.maximumWidth: Theme.readingWidth + 2 * Theme.contentGap
+        Layout.alignment: Qt.AlignHCenter
         Layout.fillHeight: true
         Layout.minimumHeight: 0
-        spacing: 5
+        spacing: 0
         RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: 12
-            Layout.leftMargin: 6
+            Layout.leftMargin: Theme.contentGap
+            Layout.rightMargin: Theme.contentGap
             Label {
+                objectName: "articleTitle"
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: pane.doc.title
                 textFormat: Text.PlainText
                 font.family: pane.api.readingFamily
@@ -253,8 +258,12 @@ ColumnLayout {
             }
         }
         Label {
-            Layout.leftMargin: 6
+            objectName: "articleSource"
+            Layout.topMargin: Theme.relatedGap
+            Layout.leftMargin: Theme.contentGap
+            Layout.rightMargin: Theme.contentGap
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             text: pane.doc.location
             textFormat: Text.PlainText
             color: Theme.muted
@@ -263,6 +272,7 @@ ColumnLayout {
         }
         ScrollView {
             id: scroll
+            Layout.topMargin: Theme.contentGap
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 0
@@ -289,15 +299,10 @@ ColumnLayout {
                     jump(1);
                 }
                 function display() {
-                    // 切换格式时 Qt 会重新解释现有内容，先清空再按新格式写入原文。
-                    const format = pane.doc.word ? TextEdit.RichText : TextEdit.PlainText;
-                    if (textFormat !== format) {
-                        text = "";
-                        textFormat = format;
-                    }
-                    text = pane.doc.word
-                        ? '<p style="white-space:pre-wrap; margin:0; line-height:140%">' + pane.doc.text + '</p>'
-                        : pane.doc.plain;
+                    // 搜索只改变颜色，选区与正文共用同一套纯文本位置。
+                    text = pane.doc.plain;
+                    pane.documents.styleArticle(textDocument, Theme.readingLineHeight,
+                                                pane.doc.positions, pane.doc.word.length);
                     Qt.callLater(reset);
                 }
                 Component.onCompleted: display()
@@ -310,8 +315,9 @@ ColumnLayout {
                 persistentSelection: true
                 selectionColor: Theme.darkGreen
                 selectedTextColor: Theme.paper
-                padding: 6
-                rightPadding: 16
+                padding: 0
+                leftPadding: Theme.contentGap
+                rightPadding: Theme.contentGap
                 color: Theme.ink
                 textFormat: TextEdit.PlainText
                 wrapMode: TextEdit.Wrap
@@ -322,7 +328,7 @@ ColumnLayout {
         }
     }
 
-    Divider { visible: pane.api.state.hasUndated; Layout.fillWidth: true }
+    Divider { visible: pane.api.state.hasUndated; Layout.fillWidth: true; color: Theme.faint }
     RowLayout {
         visible: pane.api.state.hasUndated
         Layout.fillWidth: true

@@ -18,6 +18,7 @@ InputField {
         height: 16
     }
     ActionButton {
+        objectName: field.objectName + "Clear"
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         visible: field.text.length > 0

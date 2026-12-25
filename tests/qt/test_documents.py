@@ -1,11 +1,12 @@
 """检查文档导入、原文阅读和年度回顾的界面联动。"""
 
+from itertools import pairwise
 from unittest.mock import patch
 from zipfile import ZipFile
 
 import pytest
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QTextDocumentFragment
+from PySide6.QtCore import QPointF, Qt, QUrl
+from PySide6.QtGui import QTextCursor, QTextDocumentFragment
 from PySide6.QtTest import QTest
 
 from tests.qt.scenario import POSTS, WindowCase
@@ -82,6 +83,84 @@ class DocumentTests(WindowCase):
             ui.work.documents.search("")
             self.assertFalse(ui.item("articlePosition").isVisible())
             self.assertEqual(body.property("text"), text)
+
+    def test_reader_search_preserves_layout_and_clears_color(self):
+        """直接操作查找框，核对软换行、空行、命中样式和清除后的整篇正文。"""
+        path = self.root / "海边.txt"
+        text = "  清晨，海边的书店开门了。" * 6 + "\n\n📚灯塔 & <海>。\n灯塔亮了。"
+        path.write_text(text, encoding="utf-8")
+        with self.window() as ui:
+            ui.resize(900, 660)
+            ui.work.api.import_files([path], confirmed=True)
+            ui.ready()
+            ui.frame()
+            body = ui.item("articleText")
+            quick_document = body.property("textDocument")
+            document = quick_document.textDocument()
+
+            def layout():
+                """记录实际排版位置，覆盖首段软换行和段落间距。"""
+                self.assertEqual(body.property("text"), text)
+                return [
+                    body.positionToRectangle(i).y()
+                    for i in range(document.characterCount())
+                ]
+
+            original = layout()
+            lines = sorted(set(original))
+            self.assertGreater(len(lines), 4)
+            for top, bottom in pairwise(lines):
+                self.assertAlmostEqual(bottom - top, 25, delta=0.1)
+
+            ui.click("searchArticles")
+            ui.key("searchArticles", Qt.Key_unknown, "灯塔")
+            ui.wait(lambda: body.property("selectedText") == "灯塔", "选中首处")
+            self.assertEqual(layout(), original)
+            cursor = QTextCursor(document)
+            cursor.setPosition(body.property("selectionEnd"))
+            self.assertEqual(cursor.charFormat().background().color().name(), "#dcebdd")
+            ui.click("searchArticlesClear")
+            ui.frame()
+            self.assertEqual(layout(), original)
+            self.assertEqual(document.availableUndoSteps(), 0)
+            self.assertFalse(body.property("selectedText"))
+            self.assertFalse(ui.item("articlePosition").isVisible())
+            for i in range(1, document.characterCount()):
+                cursor.setPosition(i)
+                self.assertEqual(cursor.charFormat().background().style(), Qt.NoBrush)
+                self.assertEqual(cursor.charFormat().foreground().style(), Qt.NoBrush)
+
+    def test_reader_column_follows_split(self):
+        """宽栏居中并限制为约四十个汉字，窄栏随分栏缩小，查找框始终铺满。"""
+        path = self.root / "窗外.txt"
+        path.write_text("看见远处的灯塔。" * 20, encoding="utf-8")
+        with self.window() as ui:
+            ui.work.api.import_files([path], confirmed=True)
+            ui.ready()
+            ui.resize(1440, 1000)
+            split = ui.item("workspaceSplit")
+            title = ui.item("articleTitle")
+            source = ui.item("articleSource")
+            body = ui.item("articleText")
+            search = ui.item("searchArticles")
+            for width in (970, 350):
+                split.resizeFirst(width)
+                ui.frame()
+                left = body.property("leftPadding")
+                measure = body.width() - left - body.property("rightPadding")
+                self.assertEqual(measure, min(640, search.width() - 32))
+                self.assertAlmostEqual(
+                    body.mapToItem(search, QPointF(left, 0)).x(),
+                    (search.width() - measure) / 2,
+                    delta=1,
+                )
+                for label in (title, source):
+                    self.assertEqual(label.mapToItem(body, QPointF()).x(), left)
+                self.assertEqual(
+                    body.mapToItem(source, QPointF()).y() - source.height(), 16
+                )
+                self.assertEqual(title.property("font").pixelSize(), 20)
+                self.assertEqual(body.property("font").pixelSize(), 16)
 
     def test_agent_actions_and_import_help(self):
         """从首页复制安装指令、导出技能，窄窗口导入后仍可打开安装选项。"""
