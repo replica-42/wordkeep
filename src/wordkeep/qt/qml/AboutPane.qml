@@ -30,7 +30,7 @@ ScrollView {
 
         RowLayout {
             Layout.topMargin: Math.max(6, Math.min(48, (pane.height - 600) * 0.15))
-            Layout.bottomMargin: 24
+            Layout.bottomMargin: Theme.groupGap
             Layout.rightMargin: 8
             Layout.fillWidth: true
             spacing: 14
@@ -101,7 +101,6 @@ ScrollView {
             contentItem: ColumnLayout {
                 spacing: 0
                 Heading { text: "支持" }
-                Divider { Layout.fillWidth: true; Layout.bottomMargin: 6 }
                 Repeater {
                     model: pane.info.links
                     delegate: RowLayout {
@@ -180,8 +179,7 @@ ScrollView {
                     wrapMode: Text.WrapAnywhere
                     color: Theme.error
                 }
-                Heading { text: "开源致谢"; Layout.topMargin: 22 }
-                Divider { Layout.fillWidth: true; Layout.bottomMargin: 8 }
+                Heading { text: "开源致谢"; Layout.topMargin: Theme.groupGap }
                 Repeater {
                     model: [
                         { role: "桌面界面", names: "Qt for Python   ·   Remix Icon" },

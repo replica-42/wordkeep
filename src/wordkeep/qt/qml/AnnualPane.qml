@@ -68,10 +68,11 @@ Item {
 
             Divider {
                 Layout.fillWidth: true
+                color: Theme.faint
             }
             Label {
-                Layout.topMargin: 24
-                Layout.bottomMargin: 14
+                Layout.topMargin: Theme.groupGap
+                Layout.bottomMargin: 8
                 text: "记录节奏"
                 font.family: pane.api.readingFamily
                 font.pixelSize: Theme.annualSectionSize
@@ -124,11 +125,12 @@ Item {
             }
             Divider {
                 Layout.fillWidth: true
-                Layout.topMargin: 24
+                Layout.topMargin: Theme.groupGap
+                color: Theme.faint
             }
             Label {
-                Layout.topMargin: 24
-                Layout.bottomMargin: 10
+                Layout.topMargin: Theme.groupGap
+                Layout.bottomMargin: 8
                 text: "年度关键词"
                 color: Theme.green
                 font.family: pane.api.readingFamily

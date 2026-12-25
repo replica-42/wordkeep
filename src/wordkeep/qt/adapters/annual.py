@@ -36,52 +36,59 @@ def narrative(
     """以指定人称组织年度统计，分享卡使用适合导出的字号。"""
     # 思源宋体 CN 的空格宽度约为字号的四分之一。屏幕上用 12 px
     # 的不换行空格，让数字和单位相隔约 3 px，分享卡保留印刷字号。
-    gap = '<span style="font-size:12px">&nbsp;</span>'
-    before_number = " " if card else gap
+    gap = "&nbsp;" if card else '<span style="font-size:12px">&nbsp;</span>'
+    # 较长的时段、关键词句在统计值前允许换行，避免整句超出窄栏或卡片。
+    space = " " if card else '<span style="font-size:12px"> </span>'
+    joiner = "\u2060"
 
     def phrase(text: str) -> str:
-        """用 WORD JOINER 让短词整体换行，长词和含符号的词保留原有换行点。"""
-        return "\u2060".join(text) if len(text) <= 6 and text.isalpha() else text
+        """用 WORD JOINER 保护固定短语，标点后保留自然断行点。"""
+        return joiner.join(text)
 
     def emphasize(text: str, tone: str = "") -> str:
         """转义动态文本，用对应的字号和颜色突出回顾正文或分享卡中的数据。"""
+        label = escape(text).replace(" ", gap)
         if card:
             color = card.accent if tone in ("warm", "total") else card.primary
             size = 53 if tone == "total" else 44
             style = f"color:{color};font-size:{size}px"
-            label = escape(text).replace(" ", "&nbsp;")
             return f'<strong style="{style}">{label}</strong>'
-        label = escape(text).replace(" ", gap)
         return f'<span style="color:{GREEN};font-weight:600">{label}</span>'
 
     days = emphasize(f"{summary.active_days:,} 天")
     total = emphasize(f"{len(summary.records):,} 条", "total")
-    record = phrase("记录")
     story = (
-        f"这一年，{escape(subject)}在{before_number}{days}里留下了"
-        f"{before_number}{total}{record}。"
+        f"这一年，{escape(subject)}在{gap}{days}{joiner}里"
+        f"{phrase('留下了')}{space}{total}{joiner}{phrase('记录')}。"
     )
     month = summary.peak_month
     hour = summary.peak_hour
     if month is not None:
         label_month = emphasize(f"{month} 月")
         peak = emphasize(f"{summary.months[month - 1]:,} 条")
-        story += f"{label_month}{phrase('最多')}，有{before_number}{peak}。"
+        story += f"{label_month}{joiner}{phrase('最多')}，有{gap}{peak}。"
     if hour is not None:
         if hour == 23:
             period = "晚上 11 点到午夜"
         elif hour >= 18:
             period = f"晚上 {hour - 12} 点到 {hour - 11} 点"
         elif hour == 0:
-            period = f"{phrase('午夜到凌晨')} 1 点"
+            period = "午夜到凌晨 1 点"
         else:
             period = f"{hour} 点到 {hour + 1} 点"
-        space = before_number if card or period[0].isdigit() else ""
-        story += f"{record}最集中的时段是{space}{emphasize(period, 'warm')}。"
+        period = " ".join(phrase(s) if s.isalpha() else s for s in period.split())
+        prefix = space if card or period[0].isdigit() else ""
+        story += f"{phrase('记录最集中的时段是')}{prefix}{emphasize(period, 'warm')}。"
     if term:
-        word = emphasize(f"「{phrase(term.text)}」", "warm")
+        # 短关键词随谓语一起换行，长词和带符号的词保留内部换行点。
+        label = term.text
+        if len(label) <= 6 and label.isalpha():
+            label = phrase(label)
+        word = emphasize(f"「{label}」", "warm")
         docs = emphasize(f"{term.document_count:,} 条")
-        story += f"{word}出现在{before_number}{docs}原文中。"
+        story += (
+            f"{word}{joiner}{phrase('出现在')}{space}{docs}{joiner}{phrase('原文中')}。"
+        )
     return story
 
 

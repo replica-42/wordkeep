@@ -95,7 +95,7 @@ ColumnLayout {
                     onClicked: pane.api.imports.removeFile(row.modelData.path)
                 }
             }
-            Divider { anchors.bottom: parent.bottom; width: parent.width }
+            Divider { anchors.bottom: parent.bottom; width: parent.width; color: Theme.faint }
         }
     }
 }

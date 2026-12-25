@@ -97,14 +97,14 @@ ColumnLayout {
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                     ColumnLayout {
                         width: Math.min(parent.width, 720)
-                        spacing: 4
+                        spacing: Theme.relatedGap
                         Label {
                             text: "分析设置"
                             color: Theme.green
                             font.family: pane.readingFamily
                             font.pixelSize: Theme.sectionSize
                             font.bold: true
-                            Layout.bottomMargin: 8
+                            Layout.bottomMargin: Theme.groupGap - Theme.relatedGap
                         }
                         RowLayout {
                             spacing: 6
@@ -174,7 +174,7 @@ ColumnLayout {
                 }
 
                 ColumnLayout {
-                    spacing: 4
+                    spacing: Theme.relatedGap
                     Label {
                         text: pane.settings.section === 1 ? "个人词典" : "停用词"
                         font.family: pane.readingFamily
@@ -184,6 +184,7 @@ ColumnLayout {
                     }
                     Label {
                         Layout.fillWidth: true
+                        Layout.bottomMargin: Theme.contentGap - Theme.relatedGap
                         wrapMode: Text.Wrap
                         text: pane.settings.editingWords ? "每行一个词。离开此页会放弃未保存的修改。"
                             : pane.settings.section === 1 ? "优先把这些词识别为一个整体，出现一次就会保留。"
@@ -193,7 +194,6 @@ ColumnLayout {
                     }
                     Label {
                         Layout.fillWidth: true
-                        Layout.topMargin: 4
                         horizontalAlignment: Text.AlignRight
                         visible: pane.settings.editingWords
                         text: pane.settings.count + " 个词"
@@ -253,9 +253,9 @@ ColumnLayout {
                 }
 
                 ColumnLayout {
-                    spacing: 4
+                    spacing: Theme.relatedGap
                     Label {
-                        Layout.bottomMargin: 8
+                        Layout.bottomMargin: Theme.groupGap - Theme.relatedGap
                         text: "应用维护"
                         font.family: pane.readingFamily
                         font.pixelSize: Theme.sectionSize
@@ -275,7 +275,7 @@ ColumnLayout {
                         onActivated: pane.session.edit("level", currentValue)
                     }
                     ActionButton {
-                        Layout.topMargin: 12
+                        Layout.topMargin: Theme.groupGap - Theme.relatedGap
                         text: "清理缓存"
                         onClicked: pane.session.clearCache()
                     }
@@ -285,12 +285,12 @@ ColumnLayout {
                         font.pixelSize: Theme.metaSize
                     }
                     ActionButton {
-                        Layout.topMargin: 12
+                        Layout.topMargin: Theme.groupGap - Theme.relatedGap
                         text: "重置面板布局"
                         onClicked: pane.session.resetLayout()
                     }
                     Label {
-                        Layout.topMargin: 12
+                        Layout.topMargin: Theme.groupGap - Theme.relatedGap
                         Layout.fillWidth: true
                         text: pane.settings.profile
                         textFormat: Text.PlainText

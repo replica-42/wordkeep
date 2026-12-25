@@ -40,11 +40,6 @@ PaneSplit {
                 }
             }
         }
-        Rectangle {
-            anchors.fill: parent
-            color: "transparent"
-            border.color: Theme.line
-        }
     }
 
     function exportCloud() {
@@ -121,7 +116,7 @@ PaneSplit {
             Layout.fillHeight: true
             Layout.minimumHeight: 0
             color: pane.previewSource || pane.blankCanvas ? Theme.mat : Theme.paper
-            border.color: Theme.line
+            border.color: pane.previewSource || pane.blankCanvas ? "transparent" : Theme.faint
             Rectangle {
                 objectName: "emptyCanvas"
                 anchors.centerIn: parent

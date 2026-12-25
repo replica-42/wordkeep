@@ -14,7 +14,7 @@ ScrollView {
 
     ColumnLayout {
         width: Math.min(pane.availableWidth, 720)
-        spacing: 10
+        spacing: Theme.relatedGap
         RowLayout {
             Layout.fillWidth: true
             Label {
@@ -40,6 +40,7 @@ ScrollView {
             lineHeight: 1.25
         }
         RowLayout {
+            Layout.topMargin: Theme.groupGap - Theme.relatedGap
             spacing: 8
             Label {
                 text: "本机端口"
@@ -81,12 +82,9 @@ ScrollView {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
         }
-        Divider {
-            Layout.fillWidth: true
-            Layout.topMargin: 8
-            Layout.bottomMargin: 6
-        }
         Label {
+            objectName: "agentPluginsTitle"
+            Layout.topMargin: Theme.groupGap - Theme.relatedGap
             text: "插件与技能"
             color: Theme.green
             font.family: pane.readingFamily
@@ -94,6 +92,7 @@ ScrollView {
             font.bold: true
         }
         Label {
+            objectName: "agentPluginsDescription"
             Layout.fillWidth: true
             text: "插件包含技能和本机服务地址。已配置连接时，只需安装通用技能。"
             wrapMode: Text.Wrap
@@ -101,6 +100,7 @@ ScrollView {
             lineHeight: 1.25
         }
         AgentActions {
+            Layout.topMargin: Theme.contentGap - Theme.relatedGap
             agent: pane.agent
         }
         Label {

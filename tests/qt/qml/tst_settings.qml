@@ -60,6 +60,17 @@ Item {
             verify(tip.text.includes("个人词典") && tip.text.includes("停用词"))
         }
 
+        function test_agentGroups() {
+            mouseClick(findChild(settings, "settingsSection4"))
+            tryCompare(settings.settings, "section", 4)
+            verify(waitForPolish(root.Window.window))
+            const status = findChild(settings, "agentStatus")
+            const title = findChild(settings, "agentPluginsTitle")
+            const hint = findChild(settings, "agentPluginsDescription")
+            compare(title.y - status.y - status.height, 24, "分组之间留白")
+            compare(hint.y - title.y - title.height, 4, "同组标题紧邻说明")
+        }
+
         function test_leaveWithChanges() {
             const minimum = findChild(settings, "minimumOccurrences")
             mouseClick(minimum)
