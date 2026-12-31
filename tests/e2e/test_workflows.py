@@ -37,7 +37,16 @@ class Workflows(WindowCase):
         self.assertEqual(ui.item("analyzePosts").property("text"), "已分析")
         self.assertFalse(ui.item("analyzePosts").isEnabled())
         self.assertTrue(ui.item("emptyCanvas").isVisible())
-        self.assertEqual(ui.item("cloudPreviewHint").property("text"), "尚未生成词云")
+        self.assertFalse(ui.item("cloudPreviewHint").isVisible())
+        ui.frame()
+        canvas = ui.item("emptyCanvas")
+        generate = ui.item("generateCloud")
+        self.assertTrue(generate.isVisible() and generate.isEnabled())
+        self.assertIs(generate.parentItem(), canvas)
+        center = generate.mapToItem(canvas, generate.boundingRect().center())
+        self.assertLess(
+            (center - canvas.boundingRect().center()).manhattanLength(), 1.1
+        )
         self.assertEqual(ui.work.termDetail["word"], "朋友")
         self.assertEqual(ui.item("readTerm").property("text"), "查看 8 篇原文")
         ui.checkpoint("analysis")
@@ -226,6 +235,12 @@ class Workflows(WindowCase):
         with self.window() as ui:
             self.analyze(ui)
             before = self.generate(ui)
+            self.assertEqual(ui.item("generateCloud").property("text"), "换个布局")
+            self.assertTrue(ui.item("exportCloud").property("primary"))
+            self.assertTrue(ui.item("generateCloud").isVisible())
+            self.assertIsNot(
+                ui.item("generateCloud").parentItem(), ui.item("emptyCanvas")
+            )
             api = ui.work.api
             confirmed = api.version
             ui.choose("cloudPalette", "viridis")
@@ -249,6 +264,7 @@ class Workflows(WindowCase):
             self.assertFalse(ui.item("exportCloud").isEnabled())
             self.assertEqual(ui.work.api.snapshot().layout.scale, 1.5)
             self.assertFalse(ui.work.studio.cloud["image"])
+            self.assertIs(ui.item("generateCloud").parentItem(), ui.item("emptyCanvas"))
             ui.checkpoint("stale")
             ui.key("exportScale", Qt.Key_Down)
             self.assertFalse(ui.item("exportCloud").isEnabled())
@@ -257,6 +273,25 @@ class Workflows(WindowCase):
             png = ui.file("exportCloud", "cloudSaveFile", "词云.png")
             self.assertEqual(png.read_bytes(), generated.png)
             self.assertEqual(QImage(str(png)).size(), QSize(2880, 1620))
+
+    @pytest.mark.integration
+    @pytest.mark.usefixtures("model_home")
+    def test_generate_button_follows_available_canvas(self):
+        """画布放不下按钮时，保留排版区的生成入口。调整尺寸只移动同一按钮。"""
+        with self.window() as ui:
+            ui.resize(900, 660)
+            self.analyze(ui)
+            button = ui.item("generateCloud")
+            canvas = ui.item("emptyCanvas")
+            ui.work.studio.setCloud("width", 100)
+            ui.frame()
+            self.assertTrue(button.isVisible() and button.isEnabled())
+            self.assertIsNot(button.parentItem(), canvas)
+            self.assertLess(canvas.width(), button.width())
+            ui.work.studio.setCloud("width", 1920)
+            ui.frame()
+            self.assertIs(button.parentItem(), canvas)
+            self.assertIsNone(ui.work.api.workspace.output)
 
     @pytest.mark.integration
     @pytest.mark.usefixtures("model_home")
@@ -278,6 +313,10 @@ class Workflows(WindowCase):
             ui.click("applyTextMask")
             ui.ready()
             self.assertIn("内置样例词", ui.item("cloudPreviewTitle").property("text"))
+            self.assertIsNot(
+                ui.item("generateCloud").parentItem(), ui.item("emptyCanvas")
+            )
+            self.assertIn("用我的", ui.item("generateCloud").property("text"))
             self.assertFalse(ui.item("exportGlyphZip").isEnabled())
             ui.checkpoint("sample")
             self.generate(ui)
@@ -348,6 +387,13 @@ class Workflows(WindowCase):
             split.reset()
             ui.frame()
             self.assertNotIn("时段", ui.item("reviewPeriodHint").property("text"))
+            ui.click("reviewDay-2026-03-02")
+            ui.ready()
+            self.assertEqual(ui.work.state["selectionKey"], "2026-03-02")
+            self.assertEqual(ui.work.api.snapshot().scope_count, 1)
+            ui.click("reviewDay-2026-03-02")
+            ui.ready()
+            self.assertEqual(ui.work.api.snapshot().scope_count, 8)
             ui.click("filesTab")
             ui.click("reviewMonth-3")
             ui.ready()

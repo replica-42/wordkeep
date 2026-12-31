@@ -14,6 +14,9 @@ PaneSplit {
     readonly property string previewSource: generating ? "" : cloud.image || cloud.maskPreview || cloud.maskImage
     readonly property bool blankCanvas: !previewSource && !generating && !cloud.maskPreviewPending
         && (!work.analyzed || hasWords)
+    // 同一按钮在空画布和排版区之间移动。窄画布和蒙版保留完整的预览区域。
+    readonly property bool centerGenerate: blankCanvas && hasWords && work.canGenerate && !cloud.mask
+        && canvas.width >= generate.implicitWidth + 48 && canvas.height >= generate.implicitHeight + 24
     readonly property int previewWidth: cloud.image ? cloud.imageWidth : cloud.width
     readonly property int previewHeight: cloud.image ? cloud.imageHeight : cloud.height
     signal createTextMask()
@@ -118,6 +121,7 @@ PaneSplit {
             color: pane.previewSource || pane.blankCanvas ? Theme.mat : Theme.paper
             border.color: pane.previewSource || pane.blankCanvas ? "transparent" : Theme.faint
             Rectangle {
+                id: canvas
                 objectName: "emptyCanvas"
                 anchors.centerIn: parent
                 visible: pane.blankCanvas
@@ -174,7 +178,7 @@ PaneSplit {
                         if (!pane.work.analyzed)
                             return pane.work.filename ? "分析后可生成词云" : "";
                         if (pane.hasWords)
-                            return "尚未生成词云";
+                            return "";
                         return "暂时无法生成词云";
                     }
                     color: Theme.muted
@@ -489,14 +493,25 @@ PaneSplit {
                 font.pixelSize: Theme.metaSize
                 color: Theme.muted
             }
-            ActionButton {
-                objectName: "generateCloud"
-                primary: !pane.cloud.exportable
-                enabled: pane.work.canGenerate
-                text: pane.generating ? "正在生成…" : pane.cloud.exportable ? "换个布局"
-                    : pane.hasWords && pane.cloud.mask ? (pane.width > 510 ? "用我的 " + pane.work.numTerms + " 个词生成" : "用我的词生成")
-                    : "生成词云"
-                onClicked: pane.studio.generate()
+            Item {
+                id: generateSlot
+                implicitWidth: generate.implicitWidth
+                implicitHeight: generate.implicitHeight
+                visible: !pane.centerGenerate
+                ActionButton {
+                    id: generate
+                    objectName: "generateCloud"
+                    parent: pane.centerGenerate ? canvas : generateSlot
+                    anchors.centerIn: parent
+                    width: implicitWidth + (pane.centerGenerate ? 24 : 0)
+                    height: implicitHeight + (pane.centerGenerate ? 8 : 0)
+                    primary: !pane.cloud.exportable
+                    enabled: pane.work.canGenerate
+                    text: pane.generating ? "正在生成…" : pane.cloud.exportable ? "换个布局"
+                        : pane.hasWords && pane.cloud.mask ? (pane.width > 510 ? "用我的 " + pane.work.numTerms + " 个词生成" : "用我的词生成")
+                        : "生成词云"
+                    onClicked: pane.studio.generate()
+                }
             }
             ActionButton {
                 objectName: "exportCloud"

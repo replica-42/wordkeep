@@ -30,12 +30,12 @@ DoubleSpinBox {
 
     background: Rectangle {
         radius: Theme.controlRadius
-        color: Theme.hover
+        color: control.enabled ? Theme.paper : Theme.disabled
         Rectangle {
             anchors.bottom: parent.bottom
             width: parent.width
             height: 2
-            color: control.activeFocus ? Theme.green : control.enabled ? Theme.border : Theme.line
+            color: control.activeFocus ? Theme.green : control.enabled ? Theme.fieldBorder : Theme.line
         }
     }
 

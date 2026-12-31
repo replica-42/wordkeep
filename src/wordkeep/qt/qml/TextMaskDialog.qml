@@ -94,7 +94,7 @@ Dialog {
                 onTextChanged: dialog.edited()
                 background: Rectangle {
                     color: Theme.paper
-                    border.color: textInput.activeFocus ? Theme.green : textInput.enabled ? Theme.border : Theme.line
+                    border.color: textInput.activeFocus ? Theme.green : textInput.enabled ? Theme.fieldBorder : Theme.line
                     radius: Theme.controlRadius
                 }
             }
