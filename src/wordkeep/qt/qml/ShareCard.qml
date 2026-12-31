@@ -24,6 +24,7 @@ Dialog {
 
     function showCard() {
         themeIndex = 0;
+        subject.clear();
         if (!themes.length)
             themes = api.card.shareThemes();
         include.checked = false;
@@ -40,7 +41,7 @@ Dialog {
     function refresh() {
         if (opened)
             api.card.renderShare(include.checked, withQuote.checked ? posts.currentIndex : -1,
-                                excerpt, dated.checked, themeIndex);
+                                excerpt, dated.checked, themeIndex, subject.text);
     }
 
     contentItem: ColumnLayout {
@@ -73,6 +74,15 @@ Dialog {
                 Layout.minimumWidth: 0
                 Layout.minimumHeight: 0
                 color: Theme.mat
+                Label {
+                    anchors.centerIn: parent
+                    width: parent.width - 24
+                    visible: !card.share.image && !!card.share.error
+                    text: card.share.error
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    color: Theme.error
+                }
                 Flickable {
                     id: viewport
                     anchors.fill: parent
@@ -101,8 +111,23 @@ Dialog {
                 Layout.preferredWidth: 326
                 Layout.maximumWidth: 326
                 Layout.fillHeight: true
-                spacing: 10
+                spacing: 8
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    FieldLabel { text: "称呼" }
+                    InputField {
+                        id: subject
+                        objectName: "shareSubject"
+                        Layout.fillWidth: true
+                        Accessible.name: "分享卡称呼"
+                        placeholderText: "我（可填姓名或昵称）"
+                        selectByMouse: true
+                        onTextEdited: card.refresh()
+                    }
+                }
                 Label {
+                    Layout.topMargin: 8
                     text: "背景"
                     font.weight: Font.DemiBold
                     color: Theme.ink
@@ -257,7 +282,7 @@ Dialog {
                 Item { visible: !withQuote.checked; Layout.fillHeight: true }
                 Label {
                     Layout.fillWidth: true
-                    visible: !!card.share.error
+                    visible: !!card.share.image && !!card.share.error
                     text: card.share.error
                     wrapMode: Text.Wrap
                     color: Theme.error

@@ -193,8 +193,18 @@ def render_card(
     day: str = "",
     *,
     theme: CardTheme = CARD_THEMES[0],
+    subject: str = "我",
 ) -> QImage:
-    """在套色版画的留白区用主题主色和强调色绘制年度回顾。"""
+    """标题与叙述使用同一称呼，摘句保留原文。长标题按实际字宽缩小。"""
+    subject = " ".join(subject.split()) or "我"
+    title = f"{subject}的年度回顾"
+    width = 756
+    title_font = reading_font(64, bold=True)
+    # 标题至少和叙述里加粗的关键词一样大，超出时请用户调整称呼。
+    while QFontMetricsF(title_font).horizontalAdvance(title) > width:
+        if title_font.pixelSize() <= 44:
+            raise ValueError("称呼太长，请缩短后再保存。")
+        title_font.setPixelSize(title_font.pixelSize() - 1)
     image = theme.background().convertToFormat(
         QImage.Format.Format_ARGB32_Premultiplied
     )
@@ -206,14 +216,14 @@ def render_card(
     painter.drawText(
         QRectF(70, 54, 758, 50), Qt.AlignmentFlag.AlignRight, str(summary.year)
     )
-    painter.setFont(reading_font(64, bold=True))
-    painter.drawText(72, 200, "我的年度回顾")
+    painter.setFont(title_font)
+    painter.drawText(72, 200, title)
     painter.translate(72, 252)
     story = QTextDocument()
     story.setDocumentMargin(0)
     story.setDefaultFont(reading_font(39))
-    story.setTextWidth(756)
-    body = narrative(summary, "我", term, card=theme)
+    story.setTextWidth(width)
+    body = narrative(summary, subject, term, card=theme)
     story.setHtml(f'<p style="color:{theme.primary}">{body}</p>')
     cursor = QTextCursor(story)
     block = cursor.blockFormat()

@@ -11,9 +11,10 @@
 年度回顾与分享
     reading_family() 在 Qt 应用内注册思源宋体 CN 并返回字体族名。
     reading_font(size, bold=False) 按像素字号和字重创建同族字体。
-    calendar 和 keyword_layout 返回
-    日历与关键词布局数据，narrative 返回回顾富文本。CARD_THEMES 按展示顺序
-    提供插画与主色、强调色，render_card 按所选主题绘制 900 × 1350 的 QImage。
+    calendar 和 keyword_layout 返回日历与关键词布局数据，narrative 返回回顾富文本。
+    CARD_THEMES 按展示顺序提供插画与主色、强调色。
+    render_card 按所选主题绘制 900 × 1350 的 QImage，subject 指定标题与正文中
+    的称呼，留空时使用「我」。原文摘句保留原有称呼。
     destination(filename) 提供保存对话框的初始 QUrl。export_path(path, suffix)
     按小写扩展名补齐文件名，save_export(path, data) 将分享卡写入 PNG 文件。
 

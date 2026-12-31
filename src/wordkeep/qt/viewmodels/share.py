@@ -88,7 +88,7 @@ class ShareCard(QObject):
             term=self.share_term.text if self.share_term else "",
         )
 
-    @Slot(bool, int, str, bool, int)
+    @Slot(bool, int, str, bool, int, str)
     def renderShare(
         self,
         include: bool,
@@ -96,8 +96,9 @@ class ShareCard(QObject):
         quote: str = "",
         show_date: bool = True,
         theme: int = 0,
+        subject: str = "我",
     ) -> None:
-        """校验摘句来源后绘制分享卡，未选摘句时省略日期。"""
+        """使用本次弹窗的称呼和主题绘制分享卡，未选摘句时省略日期。"""
         timeline = self.api.workspace.timeline
         if not timeline:
             return
@@ -119,6 +120,7 @@ class ShareCard(QObject):
                 text,
                 str(day or ""),
                 theme=CARD_THEMES[theme],
+                subject=subject,
             )
             self.share_version += 1
             self.share_url = f"image://wordkeep/share/{self.share_version}"

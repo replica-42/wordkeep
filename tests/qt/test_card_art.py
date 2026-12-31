@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QImage, QTextDocument
 
 from wordkeep.domain.sources import AnnualSummary, DocumentTime
 from wordkeep.engines.analysis import Term
-from wordkeep.qt.adapters import narrative, reading_font
+from wordkeep.qt.adapters import narrative, reading_font, render_card
 from wordkeep.qt.adapters.card_art import CARD_THEMES, PAPER
 
 
@@ -64,6 +64,20 @@ def test_narrative_wraps_phrases(qapp, make_article, width, size):
     ):
         assert any(phrase in line for line in lines)
     assert lines[-1].endswith("1 条原文中。")
+
+
+def test_share_subject_changes_title_and_story_only(qapp, make_article):
+    """空称呼回到「我」，短称呼保留摘句，长称呼的标题适配留白宽度。"""
+    note = replace(make_article("我的日记"), timestamp=DocumentTime(date(2026, 5, 9)))
+    summary = AnnualSummary.for_year(2026, (note,))
+    default = render_card(summary, None, note.post.text)
+    assert render_card(summary, None, note.post.text, subject="  ") == default
+    named = render_card(summary, None, note.post.text, subject="她")
+    assert named.copy(72, 110, 756, 120) != default.copy(72, 110, 756, 120)
+    assert named.copy(72, 252, 756, 64) != default.copy(72, 252, 756, 64)
+    assert named.copy(72, 344, 444, 512) == default.copy(72, 344, 444, 512)
+    long_name = render_card(summary, None, subject="住在海边的小岛居民")
+    assert long_name.copy(828, 110, 72, 120) == default.copy(828, 110, 72, 120)
 
 
 @pytest.mark.parametrize("theme", CARD_THEMES, ids=lambda theme: theme.key)

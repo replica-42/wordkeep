@@ -369,6 +369,7 @@ class Workflows(WindowCase):
             self.assertEqual(ui.item("backFromReader").property("text"), "返回年度回顾")
             ui.checkpoint("keyword")
             ui.click("openShareCard")
+            default = ui.work.images.frames["share"]
             ui.click("includeShareTerm")
             before_quote = ui.work.images.frames["share"]
             ui.click("includeShareQuote")
@@ -377,11 +378,21 @@ class Workflows(WindowCase):
             self.assertEqual(
                 ui.item("includeShareDate").property("text"), "显示原文日期"
             )
-            ui.checkpoint("card")
-            original = ui.work.images.frames["share"]
-            self.assertNotEqual(original, before_quote)
+            with_quote = ui.work.images.frames["share"]
+            self.assertNotEqual(with_quote, before_quote)
             self.assertTrue(ui.item("shareTheme-window").property("checked"))
             ui.resize(900, 660)
+            ui.click("shareSubject")
+            ui.key("shareSubject", Qt.Key_unknown, "小岚")
+            original = ui.work.images.frames["share"]
+            self.assertNotEqual(original, with_quote)
+            ui.checkpoint("card")
+            ui.key("shareSubject", Qt.Key_unknown, "很长的称呼" * 4)
+            self.assertIn("称呼太长", ui.work.card.share["error"])
+            self.assertFalse(ui.item("saveShareCard").isEnabled())
+            ui.item("shareSubject").selectAll()
+            ui.key("shareSubject", Qt.Key_unknown, "小岚")
+            self.assertEqual(ui.work.images.frames["share"], original)
             ui.click("zoomShare")
             ui.click("shareTheme-city")
             self.assertTrue(ui.item("zoomShare").property("checked"))
@@ -399,6 +410,8 @@ class Workflows(WindowCase):
             self.assertEqual(image.size(), QSize(900, 1350))
             self.assertEqual(image.convertToFormat(expected.format()), expected)
             ui.click("openShareCard")
+            self.assertEqual(ui.item("shareSubject").property("text"), "")
+            self.assertEqual(ui.work.images.frames["share"], default)
             self.assertTrue(ui.item("shareTheme-window").property("checked"))
             self.assertFalse(ui.item("includeShareQuote").property("checked"))
 
