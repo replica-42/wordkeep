@@ -2,14 +2,14 @@
 
 拾言是一款在本机分析中文文本的桌面应用。把日记、聊天记录或文章拖进窗口，就能看哪些词出现得最多，回到原文读上下文，再生成词云。
 
-**[下载安装包](https://github.com/replica-42/wordkeep/releases)** · [使用指南](docs/usage/Usage.md) · [连接本机 Agent](docs/usage/MCP.md) · [问题反馈](https://github.com/replica-42/wordkeep/issues)
+**[下载最新正式版](https://github.com/replica-42/wordkeep/releases/latest)** · [使用指南](docs/usage/Usage.md) · [连接本机 Agent](docs/usage/MCP.md) · [问题反馈](https://github.com/replica-42/wordkeep/issues)
 
 | 系统 | 下载与安装 |
 | --- | --- |
 | Windows x64 | 下载 `win-x64.exe` 结尾的安装包并运行 |
 | macOS 26 及以上，Apple Silicon | 打开 `mac-arm64.dmg`，将拾言拖入「应用程序」 |
 
-本文介绍 1.0 系列当前开发版本。发布页中标有 **Pre-release** 的版本供试用，已发布功能以对应版本的更新说明为准。
+从 0.5.1 或 1.0 预发布版升级时，先退出拾言，再直接安装新版。Windows 用户请保留旧版安装，由新安装程序完成升级。[查看 1.0.0 更新说明](release-notes/v1.0.0.md)
 
 ![拾言工作台左侧显示词频和原文片段，右侧展示生成的词云及排版设置](docs/usage/images/02-word-cloud.png)
 
