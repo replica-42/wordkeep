@@ -146,12 +146,7 @@ class Imports(QObject):
     def files(self) -> list[dict[str, str]]:
         """以实际路径区分同名文件，显示整个工作区中仍保留的原文数量。"""
         return [
-            dict(
-                name=path.name,
-                path=str(path),
-                directory=str(path.parent),
-                count=f"{count:,}",
-            )
+            dict(name=path.name, path=str(path), count=f"{count:,}")
             for path, count in self.api.files()
         ]
 

@@ -17,6 +17,7 @@ RowLayout {
         color: Theme.muted
     }
     ActionButton {
+        objectName: footer.objectName ? footer.objectName + "Previous" : ""
         visible: footer.pageData.pages > 1
         enabled: footer.pageData.page > 0
         text: "上一页"
@@ -29,6 +30,7 @@ RowLayout {
         color: Theme.muted
     }
     ActionButton {
+        objectName: footer.objectName ? footer.objectName + "Next" : ""
         visible: footer.pageData.pages > 1
         enabled: footer.pageData.page + 1 < footer.pageData.pages
         text: "下一页"

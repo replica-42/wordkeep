@@ -1,6 +1,7 @@
 """让普通文章和逐行记录共用原文列表、命中列表与全文阅读位置。"""
 
 import re
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
@@ -30,19 +31,19 @@ def _positions(text: str, pattern: re.Pattern[str]) -> list[int]:
     return starts
 
 
-def caption(item: Document) -> tuple[str, str]:
-    """以文件名或原始当地时间为标题，同时给出来源位置。"""
+def caption(item: Document, *, in_file: bool = False) -> tuple[str, str]:
+    """以文件名或原始当地时间为标题，文件内阅读只补充成员目录和日期。"""
     stamp = item.timestamp
     when = stamp.display.replace("T", " ") if stamp else ""
     if item.origin.line is not None:
-        return when or "无日期", item.origin.path.name
+        return when or "无日期", "" if in_file else item.origin.path.name
+    location = item.location
+    if in_file:
+        location = item.origin.member.rpartition("/")[0]
     # 元数据给出不同日期或额外时刻时，单独标明统计时间。
     if when and not item.label.startswith(when):
-        location = f"文档日期 {when}"
-        if item.location:
-            location += f" · {item.location}"
-        return item.label, location
-    return item.label, item.location
+        location = f"文档日期 {when}" + (f" · {location}" if location else "")
+    return item.label, location
 
 
 def _matches(item: Document, pattern: re.Pattern[str]) -> bool:
@@ -108,12 +109,13 @@ class Documents(QObject):
     keywordChanged = Signal()
 
     def __init__(self, api: WorkbenchAPI) -> None:
-        """分别保存普通列表和命中列表页码，返回时沿用原位置。"""
+        """文件和词语回查共用临时列表，返回时保留普通原文的查询与页码。"""
         super().__init__()
         self.api = api
         self.listing = Page[Document]()
         self.matches = Page[Document]()
         self.term: Term | None = None
+        self.file: Path | None = None
         self._annual = False
         self.opened: Document | None = None
         self.query = ""
@@ -126,7 +128,22 @@ class Documents(QObject):
     @property
     def _page(self) -> Page[Document]:
         """使用当前阅读方式对应的列表。"""
-        return self.matches if self.term else self.listing
+        return self.matches if self.term or self.file else self.listing
+
+    @property
+    def _word(self) -> str:
+        """从文件阅读时展示全部内容，普通原文页的查找词只在返回后生效。"""
+        if self.file:
+            return ""
+        return self.term.text if self.term else self.query.strip()
+
+    @property
+    def _back_to_list(self) -> bool:
+        """单篇文件直接返回文件页，多篇文件和词语回查先返回来源列表。"""
+        return self.opened is not None and (
+            self.term is not None
+            or (self.file is not None and len(self.matches.rows) > 1)
+        )
 
     @property
     def _unit(self) -> str:
@@ -138,7 +155,9 @@ class Documents(QObject):
         """返回阅读层级与命中统计。"""
         term = self.term
         return dict(
-            reading=bool(term or self.opened),
+            reading=bool(term or self.file or self.opened),
+            fileName=self.file.name if self.file else "",
+            backToList=self._back_to_list,
             word=term.text if term else "",
             annual=self._annual,
             showText=bool(self.opened or single_document(self.api.workspace)),
@@ -170,13 +189,13 @@ class Documents(QObject):
     def page(self) -> dict[str, Any]:
         """只为当前页截取首次命中附近的片段。仅标题或来源命中时沿用原摘要。"""
         page = self._page
-        word = self.term.text if self.term else self.query.strip()
+        word = self._word
         pattern = (
             literal_pattern(word, case_sensitive=bool(self.term)) if word else None
         )
         rows = []
         for item in page.visible():
-            title, location = caption(item)
+            title, location = caption(item, in_file=bool(self.file))
             preview, marked = _preview(item, pattern, by_term=bool(self.term))
             rows.append(
                 dict(
@@ -197,7 +216,7 @@ class Documents(QObject):
         )
 
     def _find(self, key: str) -> Document | None:
-        """年度命中按回顾年份查询，其余阅读按主范围查询。"""
+        """仅在当前阅读列表中按标识查找原文。"""
         return next((item for item in self._page.rows if item.post.id == key), None)
 
     @Slot(str, result=str)
@@ -217,8 +236,8 @@ class Documents(QObject):
     def document(self) -> dict[str, Any]:
         """回查优先标出分析词，普通阅读仅在正文命中时标出查询词。"""
         item = self.current
-        title, location = caption(item) if item else ("", "")
-        word = self.term.text if self.term else self.query.strip()
+        title, location = caption(item, in_file=bool(self.file)) if item else ("", "")
+        word = self._word
         text = item.post.text if item else ""
         # Qt 将每个段落分隔符计为一个字符，查找和显示共用换行位置。
         text = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -277,6 +296,16 @@ class Documents(QObject):
         """从当前范围移除原文，保留磁盘文件。"""
         self.api.remove_document(key)
 
+    @Slot(str)
+    def readFile(self, path: str) -> None:
+        """浏览工作区中属于同一路径的全部原文，保留分析范围和原文页的查询。"""
+        source = Path(path)
+        items = tuple(
+            item for item in self.api.workspace.documents if item.origin.path == source
+        )
+        if items:
+            self._open_group(items, file=source)
+
     def read_term(self, term: Term, *, annual: bool = False) -> None:
         """按主分析或回顾年份的有序输入列出命中的原文。"""
         work = self.api.workspace
@@ -286,19 +315,33 @@ class Documents(QObject):
             items = work.timeline.review.records
         else:
             items = work.visible_documents
-        self.opened = None
+        self._open_group(tuple(term_documents(items, term)), term=term, annual=annual)
+
+    def _open_group(
+        self,
+        items: tuple[Document, ...],
+        *,
+        file: Path | None = None,
+        term: Term | None = None,
+        annual: bool = False,
+    ) -> None:
+        """文件与词语回查共用列表和全文，单篇文件直接进入全文。"""
+        previous_keyword = self.keyword
+        self.opened = items[0] if file and len(items) == 1 else None
+        self.file = file
         self.term = term
         self._annual = annual
-        self.matches.replace(tuple(term_documents(items, term)))
+        self.matches.replace(items)
         self.pageChanged.emit()
         self.documentChanged.emit()
         self.changed.emit()
-        self.keywordChanged.emit()
+        if self.keyword != previous_keyword:
+            self.keywordChanged.emit()
 
     @Slot()
     def back(self) -> None:
         """从全文返回命中列表，或回到进入阅读前的页签。"""
-        if self.opened and self.term:
+        if self._back_to_list:
             self.opened = None
             self.documentChanged.emit()
             self.changed.emit()
@@ -310,10 +353,11 @@ class Documents(QObject):
         if reset_list:
             self.query = ""
             self.listing.replace(self.api.workspace.visible_documents)
-        elif not self.term and not self.opened:
+        elif not self.term and not self.file and not self.opened:
             return
         had_keyword = self.keyword is not None
         self.opened = self.term = None
+        self.file = None
         self._annual = False
         self.matches.replace(())
         self.pageChanged.emit()

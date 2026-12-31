@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 from threading import Event, get_ident
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import pytest
 from PySide6.QtCore import QObject, Qt, QUrl, QUrlQuery
@@ -16,6 +17,7 @@ from wordkeep.domain.cloud import TextMaskSettings
 from wordkeep.domain.wordlists import Membership
 from wordkeep.qt.adapters import license_files, reading_family, reading_font
 from wordkeep.qt.viewmodels.settings import SettingsSession
+from wordkeep.qt.viewmodels.tables import PAGE_SIZE
 
 
 @pytest.fixture
@@ -97,6 +99,130 @@ def test_file_tab_removes_all_documents_across_dates(ui):
     ui.click("articlePromptSave")
     assert not ui.work.imports.files and not ui.work.state["filename"]
     assert note.is_file() and diary.is_file()
+
+
+def test_read_file_keeps_scope_and_document_search(ui):
+    """单篇直接读全文，多篇可跨日期阅读，返回时恢复原有的搜索和范围。"""
+    diary = ui.root / "日记.jsonl"
+    diary.write_text(
+        '{"created_at":"2025-08-14","text":"山顶的晚霞。"}\n'
+        '{"created_at":"2026-04-03","text":"沿海边散步。"}\n',
+        encoding="utf-8",
+    )
+    note = ui.root / "随笔.txt"
+    note.write_text("小城散步。", encoding="utf-8")
+    ui.work.api.import_files([diary, note], confirmed=True)
+    ui.ready()
+    ui.choose("analysisYear", "2026")
+    ui.click("searchArticles")
+    ui.key("searchArticles", Qt.Key_unknown, "海边")
+    reader = ui.work.documents
+    before = reader.page
+    revision = ui.work.api.snapshot().revision
+    ui.click("filesTab")
+    ui.click("openFile1")
+    assert ui.item("articleText").property("text") == "小城散步。"
+    assert ui.item("backFromReader").property("text") == "返回文件列表"
+    assert not ui.item("removeCurrentArticle").isVisible()
+    ui.click("backFromReader")
+    ui.click("openFile0")
+    assert ui.item("readingWord").property("text") == diary.name
+    assert [row["excerpt"] for row in reader.page["rows"]] == [
+        "沿海边散步。",
+        "山顶的晚霞。",
+    ]
+    ui.click("openArticle1")
+    assert reader.document["plain"] == "山顶的晚霞。"
+    assert ui.work.focus().document_id is None
+    ui.click("backFromReader")
+    ui.click("openArticle0")
+    assert reader.document["positions"] == []
+    assert ui.work.focus().document_id == reader.document["key"]
+    ui.click("backFromReader")
+    ui.click("backFromReader")
+    assert ui.work.state["detailIndex"] == 2
+    ui.click("sourcesTab")
+    assert ui.item("searchArticles").property("text") == "海边"
+    assert reader.page == before
+    assert ui.work.api.snapshot().revision == revision
+
+    # 从其他入口移除范围外的文件时，正在显示的原文也应关闭。
+    ui.click("filesTab")
+    ui.click("openFile1")
+    ui.work.api.remove_file(note, confirmed=True)
+    assert not reader.state["reading"]
+    assert reader.page == before
+
+
+def test_archive_reader_keeps_member_page(ui):
+    """同名成员按压缩包内目录区分，读完回到文件内的原页。"""
+    archive = ui.root / "日记.zip"
+    with ZipFile(archive, "w") as output:
+        for index in range(PAGE_SIZE + 1):
+            output.writestr(f"卷{index:03d}/随笔.txt", f"散步日记 {index}")
+    ui.work.api.import_files([archive], confirmed=True)
+    ui.ready()
+    ui.click("filesTab")
+    ui.click("openFile0")
+    ui.click("articlePagesNext")
+    page = ui.work.documents.page
+    assert page["page"] == 1
+    assert page["rows"][0]["location"] == f"卷{PAGE_SIZE:03d}"
+    ui.click("openArticle0")
+    assert ui.work.documents.document["plain"] == f"散步日记 {PAGE_SIZE}"
+    ui.click("backFromReader")
+    assert ui.work.documents.page == page
+
+
+def test_file_page_survives_reading_and_removal(ui):
+    """在第二页打开全文和移除文件，直到末页清空才回到上一页。"""
+    ui.resize(900, 660)
+    paths = [ui.root / f"第{i:02d}天" / "笔记.txt" for i in range(18)]
+    for path in paths:
+        path.parent.mkdir()
+        path.write_text(path.parent.name, encoding="utf-8")
+    ui.work.api.import_files(paths, confirmed=True)
+    ui.ready()
+    ui.click("filesTab")
+    ui.frame()
+    size = ui.item("sourceFiles").property("count")
+    assert 1 < len(paths) - size <= size
+    ui.click("filePagesNext")
+    ui.click("openFile0")
+    assert ui.work.documents.document["plain"] == paths[size].parent.name
+    ui.click("backFromReader")
+    ui.click("removeFile0")
+    assert str(paths[size].resolve()) in ui.work.imports.state["prompt"]["message"]
+    ui.click("articlePromptSave")
+    ui.click("openFile0")
+    assert ui.work.documents.document["plain"] == paths[size + 1].parent.name
+    ui.click("backFromReader")
+
+    # 追加和移除唯一带日期的文件会改变列表高度，页码应保持不变。
+    dated = ui.root / "附记.md"
+    dated.write_text("---\ndate: 2026-04-03\n---\n春雨", encoding="utf-8")
+    ui.work.api.import_files([dated], confirmed=True, append=True)
+    ui.ready()
+    ui.frame()
+    last = ui.item("sourceFiles").property("count") - 1
+    ui.click(f"removeFile{last}")
+    assert dated.name in ui.work.imports.state["prompt"]["message"]
+    ui.click("articlePromptSave")
+    ui.frame()
+    assert ui.item("filePagesPrevious").isEnabled()
+
+    # 末页只剩一行时，阅读视图临时占用工具栏的空间也不能改变文件页码。
+    for path in paths[size + 2 :]:
+        ui.work.api.remove_file(path, confirmed=True)
+    ui.click("openFile0")
+    ui.click("backFromReader")
+    ui.click("removeFile0")
+    assert str(paths[size + 1].resolve()) in ui.work.imports.state["prompt"]["message"]
+    ui.click("articlePromptSave")
+    ui.frame()
+    assert not ui.item("filePages").isVisible()
+    ui.click("openFile0")
+    assert ui.work.documents.document["plain"] == paths[0].parent.name
 
 
 def test_settings_conflict_and_word_edit(ui):

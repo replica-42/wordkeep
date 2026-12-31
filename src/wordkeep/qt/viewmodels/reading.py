@@ -44,6 +44,9 @@ class Reading(QObject):
             return Focus()
         if reader.opened or reader.term or self.detail_index == 1:
             item = reader.current
+            # 文件页可以浏览全部日期，MCP 的 read_document 只接收当前范围内的标识。
+            if reader.file and item not in self.api.workspace.visible_documents:
+                return Focus()
             return Focus(
                 document_id=item.post.id if item else None,
                 words=(reader.term.text,) if reader.term else (),

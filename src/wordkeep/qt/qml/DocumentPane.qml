@@ -42,8 +42,9 @@ ColumnLayout {
             visible: pane.info.reading
             objectName: "backFromReader"
             icon.source: "../assets/arrow-left.svg"
-            text: !pane.info.word ? "返回原文列表"
-                : pane.info.showText && !pane.api.state.single ? "返回命中列表"
+            text: pane.info.fileName ? (pane.info.backToList ? "返回原文列表" : "返回文件列表")
+                : !pane.info.word ? "返回原文列表"
+                : pane.info.backToList ? "返回命中列表"
                 : pane.info.annual ? "返回年度回顾" : "返回词频"
             onClicked: pane.documents.back()
         }
@@ -53,7 +54,8 @@ ColumnLayout {
             Layout.minimumWidth: 0
             horizontalAlignment: Text.AlignRight
             objectName: "readingWord"
-            text: pane.info.word || pane.doc.word
+            text: pane.info.fileName && pane.doc.title === pane.info.fileName ? ""
+                : pane.info.fileName || pane.info.word || pane.doc.word
             textFormat: Text.PlainText
             color: Theme.green
             font.family: pane.api.readingFamily
@@ -132,7 +134,7 @@ ColumnLayout {
                     Layout.fillHeight: true
                     hoverEnabled: true
                     padding: 7
-                    Accessible.name: row.modelData.title + "，" + row.modelData.location
+                    Accessible.name: row.modelData.title + (row.modelData.location ? "，" + row.modelData.location : "")
                     background: Rectangle {
                         color: parent.hovered || parent.visualFocus ? Theme.hover : "transparent"
                         Divider { width: parent.width; anchors.bottom: parent.bottom; color: Theme.faint }
@@ -142,7 +144,7 @@ ColumnLayout {
                         spacing: 3
                         GridLayout {
                             Layout.fillWidth: true
-                            columns: row.modelData.excerpt ? 2 : 1
+                            columns: row.modelData.excerpt && row.modelData.location ? 2 : 1
                             uniformCellWidths: true
                             rowSpacing: 3
                             columnSpacing: 10
@@ -157,6 +159,7 @@ ColumnLayout {
                                 font.weight: Font.Medium
                             }
                             Label {
+                                visible: !!row.modelData.location
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 horizontalAlignment: parent.columns === 2 ? Text.AlignRight : Text.AlignLeft
@@ -195,7 +198,7 @@ ColumnLayout {
                     }
                 }
                 ActionButton {
-                    visible: !pane.info.word
+                    visible: !pane.info.word && !pane.info.fileName
                     objectName: "removeArticle" + row.index
                     square: true
                     flat: true
@@ -209,7 +212,8 @@ ColumnLayout {
             }
         }
         PageFooter {
-            visible: pane.page.pages > 1 || !!pane.info.word || !!pane.page.query
+            objectName: "articlePages"
+            visible: pane.page.pages > 1 || !!pane.info.word || !!pane.info.fileName || !!pane.page.query
             pageData: pane.page
             Layout.fillWidth: true
             onTurn: step => {
@@ -245,7 +249,7 @@ ColumnLayout {
                 elide: Text.ElideMiddle
             }
             ActionButton {
-                visible: !pane.info.word
+                visible: !pane.info.word && !pane.info.fileName
                 objectName: "removeCurrentArticle"
                 square: true
                 flat: true
@@ -259,6 +263,7 @@ ColumnLayout {
         }
         Label {
             objectName: "articleSource"
+            visible: !!pane.doc.location
             Layout.topMargin: Theme.relatedGap
             Layout.leftMargin: Theme.contentGap
             Layout.rightMargin: Theme.contentGap
@@ -328,9 +333,10 @@ ColumnLayout {
         }
     }
 
-    Divider { visible: pane.api.state.hasUndated; Layout.fillWidth: true; color: Theme.faint }
+    Divider { visible: dateHelp.visible; Layout.fillWidth: true; color: Theme.faint }
     RowLayout {
-        visible: pane.api.state.hasUndated
+        id: dateHelp
+        visible: pane.api.state.hasUndated && !pane.info.fileName
         Layout.fillWidth: true
         Layout.preferredHeight: Theme.toolbarHeight
         ActionButton {

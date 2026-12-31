@@ -130,6 +130,10 @@ class Workbench(Reading):
                     self.detail_index = 1
             self.termPageChanged.emit()
             self.termChanged.emit()
+        elif source and self._documents.file:
+            # 文件可包含分析范围之外的原文，移除它们时分析版本会保持不变。
+            self._documents.close_reader()
+            self.termChanged.emit()
         elif source and (before.total_count == 1 or after.total_count == 1):
             # 无日期筛选下增删有日期的原文，可能在单篇全文和列表之间切换。
             self._documents.changed.emit()
